@@ -83,7 +83,7 @@ ASSISTANT'S ANSWER: "${answer.answer}"`
   try {
     const result = await generateObject({
       model: judgeModel(),
-      system: `Role: Fact Recall Evaluator
+      instructions: `Role: Fact Recall Evaluator
 Task: Evaluate whether an AI assistant correctly recalled a specific fact after conversation compaction.
 
 Scoring rubric:

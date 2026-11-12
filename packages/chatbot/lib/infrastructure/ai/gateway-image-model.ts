@@ -1,15 +1,15 @@
 import "server-only";
 
 import type {
-  LanguageModelV3,
-  LanguageModelV3CallOptions,
-  LanguageModelV3Content,
-  LanguageModelV3File,
-  LanguageModelV3GenerateResult,
-  LanguageModelV3Prompt,
-  LanguageModelV3StreamPart,
-  LanguageModelV3StreamResult,
-  LanguageModelV3Usage,
+  LanguageModelV4,
+  LanguageModelV4CallOptions,
+  LanguageModelV4Content,
+  LanguageModelV4File,
+  LanguageModelV4GenerateResult,
+  LanguageModelV4Prompt,
+  LanguageModelV4StreamPart,
+  LanguageModelV4StreamResult,
+  LanguageModelV4Usage,
 } from "@ai-sdk/provider";
 import { gatewayBaseUrl, gatewayHeaders } from "./gateway";
 
@@ -19,7 +19,7 @@ import { gatewayBaseUrl, gatewayHeaders } from "./gateway";
  * The generic `@ai-sdk/openai-compatible` transport does NOT parse the response's
  * image parts (`files` comes back empty even when the upstream generates the
  * image) and does not accept the body's top-level `modalities` field, so
- * `imageEdit` ended up degraded to text-only. This minimal `LanguageModelV3`
+ * `imageEdit` ended up degraded to text-only. This minimal `LanguageModelV4`
  * talks directly to `POST /v1/chat/completions`:
  *
  * - Request: `{ model: "image-default", messages, modalities: ["image","text"] }`
@@ -27,7 +27,7 @@ import { gatewayBaseUrl, gatewayHeaders } from "./gateway";
  *   the caller does not pass `providerOptions`.
  * - OpenAI response: `choices[0].message.content` with parts
  *   `{type:"text"}` and `{type:"image_url", image_url:{url:"data:image/png;base64,…"}}`
- *   → mapped to `LanguageModelV3Content` (`text` / `file`), which is what the
+ *   → mapped to `LanguageModelV4Content` (`text` / `file`), which is what the
  *   AI SDK turns into `GeneratedFile`.
  *
  * It only covers the image contract: every other model still goes through the
@@ -66,7 +66,7 @@ type OpenAiPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string } };
 
-/** V3 prompt part, duck-typed (the union changes per role). */
+/** V4 prompt part, duck-typed (the union changes per role). */
 interface PromptPart {
   type?: string;
   text?: string;
@@ -74,21 +74,46 @@ interface PromptPart {
   mediaType?: string;
 }
 
-/** `LanguageModelV3FilePart.data` (bytes / base64 / URL) → URL `data:`. */
-function toImageUrl(part: PromptPart): string | null {
-  if (part.type !== "file") return null;
-  if (part.data instanceof URL) return part.data.href;
-  if (typeof part.data === "string") {
-    return part.data.startsWith("data:") || part.data.startsWith("http")
-      ? part.data
-      : `data:${part.mediaType};base64,${part.data}`;
-  }
-  const base64 = Buffer.from(part.data as Uint8Array).toString("base64");
-  return `data:${part.mediaType};base64,${base64}`;
+/**
+ * Media type for the `data:` URL: the image contract only generates PNG, so a
+ * top-level-only media type (`"image"`, accepted by the V4 protocol) falls
+ * back to the PNG type the upstream serves.
+ */
+function dataUrlMediaType(mediaType: string | undefined): string {
+  return mediaType?.includes("/") ? mediaType : IMAGE_MEDIA_TYPE;
 }
 
-/** Standard V3 prompt → OpenAI messages (text + image_url). */
-function toOpenAiMessages(prompt: LanguageModelV3Prompt): OpenAiMessage[] {
+/**
+ * `LanguageModelV4FilePart.data` (tagged `data`/`url` union) → URL `data:`.
+ * `convertToModelMessages` normalizes every UI file part to this envelope
+ * before it reaches a provider, so the transport only handles it.
+ */
+function toImageUrl(part: PromptPart): string | null {
+  if (part.type !== "file") return null;
+  const mediaType = dataUrlMediaType(part.mediaType);
+  const data = part.data as
+    | { type?: string; data?: unknown; url?: URL }
+    | undefined;
+
+  if (!data || typeof data !== "object") return null;
+  if (data.type === "url" && data.url) {
+    return data.url instanceof URL ? data.url.href : String(data.url);
+  }
+  if (data.type === "data") {
+    if (data.data instanceof Uint8Array) {
+      return `data:${mediaType};base64,${Buffer.from(data.data).toString("base64")}`;
+    }
+    if (typeof data.data === "string") {
+      return data.data.startsWith("data:") || data.data.startsWith("http")
+        ? data.data
+        : `data:${mediaType};base64,${data.data}`;
+    }
+  }
+  return null;
+}
+
+/** Standard V4 prompt → OpenAI messages (text + image_url). */
+function toOpenAiMessages(prompt: LanguageModelV4Prompt): OpenAiMessage[] {
   const messages: OpenAiMessage[] = [];
   for (const message of prompt) {
     if (message.role === "tool") continue; // the image contract uses no tools
@@ -115,20 +140,24 @@ function toOpenAiMessages(prompt: LanguageModelV3Prompt): OpenAiMessage[] {
   return messages;
 }
 
-/** `data:<mediaType>;base64,<data>` → `file` part of the V3 protocol. */
-function parseDataUrl(url: string): LanguageModelV3File | null {
+/** `data:<mediaType>;base64,<data>` → `file` part of the V4 protocol. */
+function parseDataUrl(url: string): LanguageModelV4File | null {
   const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(url);
   if (!match) return null;
-  return { type: "file", mediaType: match[1]!, data: match[2]! };
+  return {
+    type: "file",
+    mediaType: match[1]!,
+    data: { type: "data", data: match[2]! },
+  };
 }
 
-function mapUsage(raw: GatewayImageResponse["usage"]): LanguageModelV3Usage {
+function mapUsage(raw: GatewayImageResponse["usage"]): LanguageModelV4Usage {
   const input = raw?.prompt_tokens;
   const output = raw?.completion_tokens;
   return {
     inputTokens: { total: input, noCache: input, cacheRead: undefined, cacheWrite: undefined },
     outputTokens: { total: output, text: output, reasoning: undefined },
-    raw: raw as LanguageModelV3Usage["raw"],
+    raw: raw as LanguageModelV4Usage["raw"],
   };
 }
 
@@ -138,13 +167,13 @@ function mapFinishReason(raw: string | undefined): { unified: "stop" | "length" 
   return { unified: "other", raw };
 }
 
-/** OpenAI response → `LanguageModelV3GenerateResult`. */
-function mapResponse(response: GatewayImageResponse): LanguageModelV3GenerateResult {
+/** OpenAI response → `LanguageModelV4GenerateResult`. */
+function mapResponse(response: GatewayImageResponse): LanguageModelV4GenerateResult {
   const choice = response.choices?.[0];
   const content = choice?.message?.content;
   const images = choice?.message?.images;
-  const parts: LanguageModelV3Content[] = [];
-  const warnings: LanguageModelV3GenerateResult["warnings"] = [];
+  const parts: LanguageModelV4Content[] = [];
+  const warnings: LanguageModelV4GenerateResult["warnings"] = [];
 
   const textOrParts =
     typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
@@ -169,14 +198,14 @@ function mapResponse(response: GatewayImageResponse): LanguageModelV3GenerateRes
 }
 
 /**
- * Creates the V3 transport for the `image-default` contract. Memoized by the
+ * Creates the V4 transport for the `image-default` contract. Memoized by the
  * composition root (`inference-kit.languageModel`); it reads no global state
  * apart from the Gateway config (`gatewayBaseUrl`/`gatewayHeaders`).
  */
-export function createGatewayImageModel(): LanguageModelV3 {
+export function createGatewayImageModel(): LanguageModelV4 {
   const doGenerate = async (
-    options: LanguageModelV3CallOptions,
-  ): Promise<LanguageModelV3GenerateResult> => {
+    options: LanguageModelV4CallOptions,
+  ): Promise<LanguageModelV4GenerateResult> => {
     const response = await fetch(`${gatewayBaseUrl()}/chat/completions`, {
       method: "POST",
       headers: { ...gatewayHeaders(), "Content-Type": "application/json" },
@@ -198,15 +227,15 @@ export function createGatewayImageModel(): LanguageModelV3 {
   };
 
   return {
-    specificationVersion: "v3",
+    specificationVersion: "v4",
     provider: "model-gateway",
     modelId: IMAGE_CONTRACT,
     supportedUrls: {},
     doGenerate,
-    doStream: async (options): Promise<LanguageModelV3StreamResult> => {
+    doStream: async (options): Promise<LanguageModelV4StreamResult> => {
       const result = await doGenerate(options);
       const warnings = result.warnings;
-      const stream = new ReadableStream<LanguageModelV3StreamPart>({
+      const stream = new ReadableStream<LanguageModelV4StreamPart>({
         async start(controller) {
           controller.enqueue({ type: "stream-start", warnings });
           let textIndex = 0;
@@ -218,7 +247,7 @@ export function createGatewayImageModel(): LanguageModelV3 {
               controller.enqueue({ type: "text-end", id });
             } else {
               // Only text and file come out of the image contract.
-              controller.enqueue(part as LanguageModelV3File);
+              controller.enqueue(part as LanguageModelV4File);
             }
           }
           controller.enqueue({

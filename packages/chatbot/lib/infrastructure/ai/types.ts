@@ -1,18 +1,28 @@
-import type { LanguageModel, JSONValue, ToolLoopAgent, ToolLoopAgentSettings, ToolSet } from "ai";
-import type { SpeechModelV3 } from "@ai-sdk/provider";
+import type {
+  ActiveTools,
+  Instructions,
+  JSONValue,
+  LanguageModel,
+  PrepareStepFunction,
+  StopCondition,
+  ToolChoice,
+  ToolLoopAgent,
+  ToolSet,
+} from "ai";
+import type { SpeechModelV4 } from "@ai-sdk/provider";
 import type { GatewayModelEntry } from "@/lib/features/foundation-model/config";
 
 /**
  * Re-export of the AI SDK's protocol types (`@ai-sdk/provider`) for tests and
  * features: the lint boundary forbids importing `@ai-sdk/*` outside this
  * directory (ADR 0010), but test DOUBLES and adapters need
- * the protocol's V3 types (`LanguageModelV3*`) to build typed
+ * the protocol's V4 types (`LanguageModelV4*`) to build typed
  * mocks. Re-exported here, consumable via `@/lib/infrastructure/ai/types`.
  */
 export type {
-  LanguageModelV3,
-  LanguageModelV3CallOptions,
-  LanguageModelV3StreamPart,
+  LanguageModelV4,
+  LanguageModelV4CallOptions,
+  LanguageModelV4StreamPart,
 } from "@ai-sdk/provider";
 
 /**
@@ -26,7 +36,7 @@ export type {
  */
 export type ProviderOptions = Record<string, Record<string, JSONValue>>;
 // The values are `JSONValue` — that is the shape the AI SDK requires in
-// `SharedV3ProviderOptions` when the caller spreads the
+// `SharedV4ProviderOptions` when the caller spreads the
 // `ModelConfiguration` into `generateText`/`streamObject`/…
 
 /**
@@ -38,7 +48,14 @@ export type ProviderOptions = Record<string, Record<string, JSONValue>>;
 export interface ModelConfiguration {
   model: LanguageModel;
   providerOptions?: ProviderOptions;
-  reasoning?: boolean;
+  /**
+   * Whether the model supports reasoning. A capability flag of this
+   * composition root, deliberately NOT called `reasoning`: in AI SDK v7
+   * `reasoning` is the call option that selects the reasoning effort, and a
+   * Model Configuration is spread into `generateText`/`streamText`/
+   * `ToolLoopAgent` calls.
+   */
+  supportsReasoning?: boolean;
   supportedFiles?: Array<"pdf" | "img">;
   supportedOutput?: Array<"text" | "img">;
   temperature?: number;
@@ -82,18 +99,37 @@ export interface RerankArgs {
   topN?: number;
 }
 
+/**
+ * The `ToolLoopAgent` settings a Chat Mode may override on top of the resolved
+ * model, `instructions` and `tools`.
+ *
+ * Enumerated from the standalone setting aliases instead of derived from
+ * `ToolLoopAgentSettings`: AI SDK 7 derives a `toolsContext` requirement from
+ * the tools' `contextSchema`s, and indexing or omitting that generic settings
+ * type poisons every property for a generic `TOOLS`. No tool in this repo
+ * declares a `contextSchema`, so the setting is intentionally not offered.
+ */
+export type AgentOverrides<TOOLS extends ToolSet> = {
+  maxRetries?: number;
+  stopWhen?: StopCondition<TOOLS> | Array<StopCondition<TOOLS>>;
+  activeTools?: ActiveTools<TOOLS>;
+  prepareStep?: PrepareStepFunction<TOOLS>;
+  toolChoice?: ToolChoice<TOOLS>;
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+};
+
 export interface CreateAgentOptions<TOOLS extends ToolSet = ToolSet> {
-  instructions?: ToolLoopAgentSettings<never, TOOLS>["instructions"];
+  instructions?: Instructions;
   tools?: TOOLS;
   /**
    * The rest of the `ToolLoopAgent` constructor options (`stopWhen`,
-   * `activeTools`, `prepareStep`, `maxRetries`, `experimental_telemetry`,
-   * a `temperature`/`topP`/`topK` override, …) — whatever a call site needs
+   * `activeTools`, `prepareStep`, `maxRetries`, a
+   * `temperature`/`topP`/`topK` override, …) — whatever a call site needs
    * beyond the resolved model, `instructions` and `tools`.
    */
-  overrides?: Partial<
-    Omit<ToolLoopAgentSettings<never, TOOLS>, "model" | "instructions" | "tools">
-  >;
+  overrides?: AgentOverrides<TOOLS>;
 }
 
 /** A single `type: "choice"` question sent to the Decisions API. */
@@ -181,7 +217,7 @@ export interface InferenceKit {
   /** Reranks documents via `rerank-default` against `POST /v1/rerank`. */
   rerank: (args: RerankArgs) => Promise<RerankResult[]>;
   /** Speech model via `tts-default` against `POST /v1/audio/speech`. */
-  speechModel: () => SpeechModelV3;
+  speechModel: () => SpeechModelV4;
   /**
    * Resolves `idOrContract` via `languageModel`, wraps the model with tracing
    * when `TRACE_ENABLED=1`, and returns a `ToolLoopAgent`.
@@ -195,7 +231,7 @@ export interface InferenceKit {
    * from, exposed on its own for a caller that needs the model itself
    * instead of a `ToolLoopAgent` (the chatbot's Context7 branch constructs a
    * different agent class from the same shape, and message processing only
-   * needs the `reasoning` flag).
+   * needs the `supportsReasoning` flag).
    */
   createAgentModel: (
     idOrContract: string,

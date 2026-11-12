@@ -1,6 +1,6 @@
 # Agent Instructions — tracing
 
-Shared observability library. Provides AI SDK `LanguageModelV3Middleware` to capture LLM call traces (prompts, responses, tool calls, token usage) and writes them to disk as JSONL. Enabled via `TRACE_ENABLED=1`.
+Shared observability library. Provides AI SDK `LanguageModelV4Middleware` to capture LLM call traces (prompts, responses, tool calls, token usage) and writes them to disk as JSONL. Enabled via `TRACE_ENABLED=1`.
 
 ## Key Files
 

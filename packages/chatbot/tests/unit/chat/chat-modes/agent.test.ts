@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { tool } from "ai";
+import { toUIMessageStream, tool } from "ai";
 import type { ToolLoopAgent, ToolSet } from "ai";
 import { z } from "zod";
 import {
@@ -48,7 +48,7 @@ const answerText = async <TOOLS extends ToolSet>(
   const result = await agent.stream({
     messages: [{ role: "user", content: "hello" }],
   });
-  const reader = result.toUIMessageStream().getReader();
+  const reader = toUIMessageStream({ stream: result.stream }).getReader();
   let text = "";
   for (;;) {
     const { done, value } = await reader.read();

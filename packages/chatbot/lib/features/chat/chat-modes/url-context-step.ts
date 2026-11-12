@@ -19,7 +19,7 @@ export const hasToExecuteUrlContext = async (
 export const urlContextStep = (): PrepareStepResult<URLContextTool> => {
   return {
     toolChoice: { type: "tool", toolName: URL_CONTEXT_TOOL },
-    system: URL_CONTEXT_SYSTEM_PROMPT,
+    instructions: URL_CONTEXT_SYSTEM_PROMPT,
     activeTools: [URL_CONTEXT_TOOL],
   };
 };

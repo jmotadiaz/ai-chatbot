@@ -1,18 +1,10 @@
-import type {
-  Experimental_UseObjectHelpers,
-  Experimental_UseObjectOptions} from "@ai-sdk/react";
-import {
-  experimental_useObject
-} from "@ai-sdk/react";
+import type { UseObjectHelpers, UseObjectOptions } from "@ai-sdk/react";
+import { useObject as useAiSdkObject } from "@ai-sdk/react";
 import { useCallback, useState } from "react";
 import type * as z3 from "zod/v3";
 
-export type UseObjectParams<T extends z3.Schema> =
-  Experimental_UseObjectOptions<T, T>;
-export type UseObjectReturn<T> = Omit<
-  Experimental_UseObjectHelpers<T, T>,
-  "submit"
-> & {
+export type UseObjectParams<T extends z3.Schema> = UseObjectOptions<T, T>;
+export type UseObjectReturn<T> = Omit<UseObjectHelpers<T, T>, "submit"> & {
   input: string;
   handleInputChange: (
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -25,7 +17,7 @@ export type UseObjectReturn<T> = Omit<
 export const useObject = <T extends z3.Schema>(
   args: UseObjectParams<T>
 ): UseObjectReturn<T> => {
-  const { submit: internalSubmit, ...objectResult } = experimental_useObject({
+  const { submit: internalSubmit, ...objectResult } = useAiSdkObject({
     ...args,
   });
   const [input, setInput] = useState("");

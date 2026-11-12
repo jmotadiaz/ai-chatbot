@@ -720,6 +720,10 @@ describe("useChat resume lifecycle", () => {
     );
 
     renderHarness({ chatId: CHAT_ID });
+    // The mount probe is deferred one macrotask (AI SDK 7 aborts a resume
+    // started inside the mount effect during StrictMode's simulated
+    // remount). Let it settle before sending so both requests are distinct.
+    await flush();
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("type"));

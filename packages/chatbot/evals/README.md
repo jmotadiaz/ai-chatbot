@@ -117,7 +117,7 @@ threshold decisions are made over several runs, not over one.
 evalite.config.ts                # Global configuration (project root)
 scripts/eval-runner.ts           # Environment runner (DB, next dev, evalite)
 lib/infrastructure/env.ts        # isTestMode/isEvalMode/resolveEnvFile helpers
-packages/tracing/                # Tracing middleware (wrap LanguageModelV3)
+packages/tracing/                # Tracing middleware (wrap LanguageModelV4)
 evals/
 ├── lib/
 │   ├── auth.ts                  # Test user management

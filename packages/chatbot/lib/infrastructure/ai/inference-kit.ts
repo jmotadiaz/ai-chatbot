@@ -1,9 +1,14 @@
 import "server-only";
 
-import { ToolLoopAgent, type ToolSet, type LanguageModel } from "ai";
+import {
+  ToolLoopAgent,
+  type ToolLoopAgentSettings,
+  type ToolSet,
+  type LanguageModel,
+} from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenAI } from "@ai-sdk/openai";
-import type { LanguageModelV3, SpeechModelV3 } from "@ai-sdk/provider";
+import type { LanguageModelV4, SpeechModelV4 } from "@ai-sdk/provider";
 import { config, EMBEDDING_DIMENSIONS } from "config";
 import { getTraceContext, isTracingEnabled, wrapWithTracing } from "tracing";
 import { fetchPublicModelCatalog, getModelCatalogSnapshot } from "./catalog";
@@ -60,7 +65,7 @@ const modelCache = new Map<string, ModelConfiguration>();
  * generic `openai-compatible` does not parse image parts or accept
  * `modalities` in the body (see `gateway-image-model.ts`).
  */
-let gatewayImageModel: LanguageModelV3 | undefined;
+let gatewayImageModel: LanguageModelV4 | undefined;
 
 const mergeProviderOptions = (
   base: ModelConfiguration,
@@ -87,14 +92,19 @@ function languageModel(
 
   let base = modelCache.get(idOrContract);
   if (!base) {
-    const model: LanguageModelV3 =
+    const model: LanguageModelV4 =
       idOrContract === IMAGE_CONTRACT
         ? (gatewayImageModel ??= createGatewayImageModel())
         : buildGatewayProvider().chatModel(idOrContract);
     base = {
       model: model as LanguageModel,
       company: entry?.company ?? "model-gateway",
-      ...(entry?.reasoning !== undefined && { reasoning: entry.reasoning }),
+      // Capability flag only: `reasoning` is a real AI SDK call option in v7
+      // (the reasoning effort), so the catalog's boolean must not travel under
+      // that name when a Model Configuration is spread into a call.
+      ...(entry?.reasoning !== undefined && {
+        supportsReasoning: entry.reasoning,
+      }),
       ...(entry?.temperature != null && { temperature: entry.temperature }),
       ...(entry?.topP != null && { topP: entry.topP }),
       ...(entry?.topK != null && { topK: entry.topK }),
@@ -124,7 +134,7 @@ function resolveTracedModel(
 ): ModelConfiguration {
   const base = languageModel(idOrContract, options);
   const model = wrapWithTracing(
-    base.model as LanguageModelV3,
+    base.model as LanguageModelV4,
     config.traceRunId() ?? "default",
   );
   return { ...base, model };
@@ -143,12 +153,17 @@ function createAgent<TOOLS extends ToolSet = ToolSet>(
 ): ToolLoopAgent<never, TOOLS> {
   const base = resolveTracedModel(idOrContract);
 
-  return new ToolLoopAgent<never, TOOLS>({
+  // `toolsContext` is required by v7's conditional `ToolsContextSettings`
+  // whenever a tool declares a `contextSchema`; no tool here does, and the
+  // generic `TOOLS` type cannot prove it, hence the documented assertion.
+  const settings = {
     ...base,
     instructions,
     tools: tools as TOOLS,
     ...overrides,
-  });
+  } as unknown as ToolLoopAgentSettings<never, TOOLS>;
+
+  return new ToolLoopAgent<never, TOOLS>(settings);
 }
 
 // ---------------------------------------------------------------------------
@@ -364,7 +379,7 @@ async function decide(options: DecideOptions): Promise<Decision> {
  * (`/v1/audio/speech`). Voice, speed and instructions remain call parameters of
  * the feature, not of the model.
  */
-export const speechModel = (): SpeechModelV3 =>
+export const speechModel = (): SpeechModelV4 =>
   createOpenAI({
     baseURL: gatewayBaseUrl(),
     apiKey: config.modelGatewayApiKey() ?? undefined,

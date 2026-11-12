@@ -12,7 +12,7 @@ so there is no ADR to mark as superseded.
 
 A chat turn's execution is tied to the lifecycle of its HTTP request: the assistant
 generation runs inside the `POST /api/chat` response stream, and **all persistence lives in
-the stream's `onFinish`** (`packages/chatbot/lib/features/chat/conversation/factory.ts` —
+the stream's `onEnd`** (`packages/chatbot/lib/features/chat/conversation/factory.ts` —
 messages, title, memory, compaction). When the client's fetch dies — screen off, browser
 backgrounded mid-answer — the turn dies with it: the assistant `Message` is never persisted,
 and the returning user sees a frozen partial plus a "Failed to fetch" toast. No resume
@@ -49,8 +49,8 @@ existing response:
    the turn was in flight and the request died — one resume per event, no retry timers.
    Send and regenerate await the hook's `resumeGate()` before starting a request.
 
-**Replay always starts at the beginning.** The installed SDK (`ai@6.0.287` /
-`@ai-sdk/react@3.0.290`) has no offset protocol: no `Last-Event-ID`, no SSE ids. A
+**Replay always starts at the beginning.** The installed SDK (`ai@7.0.170` /
+`@ai-sdk/react@4.0.174`) has no offset protocol: no `Last-Event-ID`, no SSE ids. A
 mid-stream replay would duplicate the assistant message or throw `UIMessageStreamError`,
 while the `start` chunk carrying the original `messageId` makes a full replay idempotent —
 the client discards its partial message and rebuilds it, so reattaching N times yields a
@@ -102,7 +102,7 @@ single `Message`.
 - Memory is bounded by the TTL (~60 min) and the number of in-flight turns.
 - **Turn-start persistence for existing chats (config included, ticket 08)**: while
   the resume keeps the stream alive across a reopen, the reopened UI rendered the OLD
-  assistant message from the DB (persistence lives in `onFinish`) plus the replayed
+  assistant message from the DB (persistence lives in `onEnd`) plus the replayed
   new turn until the turn persisted — on a regenerate, the replaced answer stayed
   visible alongside its replacement — and the reopened model picker read the chat's
   STALE config even though the in-flight turn was generating with the newly selected
@@ -110,10 +110,10 @@ single `Message`.
   persist the turn's config via `updateChat` (`defaultModel`, `defaultTemperature`,
   `chatMode`, `webSearchNumResults`, `ragMaxResources`, `minRagResourcesScore`),
   delete the message the turn replaces (`messageId`) and persist the turn's user
-  message (an upsert, so `onFinish`'s later write updates it in place). `updateChat`
+  message (an upsert, so `onEnd`'s later write updates it in place). `updateChat`
   returning `undefined` (no matching row) doubles as the new-chat check: nothing is
   written early and no FK violation can occur — it replaces the old `getChatById`
-  existence check. `onFinish` keeps its own `updateChat` with the same values
+  existence check. `onEnd` keeps its own `updateChat` with the same values
   (idempotent; covers the degraded path). Any failure degrades silently to that same
   behavior. The tradeoff: if the end transaction fails after this one committed, the
   replaced message is already gone — accepted, rare, and the mirror image of the old

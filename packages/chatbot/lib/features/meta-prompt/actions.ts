@@ -1,4 +1,4 @@
-import { convertToModelMessages, generateText, stepCountIs } from "ai";
+import { convertToModelMessages, generateText, isStepCount } from "ai";
 import {
   codingAgentMetaPrompt,
   continuationMetaPrompt,
@@ -35,7 +35,7 @@ async function refineCodingAgentPrompt({
 }: Pick<RefinePromptInput, "input">) {
   const { text } = await generateText({
     ...inferenceKit.languageModel("reasoning-default"),
-    system: codingAgentMetaPrompt,
+    instructions: codingAgentMetaPrompt,
     prompt: input,
   });
 
@@ -67,7 +67,7 @@ async function refineChatPrompt({
 
   const { text } = await generateText({
     ...inferenceKit.languageModel("reasoning-default"),
-    system: metaPrompt,
+    instructions: metaPrompt,
     messages: modelMessages,
   });
 
@@ -83,15 +83,15 @@ async function refineSystemPrompt({
 
   const { text } = await generateText({
     ...inferenceKit.languageModel("reasoning-default"),
-    system: systemMetaPrompt,
+    instructions: systemMetaPrompt,
     prompt: input,
-    stopWhen: stepCountIs(3),
+    stopWhen: isStepCount(3),
     tools: ragFactory({
       projectId,
       userId,
     }),
     activeTools: [],
-    experimental_prepareStep: async () => {
+    prepareStep: async () => {
       if (!ragCalled && projectId) {
         ragCalled = true;
         return {

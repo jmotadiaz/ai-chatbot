@@ -1,4 +1,4 @@
-import { stepCountIs } from "ai";
+import { isStepCount } from "ai";
 import { ChatbotMessage } from "@/lib/features/chat/types";
 import { URL_CONTEXT_TOOL } from "@/lib/features/web-search/constants";
 import { RAG_TOOL } from "@/lib/features/rag/constants";
@@ -57,15 +57,14 @@ export const createProjectAgent = ({
     tools: toolSet,
     overrides: {
       maxRetries: 3,
-      experimental_telemetry: { isEnabled: true },
-      stopWhen: stepCountIs(4),
+      stopWhen: isStepCount(4),
       activeTools: [],
       prepareStep: withMessageProcessing(
         modelConfiguration,
         async ({ steps }) => {
           if (isRagEnabled && !hasToolCallSteps({ steps, toolName: RAG_TOOL })) {
             return {
-              system: RAG_AGENT_PROMPT,
+              instructions: RAG_AGENT_PROMPT,
               activeTools: [RAG_TOOL],
               ...(!hasRagToolCalled(messages) && {
                 toolChoice: { type: "tool", toolName: RAG_TOOL },
@@ -81,7 +80,7 @@ export const createProjectAgent = ({
           }
 
           return {
-            system: systemPrompt,
+            instructions: systemPrompt,
           };
         },
       ),

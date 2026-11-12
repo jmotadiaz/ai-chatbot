@@ -6,7 +6,7 @@ import {
   textReply,
 } from "@ai-chatbot/model-gateway-testing";
 import type { ChatReply, ChatRequest } from "@ai-chatbot/model-gateway-testing";
-import type { LanguageModelV3CallOptions } from "@/lib/infrastructure/ai/types";
+import type { LanguageModelV4CallOptions } from "@/lib/infrastructure/ai/types";
 import {
   IMAGE_CONTRACT,
   IMAGE_MEDIA_TYPE,
@@ -17,8 +17,8 @@ import { setupGatewayHarness } from "@/tests/helpers/gateway-harness";
 
 /**
  * The `image-default` transport's own guarantees (ADR 0013; spec §5, image row):
- * the V3 prompt → OpenAI `messages` serialization (text + `image_url` parts) and
- * the OpenAI multipart response → `LanguageModelV3Content` (`text` + `file`)
+ * the V4 prompt → OpenAI `messages` serialization (text + `image_url` parts) and
+ * the OpenAI multipart response → `LanguageModelV4Content` (`text` + `file`)
  * interpretation, including how it reports invalid image parts.
  *
  * The transport is exercised through the Gateway HTTP seam: MSW serves the
@@ -45,9 +45,9 @@ const installScenario = (reply: ChatReply | (() => ChatReply)) =>
   gateway.use({ chat: typeof reply === "function" ? () => reply() : () => reply });
 
 const options = (
-  prompt: LanguageModelV3CallOptions["prompt"],
-  overrides: Partial<LanguageModelV3CallOptions> = {},
-): LanguageModelV3CallOptions => ({
+  prompt: LanguageModelV4CallOptions["prompt"],
+  overrides: Partial<LanguageModelV4CallOptions> = {},
+): LanguageModelV4CallOptions => ({
   prompt,
   includeRawChunks: false,
   ...overrides,
@@ -61,8 +61,8 @@ const chatBodies = (scenario: { requests: { path: string; body: unknown }[] }): 
 
 /** The `messages` a call serialized, as the Gateway received them. */
 const sentMessages = async (
-  prompt: LanguageModelV3CallOptions["prompt"],
-  overrides: Partial<LanguageModelV3CallOptions> = {},
+  prompt: LanguageModelV4CallOptions["prompt"],
+  overrides: Partial<LanguageModelV4CallOptions> = {},
 ) => {
   const scenario = await installScenario(imageResponse());
   await createGatewayImageModel().doGenerate(options(prompt, overrides));
@@ -83,7 +83,7 @@ describe("gateway-image-model serialization (image-default)", () => {
             type: "file",
             mediaType: IMAGE_MEDIA_TYPE,
             filename: "photo.png",
-            data: new URL(IMAGE_DATA_URL),
+            data: { type: "url", url: new URL(IMAGE_DATA_URL) },
           },
         ],
       },
@@ -107,31 +107,38 @@ describe("gateway-image-model serialization (image-default)", () => {
     expect(body.max_tokens).toBeUndefined();
   });
 
-  it("serializes every file-part data shape as an image_url and passes through the sampling params", async () => {
+  it("serializes every V4 file-part data shape as an image_url and passes through the sampling params", async () => {
     const body = await sentMessages(
       [
         {
           role: "user",
           content: [
-            // Already a data URL: kept verbatim.
-            { type: "file", mediaType: IMAGE_MEDIA_TYPE, data: IMAGE_DATA_URL },
+            // Inline data URL: kept verbatim.
+            {
+              type: "file",
+              mediaType: IMAGE_MEDIA_TYPE,
+              data: { type: "data", data: IMAGE_DATA_URL },
+            },
             // A remote URL: kept verbatim (the Gateway fetches it).
             {
               type: "file",
               mediaType: IMAGE_MEDIA_TYPE,
-              data: "https://example.com/photo.png",
+              data: { type: "url", url: new URL("https://example.com/photo.png") },
             },
             // Raw base64: wrapped with its media type.
             {
               type: "file",
               mediaType: IMAGE_MEDIA_TYPE,
-              data: MOCK_IMAGE_PNG_BASE64,
+              data: { type: "data", data: MOCK_IMAGE_PNG_BASE64 },
             },
             // Bytes: encoded to base64.
             {
               type: "file",
               mediaType: IMAGE_MEDIA_TYPE,
-              data: new Uint8Array(Buffer.from(MOCK_IMAGE_PNG_BASE64, "base64")),
+              data: {
+                type: "data",
+                data: new Uint8Array(Buffer.from(MOCK_IMAGE_PNG_BASE64, "base64")),
+              },
             },
           ],
         },
@@ -205,10 +212,14 @@ describe("gateway-image-model response interpretation (image-default)", () => {
 
     expect(result.content).toEqual([
       { type: "text", text: IMAGE_TEXT },
-      { type: "file", mediaType: IMAGE_MEDIA_TYPE, data: MOCK_IMAGE_PNG_BASE64 },
+      {
+        type: "file",
+        mediaType: IMAGE_MEDIA_TYPE,
+        data: { type: "data", data: MOCK_IMAGE_PNG_BASE64 },
+      },
     ]);
     expect(result.finishReason).toEqual({ unified: "stop", raw: "stop" });
-    // The Gateway's usage is reported verbatim under every V3 token bucket.
+    // The Gateway's usage is reported verbatim under every V4 token bucket.
     expect(result.usage.inputTokens).toMatchObject({ total: 3, noCache: 3 });
     expect(result.usage.outputTokens).toMatchObject({ total: 10, text: 10 });
     expect(result.warnings).toEqual([]);
@@ -244,7 +255,11 @@ describe("gateway-image-model response interpretation (image-default)", () => {
     );
 
     expect(result.content).toEqual([
-      { type: "file", mediaType: IMAGE_MEDIA_TYPE, data: MOCK_IMAGE_PNG_BASE64 },
+      {
+        type: "file",
+        mediaType: IMAGE_MEDIA_TYPE,
+        data: { type: "data", data: MOCK_IMAGE_PNG_BASE64 },
+      },
     ]);
     expect(result.finishReason).toEqual({ unified: "stop", raw: "stop" });
     expect(result.warnings).toEqual([]);
@@ -341,7 +356,11 @@ describe("gateway-image-model streaming (image-default)", () => {
     // One `file` part with the complete base64 payload: the image contract has
     // no incremental generation, so the adapter must not pretend to stream it.
     expect(parts.slice(4, -1)).toEqual([
-      { type: "file", mediaType: IMAGE_MEDIA_TYPE, data: MOCK_IMAGE_PNG_BASE64 },
+      {
+        type: "file",
+        mediaType: IMAGE_MEDIA_TYPE,
+        data: { type: "data", data: MOCK_IMAGE_PNG_BASE64 },
+      },
     ]);
     expect(parts.at(-1)).toMatchObject({
       type: "finish",

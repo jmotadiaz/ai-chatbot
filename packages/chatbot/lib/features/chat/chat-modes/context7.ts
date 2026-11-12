@@ -1,5 +1,5 @@
 import { Context7Agent, AGENT_PROMPT } from "@upstash/context7-tools-ai-sdk";
-import { stepCountIs } from "ai";
+import { isStepCount } from "ai";
 import { config } from "config";
 import type { ChatModelSelection } from "@/lib/features/chat/chat-modes/model";
 import { resolveChatModel } from "@/lib/features/chat/chat-modes/model";
@@ -27,7 +27,7 @@ export const createContext7Agent = ({
     ...modelConfiguration,
     apiKey: config.context7ApiKey(),
     prepareStep: withMessageProcessing(modelConfiguration),
-    stopWhen: stepCountIs(20),
+    stopWhen: isStepCount(20),
     instructions,
   });
 };

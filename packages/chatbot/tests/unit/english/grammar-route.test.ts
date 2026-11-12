@@ -26,9 +26,8 @@ beforeEach(() => {
 });
 
 describe("POST /api/english/grammar", () => {
-  // Contract pinned to the caller: `useObject` submits through
-  // `experimental_useObject`, which posts `JSON.stringify(input)` — the raw
-  // string, not `{ prompt }` (that envelope belongs to `useCompletion` and
+  // Contract pinned to the caller: `useObject` posts `JSON.stringify(input)`
+  // — the raw string, not `{ prompt }` (that envelope belongs to `useCompletion` and
   // the translate route). Destructuring `{ prompt }` here yields `undefined`
   // and blows up inside `pickDelimiter`, so this test guards the wire shape.
   it("reads the raw text body posted by the useObject hook", async () => {

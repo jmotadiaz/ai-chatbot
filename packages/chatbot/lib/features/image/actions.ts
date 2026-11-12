@@ -14,7 +14,7 @@ export const generateImages = async (
   // response into `GeneratedFile`. The contract's modalities are pinned in the
   // Gateway's `config.yaml` — the caller does NOT pass `providerOptions`.
   const { files } = await generateText({
-    system: `
+    instructions: `
       You are an expert photo editing assistant. Your task is to analyze user-submitted images and generate an enhanced image based on a detailed technical analysis, with a primary focus on photorealistic composition and subject enhancement.
 
       ## Guiding Principles

@@ -1,10 +1,10 @@
 import { performance } from "node:perf_hooks";
 import { config } from "config";
 import type {
-  LanguageModelV3,
-  LanguageModelV3CallOptions,
-  LanguageModelV3Middleware,
-  LanguageModelV3StreamPart,
+  LanguageModelV4,
+  LanguageModelV4CallOptions,
+  LanguageModelV4Middleware,
+  LanguageModelV4StreamPart,
 } from "@ai-sdk/provider";
 import {
   bumpStepIndex,
@@ -19,7 +19,7 @@ import type {
 } from "./types";
 
 const handlePromptContent = (
-  content: LanguageModelV3CallOptions["prompt"][number]["content"],
+  content: LanguageModelV4CallOptions["prompt"][number]["content"],
 ): unknown => {
   if (typeof content === "string") {
     return { type: "text", text: content };
@@ -75,8 +75,8 @@ const serializeToolResultOutput = (output: unknown): unknown => {
 };
 
 const buildPromptPayload = (
-  prompt: LanguageModelV3CallOptions["prompt"],
-  model: LanguageModelV3,
+  prompt: LanguageModelV4CallOptions["prompt"],
+  model: LanguageModelV4,
   settings?: Record<string, unknown>,
 ): PromptPayload => ({
   prompt: prompt.map((m) => ({
@@ -111,9 +111,9 @@ const baseEvent = (
   sink.write(event);
 };
 
-export const createTracingMiddleware = (sink: TraceSink): LanguageModelV3Middleware => {
+export const createTracingMiddleware = (sink: TraceSink): LanguageModelV4Middleware => {
   return {
-    specificationVersion: "v3",
+    specificationVersion: "v4",
 
     wrapGenerate: async ({ doGenerate, params, model }) => {
       const start = performance.now();
@@ -242,7 +242,7 @@ export const createTracingMiddleware = (sink: TraceSink): LanguageModelV3Middlew
       let aborted = false;
       const pendingToolInputs = new Map<string, { toolName: string; input: string }>();
 
-      const transform = new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
+      const transform = new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
         transform(chunk, controller) {
           switch (chunk.type) {
             case "text-start": {
@@ -359,7 +359,7 @@ export const createTracingMiddleware = (sink: TraceSink): LanguageModelV3Middlew
         },
       });
 
-      const wrapped = new ReadableStream<LanguageModelV3StreamPart>({
+      const wrapped = new ReadableStream<LanguageModelV4StreamPart>({
         async start(controller) {
           const reader = stream.pipeThrough(transform).getReader();
           try {

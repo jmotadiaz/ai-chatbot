@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toUIMessageStream } from "ai";
 import { AGENT_PROMPT } from "@upstash/context7-tools-ai-sdk";
 import { textReply } from "@ai-chatbot/model-gateway-testing";
 import type {
@@ -105,7 +106,7 @@ const runTurn = async ({
   const result = await agent.stream({
     messages: [{ role: "user", content: "hello, how are you?" }],
   });
-  const reader = result.toUIMessageStream().getReader();
+  const reader = toUIMessageStream({ stream: result.stream }).getReader();
   for (;;) {
     const { done } = await reader.read();
     if (done) break;

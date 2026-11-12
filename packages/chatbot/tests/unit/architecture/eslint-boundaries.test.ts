@@ -82,7 +82,7 @@ describe("chatbot lint boundaries (eslint.config.mjs)", () => {
   it("@ai-sdk/* outside lib/infrastructure/ai is forbidden (wildcard and vendor)", async () => {
     const wildcard = await lint(
       "lib/features/english/actions.ts",
-      serverFile(`import type { SpeechModelV3 } from "@ai-sdk/amazon-bedrock";`),
+      serverFile(`import type { SpeechModelV4 } from "@ai-sdk/amazon-bedrock";`),
     );
     expect(wildcard).toContain("no-restricted-imports");
 
@@ -101,18 +101,18 @@ describe("chatbot lint boundaries (eslint.config.mjs)", () => {
     expect(ruleIds).not.toContain("no-restricted-imports");
   });
 
-  it("V3 protocol types are consumable from the composition root, not from @ai-sdk/provider", async () => {
+  it("V4 protocol types are consumable from the composition root, not from @ai-sdk/provider", async () => {
     // `tests/unit/infrastructure/gateway-image-model.test.ts` is a real consumer:
     // it types the transport's call options from the composition root.
     const ruleIds = await lint(
       "tests/unit/infrastructure/gateway-image-model.test.ts",
-      serverFile(`import type { LanguageModelV3CallOptions } from "@/lib/infrastructure/ai/types";`),
+      serverFile(`import type { LanguageModelV4CallOptions } from "@/lib/infrastructure/ai/types";`),
     );
     expect(ruleIds).not.toContain("no-restricted-imports");
 
     const forbidden = await lint(
       "tests/unit/infrastructure/gateway-image-model.test.ts",
-      serverFile(`import type { LanguageModelV3CallOptions } from "@ai-sdk/provider";`),
+      serverFile(`import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";`),
     );
     expect(forbidden).toContain("no-restricted-imports");
   });
@@ -121,7 +121,7 @@ describe("chatbot lint boundaries (eslint.config.mjs)", () => {
     const ruleIds = await lint(
       "lib/infrastructure/ai/inference-kit.ts",
       serverFile(
-        `import { createOpenAICompatible } from "@ai-sdk/openai-compatible";\nimport { createOpenAI } from "@ai-sdk/openai";\nimport type { LanguageModelV3 } from "@ai-sdk/provider";`,
+        `import { createOpenAICompatible } from "@ai-sdk/openai-compatible";\nimport { createOpenAI } from "@ai-sdk/openai";\nimport type { LanguageModelV4 } from "@ai-sdk/provider";`,
       ),
     );
     expect(ruleIds).not.toContain("no-restricted-imports");

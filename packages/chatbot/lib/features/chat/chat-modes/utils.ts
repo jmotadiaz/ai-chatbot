@@ -32,7 +32,7 @@ export const withMessageProcessing = <T extends ToolSet>(
   return async (context) => {
     const innerResult = await innerPrepareStep?.(context);
 
-    const processedMessages = modelConfiguration.reasoning
+    const processedMessages = modelConfiguration.supportsReasoning
       ? context.messages
       : pruneMessages({ messages: context.messages, reasoning: "all" });
 

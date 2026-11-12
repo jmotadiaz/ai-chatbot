@@ -47,8 +47,8 @@ const definedOverrides = (
  * `createAgentModel` — tracing included: the catalog's own defaults with the
  * chat-level overrides applied on top. Used where a mode needs the model itself
  * rather than a `ToolLoopAgent`: the Context7 branch (`Context7Agent` is a
- * different, third-party agent class) and message processing's `reasoning` flag
- * (`withMessageProcessing`).
+ * different, third-party agent class) and message processing's
+ * `supportsReasoning` flag (`withMessageProcessing`).
  */
 export const resolveChatModel = ({
   selectedModel,

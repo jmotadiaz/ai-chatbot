@@ -1,4 +1,4 @@
-import { stepCountIs } from "ai";
+import { isStepCount } from "ai";
 import { ChatbotMessage } from "@/lib/features/chat/types";
 import { RAG_TOOL } from "@/lib/features/rag/constants";
 import type { ChatModelSelection } from "@/lib/features/chat/chat-modes/model";
@@ -55,8 +55,7 @@ export const createRagAgent = ({
     tools: toolSet,
     overrides: {
       maxRetries: 3,
-      experimental_telemetry: { isEnabled: true },
-      stopWhen: stepCountIs(5),
+      stopWhen: isStepCount(5),
       activeTools: [RAG_TOOL],
       prepareStep: withMessageProcessing(
         modelConfiguration,
@@ -64,6 +63,10 @@ export const createRagAgent = ({
           if (stepNumber === 1 && (await hasToExecuteUrlContext(messages))) {
             return urlContextStep();
           }
+          // AI SDK 7 carries a `prepareStep` instructions override into the
+          // following steps. Return the agent's own instructions so the URL
+          // context prompt stays a one-step override, as it was in v6.
+          return { instructions };
         },
       ),
     },

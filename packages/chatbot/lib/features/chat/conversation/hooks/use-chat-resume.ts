@@ -155,6 +155,21 @@ export const useChatResume = ({
     [resumeStream],
   );
 
+  /** Latest probe inputs, read when the deferred mount probe fires. */
+  const probeInputRef = useRef({ startResume, lastMessageId });
+  useEffect(() => {
+    probeInputRef.current = { startResume, lastMessageId };
+  });
+
+  /** False only between an unmount (or StrictMode's simulated one) and a remount. */
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   /** Resolves when no resume request is in flight; else awaits it. */
   const resumeGate = useCallback((): Promise<void> => {
     return stateRef.current.inFlightResume ?? Promise.resolve();
@@ -197,16 +212,43 @@ export const useChatResume = ({
     if (!enabled) return;
     const state = stateRef.current;
     if (state.probedMount) return;
+    if (state.pendingTurn) {
+      state.probedMount = true; // a turn is already in flight
+      return;
+    }
+    // Claim the probe now: later renders (a send, a status change) must not
+    // schedule a second one. Whether the probe is still safe to issue is
+    // re-checked when the macrotask fires.
     state.probedMount = true;
-    if (state.pendingTurn) return; // a turn is already in flight
-    // The probe carries the client's last message id as `after`: when the
-    // entry's start message equals it (a normal open of a completed chat)
-    // the route answers a silent `204` without replaying. When the client
-    // holds nothing there is no `after` at all. The options' `body` reaches
-    // `prepareReconnectToStreamRequest` (verified in `ai@6.0.287`), which
-    // turns it into `?after=`.
-    startResume(lastMessageId !== undefined ? { after: lastMessageId } : undefined);
-  }, [enabled, lastMessageId, startResume]);
+    // Deferred to a macrotask on purpose. `@ai-sdk/react` 4's `useChat`
+    // aborts the chat's in-flight resume request from its own effect cleanup
+    // (unmount, chat-id change and React StrictMode's simulated remount).
+    // Starting the probe inside the mount effect lets that cleanup abort the
+    // request before the transport dispatches it, and `probedMount` then
+    // suppresses the retry — the probe would be lost on every remount (e.g.
+    // a sidebar navigation from the hub). The timer fires after StrictMode's
+    // double-invoke, so the request survives. It is deliberately NOT tied to
+    // this effect's cleanup: a re-render must not cancel it. A real unmount
+    // is handled by `mountedRef`.
+    setTimeout(() => {
+      if (!mountedRef.current) return;
+      // A turn started between the mount and this macrotask: its POST is the
+      // live attachment, so resuming would race it with a replay.
+      if (stateRef.current.pendingTurn) return;
+      const probe = probeInputRef.current;
+      // The probe carries the client's last message id as `after`: when the
+      // entry's start message equals it (a normal open of a completed chat)
+      // the route answers a silent `204` without replaying. When the client
+      // holds nothing there is no `after` at all. The options' `body` reaches
+      // `prepareReconnectToStreamRequest` (verified in `ai@7.0.170`), which
+      // turns it into `?after=`.
+      probe.startResume(
+        probe.lastMessageId !== undefined
+          ? { after: probe.lastMessageId }
+          : undefined,
+      );
+    }, 0);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled) return;

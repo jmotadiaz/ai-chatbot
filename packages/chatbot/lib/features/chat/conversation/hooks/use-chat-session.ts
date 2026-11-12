@@ -49,14 +49,14 @@ export const useChatSession = ({
   // `prepareReconnectToStreamRequest` builds the resume URL itself for BOTH
   // paths — the per-turn key and the chat-id fallback — and appends
   // `?after=` when the resume body carries it (the mount probe's options'
-  // `body` lands here, verified in `ai@6.0.287`): the GET route answers a
+  // `body` lands here, verified in `ai@7.0.170`): the GET route answers a
   // silent `204` when the client already holds that exact message. The
   // visibility resumes pass no `after`, so they keep the full replay.
   return useAiSdkChat({
     messages: initialMessages,
     id,
     generateId: v4,
-    experimental_throttle: throttleMs,
+    throttle: throttleMs,
     transport: new DefaultChatTransport({
       api,
       prepareReconnectToStreamRequest: ({ api: defaultApi, body }) => {

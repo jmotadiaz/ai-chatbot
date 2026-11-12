@@ -1,6 +1,6 @@
 "use server";
 
-import { experimental_generateSpeech as aiGenerateSpeech } from "ai";
+import { generateSpeech as aiGenerateSpeech } from "ai";
 import { warmModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { speechModel } from "@/lib/infrastructure/ai/inference-kit";
 

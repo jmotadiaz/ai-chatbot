@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   createUIMessageStream,
   smoothStream,
+  toUIMessageStream,
   convertToModelMessages,
   pruneMessages,
   NoSuchToolError,
@@ -171,7 +172,7 @@ export const makeProcessChatResponse = (modeRouter: ChatModeRouterPort) => {
 
     // The turn's config persists at START (ticket 08): the resume registry
     // keeps serving an in-flight stream after a client reopen, but until the
-    // turn persisted (only in `onFinish`) the reopened UI showed the chat's
+    // turn persisted (only in `onEnd`) the reopened UI showed the chat's
     // STALE config — the model picker read the old `defaultModel` even though
     // the in-flight turn was generating with the newly selected one. Writing
     // the turn's config at start makes the reopen show the model/chat mode the
@@ -183,13 +184,13 @@ export const makeProcessChatResponse = (modeRouter: ChatModeRouterPort) => {
     // mid-turn anyway) and no FK violation can occur. For an existing chat the
     // same transaction deletes the message this turn replaces (`messageId`,
     // the regenerate case; a no-op otherwise) and persists the turn's user
-    // message — an UPSERT, so `onFinish`'s later write updates it in place.
+    // message — an UPSERT, so `onEnd`'s later write updates it in place.
     // Failures degrade silently to the end-of-turn persistence. The one
     // accepted tradeoff: if the END transaction fails after this one
     // committed, the replaced message is already gone — rare.
     if (streamKey) {
       // A probe can arrive at any moment after `register`: the start message
-      // id must be recorded now, not in `onFinish`.
+      // id must be recorded now, not in `onEnd`.
       setStartMessageId(streamKey, assistantMessageId);
     }
     const chatConfigPatch = {
@@ -256,7 +257,8 @@ export const makeProcessChatResponse = (modeRouter: ChatModeRouterPort) => {
         });
 
         writer.merge(
-          result.toUIMessageStream({
+          toUIMessageStream({
+            stream: result.stream,
             originalMessages: messages,
             sendReasoning: true,
             sendSources: true,
@@ -276,9 +278,9 @@ export const makeProcessChatResponse = (modeRouter: ChatModeRouterPort) => {
                   return undefined;
               }
             },
-            onFinish: async ({ responseMessage }) => {
+            onEnd: async ({ responseMessage }) => {
               try {
-                const u = await result.totalUsage;
+                const u = await result.usage;
                 writer.write({
                   type: "data-usage",
                   data: {

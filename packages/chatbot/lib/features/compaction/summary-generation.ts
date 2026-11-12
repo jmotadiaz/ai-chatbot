@@ -26,12 +26,12 @@ const COMPACTION_MULTIMEDIA_CONTRACT = "vision-default";
  */
 const generateModelText = async (
   modelKey: string,
-  system: string,
+  systemPrompt: string,
   prompt: string,
 ): Promise<string> => {
   const { text } = await generateText({
     ...inferenceKit.languageModel(modelKey),
-    system,
+    instructions: systemPrompt,
     prompt,
     temperature: 0.1,
   });

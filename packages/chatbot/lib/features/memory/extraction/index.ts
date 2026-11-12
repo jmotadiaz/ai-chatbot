@@ -32,7 +32,7 @@ export async function extractMemoryFacts({
 
   const { output } = await generateText({
     ...inferenceKit.languageModel("fast-default"),
-    system: MEMORY_EXTRACTION_SYSTEM_PROMPT,
+    instructions: MEMORY_EXTRACTION_SYSTEM_PROMPT,
     prompt: conversation,
     output: Output.object({ schema: factSchema }),
   });

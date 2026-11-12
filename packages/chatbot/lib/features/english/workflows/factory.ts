@@ -56,7 +56,7 @@ export const correctGrammar = async (prompt: string) => {
   return streamObject({
     ...generationModelConfiguration(),
     schema: grammarSchema,
-    system: buildGrammarSystemPrompt(),
+    instructions: buildGrammarSystemPrompt(),
     prompt: buildGrammarUserPrompt(prompt, classifications),
   });
 };
@@ -74,7 +74,7 @@ export const translate = async (prompt: string) => {
 
   return streamText({
     ...generationModelConfiguration(),
-    system: buildTranslateSystemPrompt(),
+    instructions: buildTranslateSystemPrompt(),
     prompt: buildTranslateUserPrompt(prompt, classifications, delimiter),
     experimental_transform: stripDelimiters(delimiter),
   });

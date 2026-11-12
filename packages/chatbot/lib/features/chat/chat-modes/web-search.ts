@@ -1,4 +1,4 @@
-import { stepCountIs } from "ai";
+import { isStepCount } from "ai";
 import { ChatbotMessage } from "@/lib/features/chat/types";
 import { WEB_SEARCH_TOOL } from "@/lib/features/web-search/constants";
 import type { ChatModelSelection } from "@/lib/features/chat/chat-modes/model";
@@ -48,8 +48,7 @@ export const createWebSearchAgent = ({
     tools: toolSet,
     overrides: {
       maxRetries: 3,
-      experimental_telemetry: { isEnabled: true },
-      stopWhen: stepCountIs(5),
+      stopWhen: isStepCount(5),
       activeTools: [WEB_SEARCH_TOOL],
       prepareStep: withMessageProcessing(
         modelConfiguration,
@@ -57,6 +56,10 @@ export const createWebSearchAgent = ({
           if (stepNumber === 0 && (await hasToExecuteUrlContext(messages))) {
             return urlContextStep();
           }
+          // AI SDK 7 carries a `prepareStep` instructions override into the
+          // following steps. Return the agent's own instructions so the URL
+          // context prompt stays a one-step override, as it was in v6.
+          return { instructions };
         },
       ),
     },

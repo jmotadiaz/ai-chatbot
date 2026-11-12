@@ -193,7 +193,7 @@ export function register(key: string, options?: { chatId?: string }): void {
  * Record the message id the turn's initial `start` chunk carries. The factory
  * calls it at the START of the turn (right after `register` in the POST
  * route), because a resume probe can arrive at any moment afterwards — long
- * before `onFinish`. No-op for unknown or expired keys.
+ * before `onEnd`. No-op for unknown or expired keys.
  */
 export function setStartMessageId(key: string, messageId: string): void {
   evict();
@@ -205,7 +205,7 @@ export function setStartMessageId(key: string, messageId: string): void {
 }
 
 /**
- * Bind a registered stream to a chatId after the fact (e.g. `onFinish`
+ * Bind a registered stream to a chatId after the fact (e.g. `onEnd`
  * learning the persisted DB chat id). No-op for unknown or expired keys.
  */
 export function setChatId(key: string, chatId: string): void {
@@ -240,7 +240,7 @@ export function append(key: string, sseChunk: string): void {
 }
 
 /**
- * The persistence transaction confirmed (`onFinish`): flip the state and
+ * The persistence transaction confirmed (`onEnd`): flip the state and
  * refresh the TTL from now. Never evicts or truncates — the buffer stays
  * replayable until the refreshed TTL. Idempotent.
  */

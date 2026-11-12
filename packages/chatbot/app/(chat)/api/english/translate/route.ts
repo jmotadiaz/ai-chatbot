@@ -1,3 +1,4 @@
+import { createUIMessageStreamResponse, toUIMessageStream } from "ai";
 import { auth } from "@/lib/features/auth/auth-config";
 import { translate } from "@/lib/features/english/workflows";
 
@@ -11,5 +12,7 @@ export async function POST(req: Request) {
 
   const result = await translate(prompt);
 
-  return result.toUIMessageStreamResponse();
+  return createUIMessageStreamResponse({
+    stream: toUIMessageStream({ stream: result.stream }),
+  });
 }
