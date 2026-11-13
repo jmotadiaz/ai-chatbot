@@ -30,6 +30,7 @@ INVOCABLE_IDS = [
     "Gemini 3.8 Flash",
     "Gemini 4 Argon",
     "Gemini 4 Carbon",
+    "Gemini 4 Hydrogen",
     "GLM 5.3",
     "GLM 5.3 Flash",
     "Hy3",
@@ -103,7 +104,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_21_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_22_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -403,6 +404,11 @@ def test_gemini_models_route_through_the_expected_provider(config):
     assert picker["model"] == "gemini/gemini-3.8-flash"
     assert picker["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
     assert "api_base" not in picker
+    # Gemini 4 Hydrogen goes to Google AI Studio with the same provider setup.
+    hydrogen = params["Gemini 4 Hydrogen"]
+    assert hydrogen["model"] == "gemini/gemini-4-hydrogen"
+    assert hydrogen["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
+    assert "api_base" not in hydrogen
 
 
 def test_flash_default_routes_to_beam_free_with_minimum_reasoning(config):

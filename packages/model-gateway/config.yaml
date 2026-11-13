@@ -66,7 +66,7 @@ router_settings:
       hidden: true
 
 model_list:
-  # ---------- 21 user_invocable: true models (model selector) --------------
+  # ---------- 22 user_invocable: true models (model selector) --------------
   #
   # `context_window` is the EFFECTIVE budget our clients get, not the window the
   # provider advertises. Consumers (Pi in the coding-agent, the chatbot
@@ -254,6 +254,39 @@ model_list:
   - model_name: Gemini 4 Carbon
     litellm_params:
       model: gemini/gemini-4-carbon
+      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: google
+      context_window: 160000
+      max_output_tokens: 65536
+      input_cost_per_token: 1.25e-6
+      output_cost_per_token: 1.0e-5
+      cache_read_input_token_cost: 1.25e-7
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["low", "medium", "high"]
+      default_thinking_level: "high"
+      supported_files: [img, pdf]
+      supported_output: [text]
+      zero_data_retention: false
+      # Same generation as Gemini 4 Argon: temperature is not implied, so it
+      # stays null instead of guessing a sampling default.
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # Gemini 4 Hydrogen — Google AI Studio (Google Generative AI key), no api_base:
+  # LiteLLM's `gemini/` provider talks to the default Generative Language API,
+  # like Gemini 4 Argon. Same AI Studio tier, so it inherits the 160k effective
+  # window (Tier 1: 2M input TPM shared by the Gemini models) and the img/pdf
+  # inputs; not zero-retention in this Gateway's accounting.
+  # Costs are a placeholder at Gemini Pro rates: confirm them against the AI
+  # Studio price sheet before trusting the picker's numbers.
+  - model_name: Gemini 4 Hydrogen
+    litellm_params:
+      model: gemini/gemini-4-hydrogen
       api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
     model_info:
       user_invocable: true
