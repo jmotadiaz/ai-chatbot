@@ -92,6 +92,17 @@ def test_litellm_config_path_and_writable_state(unit: str):
     assert any(env.startswith("HOME=%S/model-gateway") for env in directives["Environment"])
 
 
+def test_responses_bridge_requests_reasoning_summaries(unit: str):
+    """Muse Spark 1.3 is served only over /v1/responses and reaches consumers through
+    LiteLLM's completion->Responses bridge. The bridge sends `reasoning: {effort}` and
+    asks for a summary only when this flag is on; without it the upstream returns
+    `summary: []`, so the model bills reasoning tokens but the client never receives
+    `reasoning_content` (no thinking block, nothing to replay next turn). LiteLLM does
+    not expose it through `litellm_settings`: only the env var or the module attribute."""
+    directives = _directives(unit)
+    assert "LITELLM_REASONING_AUTO_SUMMARY=true" in directives["Environment"]
+
+
 def test_run_script_exports_credentials_and_forces_the_config_path():
     script = RUN_SCRIPT.read_text()
     assert "CREDENTIALS_DIRECTORY" in script

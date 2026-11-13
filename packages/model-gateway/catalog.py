@@ -119,6 +119,24 @@ def build_catalog(
     return {"models": models}
 
 
+def bridged_model_names(config_path: str | Path = CONFIG_PATH) -> set[str]:
+    """Public model names whose deployment is served through the Responses bridge.
+
+    Cross-check a request against this set at the proxy hook: there `model` is
+    still the alias the consumer asked for, and the deployment is not resolved yet.
+    """
+    from reasoning import RESPONSES_BRIDGE_MARKER
+
+    config = load_config(config_path)
+    names = {
+        str(entry.get("model_name") or "")
+        for entry in config["model_list"]
+        if RESPONSES_BRIDGE_MARKER
+        in str((entry.get("litellm_params") or {}).get("model") or "")
+    }
+    return names - {""}
+
+
 def authorize(header: str | None, expected_api_key: str | None) -> bool:
     """Validates `Authorization: Bearer <MODEL_GATEWAY_API_KEY>`.
 

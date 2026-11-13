@@ -103,3 +103,29 @@ They are accepted as `model` in the LiteLLM routes and are re-pointed in
 
 There is no `deepseek-pro` alias because the Gateway does not declare a Pro tier
 for Deepseek (only `deepseek-v4.1-flash`).
+
+## Reasoning round-trip on Responses-bridged models
+
+`Muse Spark 1.3` is the only model served through `/v1/responses`
+(`litellm_params.model: openai/responses/…`). Its provider does not expose
+readable reasoning: the `reasoning` output item arrives with an empty `summary`
+and an opaque `encrypted_content`, so `reasoning_content` is always empty for
+this model. **Consumers must not expect thinking text from it.**
+
+The opaque blob is the only way to restore the model's chain, so the Gateway
+carries it across turns (`reasoning.py`):
+
+- On the way out it mirrors the bridge's `reasoning_items` into
+  `reasoning_details` as `{"type": "reasoning.encrypted", "id": …, "data": …}`
+  — the shape OpenAI-compatible clients already understand.
+- On the way in it folds an assistant message's `reasoning_details` back into
+  `reasoning_items`, which is what the bridge replays to the provider. This has
+  to happen in the proxy pre-call hook: the deployment hook runs later, when
+  LiteLLM has already turned the messages into Responses `input` and the
+  client's `reasoning_details` are gone.
+
+Clients that ignore `reasoning_details` keep working: the turn simply restarts
+the reasoning chain, which is the behaviour every consumer had before this
+existed. Clients that echo it (Pi does) give the model its chain back. The
+upstream rejects an id-less item (`missing required field summary`), which is
+why the mirrored item keeps its `id` and an explicit empty `summary`.

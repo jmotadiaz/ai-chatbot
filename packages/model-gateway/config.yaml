@@ -579,6 +579,12 @@ model_list:
   # `openai/` provider LiteLLM calls chat/completions and the upstream answers
   # "Model does not support this protocol". The `responses/` prefix enables
   # LiteLLM's completion→Responses bridge (POST to `<api_base>/responses`).
+  #
+  # The bridge asks for the reasoning summary only when the gateway runs with
+  # `LITELLM_REASONING_AUTO_SUMMARY=true` (set in `systemd/model-gateway.service`).
+  # With `summary` missing from the request the upstream returns no reasoning
+  # text: the model still bills reasoning tokens, but consumers receive no
+  # `reasoning_content` and the chat shows no thinking at all.
   - model_name: Muse Spark 1.3
     litellm_params:
       model: openai/responses/muse-spark-1.3-contributor

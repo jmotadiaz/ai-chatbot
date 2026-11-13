@@ -31,10 +31,12 @@ from pathlib import Path
 from catalog import (
     CONFIG_PATH,
     authorize,
+    bridged_model_names,
     build_catalog,
     load_config,
     prepare_opencode_deployment_kwargs,
 )
+from reasoning import mirror_reasoning_items_as_details, prepare_reasoning_replay
 
 # The consumer authenticates with `Authorization: Bearer $MODEL_GATEWAY_API_KEY`;
 # the same variable feeds the LiteLLM master_key in config.yaml.
@@ -57,6 +59,36 @@ def create_app(config_path: str | Path = CONFIG_PATH):
         async def async_pre_call_deployment_hook(self, kwargs, call_type):
             return prepare_opencode_deployment_kwargs(kwargs, OPENCODE_SESSION_ID)
 
+    class _ResponsesReasoningReplayHook(CustomLogger):
+        """Hands the opaque reasoning chain back to clients that can echo it.
+
+        The Responses bridge reports the provider's `reasoning` items in
+        `reasoning_items`, which OpenAI-compatible clients ignore; mirroring them
+        into `reasoning_details` lets the client return them next turn (see
+        reasoning.py).
+
+        The inbound direction has to run in the *proxy* pre-call hook: the
+        deployment hook is too late, LiteLLM has already turned `messages` into
+        Responses `input` and the client's `reasoning_details` are gone.
+        """
+
+        def __init__(self, bridged_models: set[str]):
+            self._bridged_models = bridged_models
+
+        async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+            return prepare_reasoning_replay(data, self._bridged_models)
+
+        async def async_post_call_streaming_iterator_hook(
+            self, user_api_key_dict, response, request_data
+        ):
+            async for chunk in response:
+                mirror_reasoning_items_as_details(chunk)
+                yield chunk
+
+        async def async_post_call_success_hook(self, data, user_api_key_dict, response):
+            mirror_reasoning_items_as_details(response)
+            return response
+
     if not any(
         getattr(cb, "_is_opencode_deployment_hook", False)
         for cb in litellm.callbacks
@@ -64,6 +96,14 @@ def create_app(config_path: str | Path = CONFIG_PATH):
         hook = _OpenCodeDeploymentHook()
         hook._is_opencode_deployment_hook = True
         litellm.callbacks.append(hook)
+
+    if not any(
+        getattr(cb, "_is_responses_reasoning_replay_hook", False)
+        for cb in litellm.callbacks
+    ):
+        replay_hook = _ResponsesReasoningReplayHook(bridged_model_names(config_path))
+        replay_hook._is_responses_reasoning_replay_hook = True
+        litellm.callbacks.append(replay_hook)
 
     app = proxy_server.app
     config = load_config(config_path)

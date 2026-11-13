@@ -39,7 +39,7 @@ UNIT="/etc/systemd/system/model-gateway.service"
 SERVICE="model-gateway"
 HEALTH_URL="http://127.0.0.1:4000/v1/models/catalog"
 PYTHON_VERSION="${PYTHON_VERSION:-3.12}"
-RUNTIME_FILES=(server.py catalog.py config.yaml CONTRACT.md README.md)
+RUNTIME_FILES=(server.py catalog.py reasoning.py config.yaml CONTRACT.md README.md)
 
 REF=""
 ALLOW_DIRTY=0
@@ -108,6 +108,16 @@ install_dependencies() {
   log "installing dependencies"
   "${SUDO[@]}" env "PATH=$PATH" UV_CACHE_DIR=/var/cache/uv \
     "$uv_bin" pip install --quiet --python "$DEST/.venv/bin/python" "$DEST"
+  # The venv outlives deploys, so an old LiteLLM would otherwise survive every
+  # upgrade: `>=` constraints stay satisfied forever. Fail loudly instead of
+  # running a version nobody validated.
+  local pinned installed
+  pinned="$(sed -n 's/.*"litellm\[proxy\]==\([^"]*\)".*/\1/p' "$DEST/pyproject.toml")"
+  installed="$("$DEST/.venv/bin/python" -c 'import importlib.metadata as m; print(m.version("litellm"))' 2>/dev/null || echo unknown)"
+  if [[ -n "$pinned" && "$pinned" != "$installed" ]]; then
+    die "litellm mismatch: pyproject pins $pinned but $DEST/.venv runs $installed"
+  fi
+  log "litellm $installed"
 }
 
 publish_artifact() {
