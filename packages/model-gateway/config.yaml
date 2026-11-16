@@ -66,7 +66,7 @@ router_settings:
       hidden: true
 
 model_list:
-  # ---------- 22 user_invocable: true models (model selector) --------------
+  # ---------- 23 user_invocable: true models (model selector) --------------
   #
   # `context_window` is the EFFECTIVE budget our clients get, not the window the
   # provider advertises. Consumers (Pi in the coding-agent, the chatbot
@@ -412,6 +412,37 @@ model_list:
       supported_files: [img]
       supported_output: [text]
       zero_data_retention: true
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # Hy4 flash Free — Tencent's lower-cost Hy4 tier on OpenCode Go, free for a
+  # limited time (1M provider window, text + image). Same two reasoning efforts
+  # as Hy4 ("none"/"high" → "off"/"high"), so it exposes the same ladder.
+  # Free tier, so it inherits the 160k effective budget (2M input TPM /
+  # 12 req/min) like Beam Free and LongCat 2.5 Free. No zero-retention listing
+  # for this slug in the Go privacy table, so it stays non-ZDR until confirmed.
+  - model_name: Hy4 flash Free
+    litellm_params:
+      model: openai/hy4-flash-free
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: tencent
+      context_window: 160000
+      max_output_tokens: 65536
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+      cache_read_input_token_cost: 0
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["off", "high"]
+      default_thinking_level: "high"
+      supported_files: [img]
+      supported_output: [text]
+      zero_data_retention: false
       default_temperature: null
       default_top_p: null
       default_top_k: null

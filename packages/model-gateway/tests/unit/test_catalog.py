@@ -35,6 +35,7 @@ INVOCABLE_IDS = [
     "GLM 5.3 Flash",
     "Hy3",
     "Hy4",
+    "Hy4 flash Free",
     "Iceman Contributor Free",
     "Kimi K3.1 Pro",
     "LongCat 2.5 Free",
@@ -104,7 +105,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_22_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_23_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -206,6 +207,26 @@ def test_hy4_is_multimodal_and_exposes_the_two_provider_efforts(catalog):
     }
 
 
+def test_hy4_flash_free_is_free_multimodal_and_non_zdr(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "Hy4 flash Free")
+    assert model["company"] == "tencent"
+    assert model["isDefault"] is False
+    # Free tier on OpenCode Go: the same 160k effective budget as Beam Free and
+    # LongCat 2.5 Free (2M input TPM / 12 req/min).
+    assert model["contextWindow"] == 160000
+    assert model["maxTokens"] == 65536
+    assert model["reasoning"] is True
+    # Same two provider efforts as Hy4 ("none"/"high" → "off"/"high").
+    assert model["thinkingLevels"] == ["off", "high"]
+    assert model["defaultThinkingLevel"] == "high"
+    assert model["supportedFiles"] == ["img"]
+    assert model["supportedOutput"] == ["text"]
+    # No zero-retention listing for this slug: stays non-ZDR until confirmed.
+    assert model["zeroDataRetention"] is False
+    # Free for a limited time, like Beam Free and Iceman Contributor Free.
+    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+
+
 def test_longcat_25_free_is_multimodal_and_toggle_only(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "LongCat 2.5 Free")
     assert model["company"] == "meituan"
@@ -302,6 +323,8 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["Muse Spark 1.3"] == "openai/responses/muse-spark-1.3-contributor"
     # Hy4 is served as a plain OpenAI-compatible chat/completions model.
     assert params["Hy4"] == "openai/hy4"
+    # Hy4 flash Free keeps its OpenCode Go slug as-is.
+    assert params["Hy4 flash Free"] == "openai/hy4-flash-free"
     # LongCat 2.5 Free keeps the OpenCode Go slug as-is.
     assert params["LongCat 2.5 Free"] == "openai/longcat-2.5-free"
 
