@@ -45,7 +45,7 @@ INVOCABLE_IDS = [
     "MiniMax M3.1 Flash",
     "Muse Spark 1.3",
     "Qwen 3.8 Flash",
-    "Qwen 3.8 Max",
+    "Qwen4 Max",
     "Step 5 Preview",
 ]
 
@@ -254,6 +254,28 @@ def test_step_5_preview_is_no_longer_free(catalog):
     # OpenCode Go rates: $1.00 input / $2.70 output / $0.10 cache read.
     model = next(m for m in catalog["models"] if m["id"] == "Step 5 Preview")
     assert model["cost"] == {"input": 1, "output": 2.7, "cacheRead": 0.1, "cacheWrite": 0}
+
+
+def test_qwen4_max_matches_opencode_go_metadata(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "Qwen4 Max")
+    assert model["company"] == "alibaba"
+    assert model["isDefault"] is False
+    assert model["contextWindow"] == 200000
+    assert model["maxTokens"] == 262144
+    assert model["reasoning"] is True
+    assert model["thinkingLevels"] == ["low", "high", "xhigh"]
+    assert model["defaultThinkingLevel"] == "xhigh"
+    assert model["supportedFiles"] == ["img"]
+    assert model["supportedOutput"] == ["text"]
+    assert model["zeroDataRetention"] is True
+    # OpenCode Go rates: $1.50 input / $4.50 output / $0.075 cache read;
+    # the scalar cache-write rate is the 5m tier ($1.875/M).
+    assert model["cost"] == {
+        "input": 1.5,
+        "output": 4.5,
+        "cacheRead": 0.075,
+        "cacheWrite": 1.875,
+    }
 
 
 def test_gemini_4_carbon_is_a_user_invocable_ai_studio_model(catalog):
