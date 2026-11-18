@@ -80,6 +80,7 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
 | `extensions/commit-attribution/` | First-party extension: injects model-specific Co-Authored-By attribution into the system prompt |
 | `extensions/subagent/` | First-party `subagent` tool (thin shell over `runSubagent` in `session-manager.ts`) |
 | `extensions/artifacts/` | First-party `publish_artifact({ path, name })` tool + `/artifacts` command |
+| `extensions/codegraph/` | First-party CodeGraph MCP-mirror extension (`codegraph_explore` + `SERVER_INSTRUCTIONS`), active only when `.codegraph/` exists |
 | `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (`grep`/`find` -> `rtk pipe`) |
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
 
@@ -150,6 +151,14 @@ view path the user follows in the browser.
   path), `tests/unit/artifacts/artifacts-extension.test.ts` (tool boundary, command,
   no hook), `tests/unit/artifacts/artifacts-server.test.ts` (the worker no longer serves
   `/artifacts`).
+
+### CodeGraph (`extensions/codegraph/`)
+
+First-party Pi extension (`extensions/codegraph/index.ts`) aligned with the official CodeGraph v1.4.1 MCP default surface (`codegraph_explore` alone + compact `SERVER_INSTRUCTIONS`).
+
+- **Opt-in by index:** checks for `.codegraph/` in `ctx.cwd` on `session_start` and `before_agent_start`, stripping `codegraph_explore` via `pi.setActiveTools()` and skipping prompt instructions when absent (manual initialization by the user).
+- **Auto-sync:** runs `codegraph sync -q` lazily after `edit`/`write` calls and uses CodeGraph's adaptive output budget unless `maxFiles` is specified.
+- **Tests:** `tests/unit/extensions/codegraph.test.ts`.
 
 ### RTK (`extensions/rtk/`)
 

@@ -179,6 +179,17 @@ function classify(name: string, args: Record<string, unknown>): {
   filePath: string;
 } {
   if (name !== "bash") {
+    if (name.startsWith("codegraph_")) {
+      const sub = name.slice("codegraph_".length) as CodegraphCommand;
+      return {
+        category: CODEGRAPH_SUBCOMMANDS.includes(sub)
+          ? `codegraph:${sub}`
+          : "codegraph:other",
+        subcommand: sub,
+        command: "",
+        filePath: typeof args.file === "string" ? args.file : "",
+      };
+    }
     const known: Record<string, Category> = {
       read: "read",
       edit: "edit",

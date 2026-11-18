@@ -329,7 +329,7 @@ model_list:
       default_thinking_level: "high"
       supported_files: [img]
       supported_output: [text]
-      zero_data_retention: false
+      zero_data_retention: true
       default_temperature: 0.6
       default_top_p: 0.95
       default_top_k: null
@@ -776,19 +776,20 @@ model_list:
       supported_output: [text]
       zero_data_retention: true
 
-  # flash-default — Beam Free via OpenCode Go with minimum reasoning (low).
+  # flash-default — Deepseek v4.1 Flash via OpenCode Go with minimum
+  # reasoning (low). Same ZDR upstream as its picker twin.
   - model_name: flash-default
     litellm_params:
-      model: openai/beam-free
+      model: openai/deepseek-v4.1-flash
       api_base: https://opencode.ai/zen/go/v1
       api_key: os.environ/OPENCODE_API_KEY
       reasoning_effort: "low"
     model_info:
       user_invocable: false
-      company: reflection
+      company: deepseek
       reasoning: true
       supported_output: [text]
-      zero_data_retention: false
+      zero_data_retention: true
 
   # vision-default — MiMo V2.6 Flash via OpenCode Go (img + pdf).
   - model_name: vision-default
@@ -804,16 +805,18 @@ model_list:
       supported_output: [text]
       zero_data_retention: false
 
-  # reasoning-default — Deepseek v4.1 Flash via OpenCode Go, max reasoning, ZDR.
+  # reasoning-default — GLM 5.3 via OpenCode Go with medium reasoning, ZDR.
+  # The flag is declarative only: OpenCode Go requests carry no ZDR filter —
+  # that lever (extra_body.provider.zdr) exists solely for OpenRouter routing.
   - model_name: reasoning-default
     litellm_params:
-      model: openai/deepseek-v4.1-flash
+      model: openai/glm-5.3
       api_base: https://opencode.ai/zen/go/v1
       api_key: os.environ/OPENCODE_API_KEY
-      reasoning_effort: "max"
+      reasoning_effort: "medium"
     model_info:
       user_invocable: false
-      company: deepseek
+      company: zai
       reasoning: true
       supported_output: [text]
       zero_data_retention: true
@@ -869,9 +872,9 @@ model_list:
       company: cohere
       zero_data_retention: false
 
-  # decision-default — Perplexity Decider V1.2 via OpenRouter.
+  # decision-default — Perplexity Decider Flash V1.2 via OpenRouter.
   # Served by LiteLLM's native /v1/decisions and /v1/systemone routes.
-  # Decider V1.2 is a decisions model (no chat completions): text + image state
+  # Decider Flash V1.2 is a decisions model (no chat completions): text + image state
   # in, typed probabilistic answers out, 262k context at $0.019/M input tokens.
   # ZDR: OpenRouter lists exactly two providers for it (Perplexity and Makora)
   # and both are zero-retention (`is_zdr: true`, `retainsPrompts: false`), so a
@@ -880,7 +883,7 @@ model_list:
   # declared for parity with the chat models, the provider list is the guarantee.
   - model_name: decision-default
     litellm_params:
-      model: openrouter/perplexity/pplx-decider-v1.2
+      model: openrouter/perplexity/pplx-decider-flash-v1.2
       api_key: os.environ/OPENROUTER_API_KEY
       extra_body:
         provider:

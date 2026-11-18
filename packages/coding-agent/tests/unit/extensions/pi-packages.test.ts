@@ -40,6 +40,7 @@ describe("first-party extension and built-in skills discovery", () => {
     expect(getExtensionPaths()).toEqual(getFirstPartyExtensionPaths());
     expect(getExtensionPaths().map((p) => basename(dirname(p)))).toEqual([
       "artifacts",
+      "codegraph",
       "commit-attribution",
       "rtk",
       "subagent",
@@ -60,6 +61,7 @@ describe("first-party extension and built-in skills discovery", () => {
     // active in child sessions too.
     expect(paths.map((p) => basename(dirname(p)))).toEqual([
       "artifacts",
+      "codegraph",
       "commit-attribution",
       "rtk",
     ]);

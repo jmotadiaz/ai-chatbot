@@ -456,10 +456,10 @@ def test_gemini_models_route_through_the_expected_provider(config):
     assert "api_base" not in hydrogen
 
 
-def test_flash_default_routes_to_beam_free_with_minimum_reasoning(config):
+def test_flash_default_routes_to_deepseek_flash_with_minimum_reasoning(config):
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
     flash = params["flash-default"]
-    assert flash["model"] == "openai/beam-free"
+    assert flash["model"] == "openai/deepseek-v4.1-flash"
     assert flash["api_base"] == "https://opencode.ai/zen/go/v1"
     assert flash["api_key"] == "os.environ/OPENCODE_API_KEY"
     assert flash["reasoning_effort"] == "low"
@@ -467,16 +467,36 @@ def test_flash_default_routes_to_beam_free_with_minimum_reasoning(config):
         m for m in build_catalog(copy.deepcopy(config), include_internal=True)["models"]
         if m["id"] == "flash-default"
     )
-    assert flash_entry["zeroDataRetention"] is False
-    assert flash_entry["company"] == "reflection"
+    # Deepseek on OpenCode Go is zero-retention, unlike the previous Beam Free.
+    assert flash_entry["zeroDataRetention"] is True
+    assert flash_entry["company"] == "deepseek"
+
+
+def test_reasoning_default_routes_to_glm_53_with_medium_reasoning(config):
+    params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
+    reasoning = params["reasoning-default"]
+    assert reasoning["model"] == "openai/glm-5.3"
+    assert reasoning["api_base"] == "https://opencode.ai/zen/go/v1"
+    assert reasoning["api_key"] == "os.environ/OPENCODE_API_KEY"
+    # GLM 5.3 supports "medium" (thinking_levels: minimal..xhigh); the old
+    # upstream's "max" is not a valid level for it.
+    assert reasoning["reasoning_effort"] == "medium"
+    reasoning_entry = next(
+        m for m in build_catalog(copy.deepcopy(config), include_internal=True)["models"]
+        if m["id"] == "reasoning-default"
+    )
+    # GLM 5.3 on OpenCode Go is zero-retention. The flag is declarative only:
+    # OpenCode Go requests carry no ZDR filter (OpenRouter-only lever).
+    assert reasoning_entry["zeroDataRetention"] is True
+    assert reasoning_entry["company"] == "zai"
 
 
 def test_decision_default_routes_through_openrouter_with_zdr(config):
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
     decision = params["decision-default"]
-    # Decider V1.2 is a decisions model on OpenRouter, so it is invoked through
-    # the Decisions API, not chat/completions.
-    assert decision["model"] == "openrouter/perplexity/pplx-decider-v1.2"
+    # Decider Flash V1.2 is a decisions model on OpenRouter, so it is invoked
+    # through the Decisions API, not chat/completions.
+    assert decision["model"] == "openrouter/perplexity/pplx-decider-flash-v1.2"
     assert decision["api_key"] == "os.environ/OPENROUTER_API_KEY"
     # Both OpenRouter providers of this model are ZDR endpoints, which is where
     # the guarantee lives (LiteLLM's Decisions route ignores `extra_body`); the
