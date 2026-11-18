@@ -41,8 +41,8 @@ describe("first-party extension and built-in skills discovery", () => {
     expect(getExtensionPaths().map((p) => basename(dirname(p)))).toEqual([
       "artifacts",
       "commit-attribution",
+      "rtk",
       "subagent",
-      "tool-pruning",
     ]);
     expect(getExtensionPaths()).toEqual([
       ...getPiPackageExtensionPaths(),
@@ -56,12 +56,12 @@ describe("first-party extension and built-in skills discovery", () => {
     expect(paths).toEqual(
       getFirstPartyExtensionPaths().filter((p) => !p.includes("extensions/subagent")),
     );
-    // The filter only drops `subagent`; Tool Pruning stays active in child
-    // sessions too (it is a no-op until a watermark is crossed).
+    // The filter only drops `subagent`; other first-party extensions stay
+    // active in child sessions too.
     expect(paths.map((p) => basename(dirname(p)))).toEqual([
       "artifacts",
       "commit-attribution",
-      "tool-pruning",
+      "rtk",
     ]);
   });
 

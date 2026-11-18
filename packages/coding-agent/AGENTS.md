@@ -80,8 +80,7 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
 | `extensions/commit-attribution/` | First-party extension: injects model-specific Co-Authored-By attribution into the system prompt |
 | `extensions/subagent/` | First-party `subagent` tool (thin shell over `runSubagent` in `session-manager.ts`) |
 | `extensions/artifacts/` | First-party `publish_artifact({ path, name })` tool + `/artifacts` command |
-| `extensions/tool-pruning/` | First-party Tool Pruning extension: thin `pi.on("context")` shell over `src/pruning/` |
-| `src/pruning/` | Tool Pruning engine: `config`, `mask`, `messages`, `cooling-window`, `supersession`, `decision-state`, `systemone-client`, `epoch-runner`, `pruning-bridge` |
+| `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (`grep`/`find` -> `rtk pipe`) |
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
 
 ## Model Catalog (runtime)
@@ -152,50 +151,15 @@ view path the user follows in the browser.
   no hook), `tests/unit/artifacts/artifacts-server.test.ts` (the worker no longer serves
   `/artifacts`).
 
-### Tool Pruning (`extensions/tool-pruning/`)
+### RTK (`extensions/rtk/`)
 
-Watermark-gated Epoch masking of stale tool payloads (spec `.scratch/tool-pruning/spec.md`).
-A long session accumulates `read`, `grep` and `bash` bodies that go obsolete a few Turns
-later and push Pi into a lossy Compaction. The extension masks them in the projection the
-provider receives (`pi.on("context")`) while the session `.jsonl`, the AG-UI event log and
-the UI keep the full transcript. Until a watermark says the context is under real pressure
-an Epoch stays silent: no HTTP, no latency, KV cache intact.
+First-party Pi extension (`extensions/rtk/index.ts`) adapting `rtk init --agent pi` for the worker harness.
 
-`extensions/tool-pruning/index.ts` is a thin shell. It resolves what the runner cannot own
-from inside jiti and nothing else: credentials from `ctx.model` / `ctx.modelRegistry`
-(never `process.env`), the active session branch, and the worker's real trace logger
-through the pruning bridge. The engine lives in `src/pruning/` and never imports worker
-`src/` runtime modules, global config or `process.env`.
-
-| Module | Responsibility |
-| --- | --- |
-| `config.ts` | `ToolPruningConfig`, spec defaults and overrides, epoch entry and signal types |
-| `mask.ts` | Applies a decision mask to a message projection (`drop_call`, `drop_result` stubs) |
-| `messages.ts` | Shared, index-based readers over a `AgentMessage[]`: tool-call index and typed argument readers |
-| `cooling-window.ts` | Cooling Window: candidate pairs outside the union of independent protected spans (recent tail floor, capped active Turn and capped last completed tool Turn scaled by `min(maxProtectedTurnTokens, maxProtectedTurnRatio * contextWindow)`) |
-| `supersession.ts` | Phase 0: free deterministic drops (superseded reads and rerun/succeeded commands) and relative `(watermark - watermarkGapRatio)` short-circuit |
-| `decision-state.ts` | Phase 1 state document, question building, batching, budget fitting and the single conservative drop band (`applyDecisionPolicy`) |
-| `systemone-client.ts` | `POST /v1/systemone` transport: 4 s timeout, Turn abort, typed failures |
-| `epoch-runner.ts` | Cadence (watermark staircase with `watermarkGapRatio` re-arming), Phase 0 → Phase 1 orchestration, fail-open, branch-aware persistence |
-| `pruning-bridge.ts` | `Symbol.for` handoff of the trace logger factory and config overrides to the jiti copy |
-
-- **Persistence:** every completed Epoch appends a `ToolPruningEpochEntry` to the session
-  branch, including short-circuited and failed-open ones, because the entry *is* the
-  consumed step. Each entry also carries `audit: ToolPruningCandidateAudit[]` with the
-  per-candidate `noul` probabilities (`keepResult`, `keepCall`), decision source
-  (`"phase0" | "judge" | "leftover"`) and target for post-hoc analysis
-  (`pnpm --filter coding-agent analyze:pruning`). Masks and the watermark floor are
-  rebuilt from `getBranch()`, so a Message Edit that abandons a branch abandons its masks
-  and steps too; a `compaction` entry rearms the whole staircase while preserving masks on
-  the active branch so pruned outputs inside Pi's kept recent tail never resurrect, and a
-  deep prune re-arms any step at least `watermarkGapRatio` (`0.15`) above its landing ratio.
-- **Active tokens:** `measureProjection` corrects the provider's last `usage` with the
-  reductions that landed *after* that usage boundary, never with the whole mask, so a
-  saving is subtracted exactly once.
-- **Tests:** `tests/unit/pruning/` (`mask`, `cooling-window`, `supersession`,
-  `decision-state`, `policy`, `systemone-client`, `epoch-runner`, `session-integration`),
-  sharing `fixtures.ts`. The Gateway is substituted through the toolkit
-  (`packages/model-gateway/js/`), never a `fetch` spy.
+- **Shell (`tool_call`):** intercepts `bash` commands not already prefixed with `rtk ` and rewrites them via `rtk rewrite` (exit `0`/`3` rewrite, `1` passthrough, `2` block with reason). Fails open if `rtk` (`>= 0.23.0`) is missing.
+- **Native search tools (`tool_result`):** pipes large `grep` and `find` outputs (`>= 1500` chars) through `rtk pipe` with a strict never-worse size guard.
+- **Native `read` (`tool_result`, whole-file only):** condenses large code files (`> 350` lines) via `rtk read -m 120 -n`, lockfiles (`> 100` lines) via `rtk read -l aggressive -m 60`, and large `.log` files (`>= 1500` chars) via `rtk pipe -f log`. Ranged reads (`offset`/`limit`), small files, and images stay verbatim.
+- **Subagents:** included in child sessions via `getExtensionPaths()`.
+- **Tests:** `tests/unit/extensions/rtk.test.ts`.
 
 ### Commit Attribution (`extensions/commit-attribution/`)
 
