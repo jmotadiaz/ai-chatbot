@@ -52,7 +52,7 @@ beforeEach(async () => {
   mockState.dbSession = {
     sessionId: "s1",
     project: "p",
-    modelId: "Deepseek v4.1 Flash",
+    modelId: "canSeeImages",
   };
   mockState.workerModel = null;
   mockState.modelParams = [];
@@ -78,7 +78,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/model", () => {
 
     const res = await GET(makeRequest() as never);
 
-    expect(await res.json()).toEqual({ modelId: "Deepseek v4.1 Flash" });
+    expect(await res.json()).toEqual({ modelId: "canSeeImages" });
   });
 
   it("falls back to the DB model when the worker model is not a known chat model", async () => {
@@ -86,7 +86,20 @@ describe("GET /api/agent/code/sessions/[sessionId]/model", () => {
 
     const res = await GET(makeRequest() as never);
 
-    expect(await res.json()).toEqual({ modelId: "Deepseek v4.1 Flash" });
+    expect(await res.json()).toEqual({ modelId: "canSeeImages" });
+  });
+
+  it("returns null when both the worker model and persisted DB model are retired from the catalog", async () => {
+    mockState.workerModel = { providerId: "model-gateway", modelId: "Retired Worker Model" };
+    mockState.dbSession = {
+      sessionId: "s1",
+      project: "p",
+      modelId: "Qwen 3.8 Max",
+    };
+
+    const res = await GET(makeRequest() as never);
+
+    expect(await res.json()).toEqual({ modelId: null });
   });
 
   it("returns null when neither the worker nor the DB know a model", async () => {

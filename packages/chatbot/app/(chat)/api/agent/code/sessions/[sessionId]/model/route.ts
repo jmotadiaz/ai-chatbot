@@ -30,11 +30,14 @@ export const GET = withAuth(async (user, req) => {
 
   // With the single Gateway provider Pi's id is the catalog id: it is
   // accepted as-is if the catalog knows it; if not (worker not migrated yet,
-  // retired model), it falls back to the session's persisted modelId.
+  // retired model), it falls back to the session's persisted modelId when still
+  // present in the catalog, or null otherwise so the UI picks its fallback model.
   const catalog = await fetchPublicModelCatalog();
   const modelId =
     (isKnownModelId(catalog, model?.modelId) ? model.modelId : undefined) ??
-    dbSession.modelId ??
+    (isKnownModelId(catalog, dbSession.modelId)
+      ? dbSession.modelId
+      : undefined) ??
     null;
   return Response.json({ modelId });
 });

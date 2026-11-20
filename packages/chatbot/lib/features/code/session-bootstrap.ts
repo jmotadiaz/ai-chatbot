@@ -128,6 +128,10 @@ export async function loadCodingAgentBootstrap(params: {
   const snapshot = await optional("snapshot", sessionId, () =>
     fetchSnapshot(client, dbSession),
   );
+  // A brand-new session not yet materialized in the worker has cursor === null;
+  // getSessionSkills / getSessionPrompts require an active registry entry and
+  // throw "Session not found" otherwise.
+  const isSessionMaterialized = snapshot?.cursor != null;
 
   const [modelId, thinking, skills, promptsAndSessions] = await Promise.all([
     // The Pi session is the authority on the model; the DB value is only what
@@ -139,11 +143,13 @@ export async function loadCodingAgentBootstrap(params: {
       });
       const catalog = await fetchPublicModelCatalog();
       // With the single Gateway provider the Pi id is the catalog id: it is
-      // accepted as-is if the catalog knows it; otherwise (unmigrated worker,
-      // retired model) it falls back to the session's persisted modelId.
+      // accepted as-is if the catalog knows it; retired DB model ids are also
+      // ignored so the UI selects its fallback model without crashing.
       return (
         (isKnownModelId(catalog, model?.modelId) ? model.modelId : undefined) ??
-        dbSession.modelId ??
+        (isKnownModelId(catalog, dbSession.modelId)
+          ? dbSession.modelId
+          : undefined) ??
         null
       );
     }),
@@ -154,25 +160,29 @@ export async function loadCodingAgentBootstrap(params: {
       });
       return { level: (loaded?.level as ThinkingLevel | undefined) ?? null };
     }),
-    optional("skills", sessionId, async () => {
-      const { skills: loaded } = await client.getSessionSkills({ sessionId });
-      return loaded;
-    }),
-    optional("prompts", sessionId, async () => {
-      const { prompts } = await client.getSessionPrompts({ sessionId });
-      const { sessions } = await listSessions({
-        userId,
-        project,
-        limit: SESSION_PICKER_LIMIT,
-      });
-      return {
-        prompts,
-        sessions: sessions.map((s) => ({
-          sessionId: s.sessionId,
-          label: s.label,
-        })),
-      };
-    }),
+    isSessionMaterialized
+      ? optional("skills", sessionId, async () => {
+          const { skills: loaded } = await client.getSessionSkills({ sessionId });
+          return loaded;
+        })
+      : Promise.resolve(null),
+    isSessionMaterialized
+      ? optional("prompts", sessionId, async () => {
+          const { prompts } = await client.getSessionPrompts({ sessionId });
+          const { sessions } = await listSessions({
+            userId,
+            project,
+            limit: SESSION_PICKER_LIMIT,
+          });
+          return {
+            prompts,
+            sessions: sessions.map((s) => ({
+              sessionId: s.sessionId,
+              label: s.label,
+            })),
+          };
+        })
+      : Promise.resolve(null),
   ]);
 
   // Recording the visit must never be the reason a page fails to render.
