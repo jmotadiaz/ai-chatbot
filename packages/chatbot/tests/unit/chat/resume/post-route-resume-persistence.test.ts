@@ -385,6 +385,47 @@ describe("POST /api/chat — exact-once persistence on disconnect", () => {
     expect(rows.filter((row: any) => row.role === "user")).toHaveLength(1);
   });
 
+  it("never deletes a user message when messageId points at a user row", async () => {
+    const chatId = uuid();
+    const originalCreatedAt = new Date("2025-01-01T10:00:00.000Z");
+    const userMessage = {
+      id: uuid(),
+      role: "user" as const,
+      parts: [{ type: "text", text: "original question" }],
+    };
+    const existingAssistant = {
+      id: uuid(),
+      role: "assistant" as const,
+      parts: [{ type: "text", text: "first answer" }],
+    };
+    await db.insert(chatTable).values({ id: chatId, userId: USER_ID, title: "Protected" });
+    await db.insert(messageTable).values([
+      { ...userMessage, chatId, createdAt: originalCreatedAt },
+      { ...existingAssistant, chatId, createdAt: new Date("2025-01-01T10:01:00.000Z") },
+    ]);
+
+    const res = await POST(
+      makeRequest({ chatId, messageId: userMessage.id, messages: [userMessage] }) as never,
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    await waitFor(async () => {
+      const rows = await db
+        .select()
+        .from(messageTable)
+        .where(eq(messageTable.chatId, chatId));
+      return rows.length === 3;
+    });
+
+    const rows = await db
+      .select()
+      .from(messageTable)
+      .where(eq(messageTable.chatId, chatId));
+    const userRow = rows.find((row: any) => row.id === userMessage.id);
+    expect(userRow).toBeDefined();
+    expect(new Date(userRow!.createdAt).getTime()).toBe(originalCreatedAt.getTime());
+  });
+
   it("a new chat (no persisted row) writes nothing at turn start", async () => {
     const draftChatId = uuid();
     const res = await POST(

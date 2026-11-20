@@ -212,7 +212,7 @@ export const makeProcessChatResponse = (modeRouter: ChatModeRouterPort) => {
             )(tx);
             // No row matched: a new chat's draft id. Nothing early is written.
             if (!updatedChat) return;
-            await deleteMessageById(messageId)(tx);
+            await deleteMessageById(messageId, { role: "assistant" })(tx);
             await saveMessages([
               await chatbotMessageToDbMessage(chatId)(userMessage),
             ])(tx);
@@ -331,7 +331,7 @@ export const makeProcessChatResponse = (modeRouter: ChatModeRouterPort) => {
                       })(tx));
 
                     const { id } = ensuredChat;
-                    await deleteMessageById(messageId)(tx);
+                    await deleteMessageById(messageId, { role: "assistant" })(tx);
                     await saveMessages(
                       await Promise.all(
                         [userMessage, assistantMessage].map(

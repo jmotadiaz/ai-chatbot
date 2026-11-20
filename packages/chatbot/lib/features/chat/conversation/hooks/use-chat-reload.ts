@@ -60,9 +60,14 @@ export const useChatReload = ({
           const { chatMode, ...config } = reloadConfig;
 
           const streamKey = beginTurn?.();
+          const lastMessage = messages.at(-1);
+          const assistantMessageId =
+            lastMessage?.role === "assistant" ? lastMessage.id : undefined;
 
           void regenerate({
-            messageId: messages.at(-1)?.id,
+            ...(assistantMessageId !== undefined && {
+              messageId: assistantMessageId,
+            }),
             body: {
               ...body,
               ...(streamKey !== undefined && { streamKey }),

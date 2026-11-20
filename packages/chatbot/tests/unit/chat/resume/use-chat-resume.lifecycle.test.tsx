@@ -72,7 +72,11 @@ interface OpenStreamOptions {
    * built, so a test can decide when the fetch body dies (screen off) or
    * completes gracefully.
    */
-  onOpen?: (actions: { kill: () => void; complete: () => void }) => void;
+  onOpen?: (actions: {
+    kill: () => void;
+    abort: () => void;
+    complete: () => void;
+  }) => void;
 }
 
 function makeSseResponse(chunks: object[], options?: OpenStreamOptions): Response {
@@ -85,6 +89,12 @@ function makeSseResponse(chunks: object[], options?: OpenStreamOptions): Respons
             // What a real browser produces when the SSE body dies: a network
             // failure, not an SDK abort — the turn must stay resumable.
             Object.assign(new TypeError("Failed to fetch"), { name: "TypeError" }),
+          ),
+        abort: () =>
+          controller.error(
+            // What a frozen background page can deliver when the OS/browser
+            // aborts the fetch without the user pressing Stop.
+            new DOMException("The operation was aborted.", "AbortError"),
           ),
         complete: () => {
           try {
@@ -160,6 +170,12 @@ function Harness({ chatId, preventChatPersistence, initialMessages }: HarnessPro
         }
       >
         send
+      </button>
+      <button data-testid="stop" onClick={() => void chat.stop()}>
+        stop
+      </button>
+      <button data-testid="reload" onClick={() => chat.reload()}>
+        reload
       </button>
     </div>
   );
@@ -978,5 +994,119 @@ describe("useChat resume lifecycle", () => {
     expect(screen.getByTestId("assistant-count").textContent).toBe("1");
     await flush();
     expect(streamKeyGets()).toHaveLength(1); // no double resume, no retry
+  });
+
+  it("keeps the turn resumable on a non-user AbortError (OS/browser kill) and completes via visibilitychange", async () => {
+    let abortStream: (() => void) | undefined;
+    setupServer.use(
+      http.post("*/api/chat", async ({ request }) => {
+        postBodies.push((await request.json()) as Record<string, unknown>);
+        return makeSseResponse(
+          [startChunk(ASSISTANT_ID), textStart(), textDelta("Partial ")],
+          { onOpen: ({ abort }) => (abortStream = abort) },
+        );
+      }),
+      http.get("*/api/chat/*/stream", ({ request }) => {
+        resumeGets.push(request.url);
+        if (isMountProbe(request.url)) {
+          return new HttpResponse(null, { status: 204 });
+        }
+        return makeSseResponse(fullReplay("Recovered after abort"));
+      }),
+    );
+
+    renderHarness({ chatId: CHAT_ID });
+    await flush();
+    resumeGets.length = 0;
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("type"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("send"));
+    });
+    await waitFor(() => expect(postBodies).toHaveLength(1));
+    const streamKey = postBodies[0]!.streamKey as string;
+    await waitFor(() =>
+      expect(screen.getByTestId("assistant-text").textContent).toBe("Partial "),
+    );
+
+    // Simulate OS/background kill surfacing as DOMException(AbortError) rather
+    // than TypeError: AI SDK sets status to "ready" with isAbort=true, yet the
+    // turn was NOT stopped by the user and must stay resumable.
+    act(() => {
+      abortStream!();
+    });
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("ready"));
+
+    await fireVisibility("visible");
+    await waitFor(() => expect(streamKeyGets()).toHaveLength(1));
+    expect(new URL(streamKeyGets()[0]!).pathname).toBe(
+      `/api/chat/${streamKey}/stream`,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("assistant-text").textContent).toBe(
+        "Recovered after abort",
+      ),
+    );
+    expect(screen.getByTestId("assistant-count").textContent).toBe("1");
+  });
+
+  it("disarms resume when the user explicitly clicks stop()", async () => {
+    let hangStream: (() => void) | undefined;
+    setupServer.use(
+      http.post("*/api/chat", async ({ request }) => {
+        postBodies.push((await request.json()) as Record<string, unknown>);
+        return makeSseResponse(
+          [startChunk(ASSISTANT_ID), textStart(), textDelta("Partial ")],
+          { onOpen: ({ complete }) => (hangStream = complete) },
+        );
+      }),
+      http.get("*/api/chat/*/stream", ({ request }) => {
+        resumeGets.push(request.url);
+        if (isMountProbe(request.url)) {
+          return new HttpResponse(null, { status: 204 });
+        }
+        return makeSseResponse(fullReplay("Should not resume"));
+      }),
+    );
+
+    renderHarness({ chatId: CHAT_ID });
+    await flush();
+    resumeGets.length = 0;
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("type"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("send"));
+    });
+    await waitFor(() => expect(postBodies).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("assistant-text").textContent).toBe("Partial "),
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("stop"));
+    });
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("ready"));
+
+    await fireVisibility("visible");
+    await flush();
+    expect(streamKeyGets()).toHaveLength(0);
+    hangStream?.();
+  });
+
+  it("never passes a user message id as messageId when reload() runs on a trailing user turn", async () => {
+    renderHarness({ chatId: CHAT_ID, initialMessages: [userMessage("hello")] });
+    await flush();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("reload"));
+    });
+
+    await waitFor(() => expect(postBodies).toHaveLength(1));
+    expect(postBodies[0]!.messageId).toBeUndefined();
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("ready"));
   });
 });

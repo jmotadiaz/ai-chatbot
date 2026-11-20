@@ -51,10 +51,18 @@ export interface UseChatResumeResult {
    */
   getStreamKey: () => string | undefined;
   /**
+   * Marks the next stream end as a deliberate user stop so `noteStreamFinished`
+   * treats `isAbort: true` as a clean finish rather than an OS/SDK abort.
+   */
+  markUserStop: () => void;
+  /** Clears the deliberate-stop flag if `stop()` finishes or throws without triggering `onFinish`. */
+  clearUserStop: () => void;
+  /**
    * The client-side `onFinish` witness: clears the pending turn only when
    * the stream ended cleanly — including a deliberate user stop
-   * (`isAbort`). On error or disconnect the turn stays pending so a later
-   * visibility event can resume it (the server keeps generating).
+   * (`isAbort` paired with `markUserStop`). On error, disconnect, or
+   * OS/browser/SDK `AbortError`, the turn stays pending so a later visibility
+   * event can resume it (the server keeps generating).
    */
   noteStreamFinished: (args: StreamFinishedArgs) => void;
   /**
@@ -97,6 +105,8 @@ interface TurnResumeState {
   streamKey: string | undefined;
   /** True while a turn or mount probe has not yet ended cleanly. */
   pendingTurn: boolean;
+  /** True only while the UI's deliberate `stop()` call is cancelling the active stream. */
+  userStopped: boolean;
   /** Resume intent recorded by a comeback event that hit an in-flight request. */
   pendingIntent: boolean;
   /** The in-flight resume promise itself; `resumeGate` awaits it. */
@@ -106,6 +116,7 @@ interface TurnResumeState {
 const resetTurnState = (state: TurnResumeState): void => {
   state.streamKey = undefined;
   state.pendingTurn = false;
+  state.userStopped = false;
   state.pendingIntent = false;
 };
 
@@ -119,6 +130,7 @@ export const useChatResume = ({
     probedMount: false,
     streamKey: undefined,
     pendingTurn: false,
+    userStopped: false,
     pendingIntent: false,
     inFlightResume: undefined,
   });
@@ -127,6 +139,7 @@ export const useChatResume = ({
     const key = v4();
     stateRef.current.streamKey = key;
     stateRef.current.pendingTurn = true;
+    stateRef.current.userStopped = false;
     stateRef.current.pendingIntent = false;
     return key;
   }, []);
@@ -177,17 +190,31 @@ export const useChatResume = ({
 
   const getStreamKey = useCallback(() => stateRef.current.streamKey, []);
 
+  const markUserStop = useCallback((): void => {
+    stateRef.current.userStopped = true;
+  }, []);
+
+  const clearUserStop = useCallback((): void => {
+    stateRef.current.userStopped = false;
+  }, []);
+
   const noteStreamFinished = useCallback(
     ({ isAbort, isDisconnect, isError }: StreamFinishedArgs): void => {
-      // `isAbort` means the user stopped the turn deliberately (the `stop`
-      // path persists the partial server-side), so it is a clean end too.
-      if (isAbort || (!isError && !isDisconnect)) {
-        resetTurnState(stateRef.current);
+      const state = stateRef.current;
+      const wasUserStop = state.userStopped;
+      state.userStopped = false;
+      // Only a deliberate user Stop (`markUserStop` + `isAbort`) or a normal
+      // non-abort/non-error/non-disconnect completion disarms resume. Under
+      // AI SDK v7 (`@ai-sdk/react` v4), OS background kills (`AbortError`)
+      // and cleanup stops also surface as `isAbort: true`, so keeping
+      // `pendingTurn` true on non-user aborts lets `visibilitychange` resume
+      // the surviving server stream.
+      if ((isAbort && wasUserStop) || (!isAbort && !isError && !isDisconnect)) {
+        resetTurnState(state);
       } else {
-        // If a mount probe attached to a live stream that later disconnected
-        // or errored mid-stream, mark the turn as pending so a subsequent
-        // visibility event resumes it.
-        stateRef.current.pendingTurn = true;
+        // Keep/arm pendingTurn so a subsequent visibility event resumes the
+        // surviving server turn (or a disconnected mount probe).
+        state.pendingTurn = true;
       }
     },
     [],
@@ -320,7 +347,21 @@ export const useChatResume = ({
   }, [enabled, status, tryResume]);
 
   return useMemo(
-    () => ({ beginTurn, getStreamKey, noteStreamFinished, resumeGate }),
-    [beginTurn, getStreamKey, noteStreamFinished, resumeGate],
+    () => ({
+      beginTurn,
+      getStreamKey,
+      markUserStop,
+      clearUserStop,
+      noteStreamFinished,
+      resumeGate,
+    }),
+    [
+      beginTurn,
+      getStreamKey,
+      markUserStop,
+      clearUserStop,
+      noteStreamFinished,
+      resumeGate,
+    ],
   );
 };

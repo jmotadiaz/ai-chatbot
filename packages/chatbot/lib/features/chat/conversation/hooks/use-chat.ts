@@ -2,7 +2,7 @@
 
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { DataUIPart } from "ai";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ChatConfig,
   type ChatModeState,
@@ -205,8 +205,21 @@ export const useChat = ({
     setChatMode,
   });
 
+  const { stop: chatStop } = chatResult;
+  const stop = useCallback(async () => {
+    if (resumeEnabled) {
+      resume.markUserStop();
+    }
+    try {
+      await chatStop();
+    } finally {
+      resume.clearUserStop();
+    }
+  }, [chatStop, resume, resumeEnabled]);
+
   return {
     ...chatResult,
+    stop,
     ...chatConfig,
     projectId,
     refinePromptMode,

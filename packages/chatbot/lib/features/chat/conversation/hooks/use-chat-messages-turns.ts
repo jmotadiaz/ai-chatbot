@@ -2,6 +2,12 @@ import { useMemo } from "react";
 import type { ChatbotMessage } from "@/lib/features/chat/types";
 import { UseChatResult } from "@/lib/features/chat/conversation/hooks/use-chat";
 
+export const SYNTHETIC_ASSISTANT_MESSAGE_PREFIX = "empty-assistant-message-";
+
+/** Returns true when a message is a client-only placeholder injected for a trailing user turn. */
+export const isSyntheticAssistantMessage = (message: ChatbotMessage): boolean =>
+  message.id.startsWith(SYNTHETIC_ASSISTANT_MESSAGE_PREFIX);
+
 interface ChatMessagesTurns {
   previousMessages: ChatbotMessage[];
   lastTurnMessages: ChatbotMessage[];
@@ -28,7 +34,7 @@ export const useChatMessagesTurns = (
         ? [
             ...messages,
             {
-              id: `empty-assistant-message-${messages.length}`,
+              id: `${SYNTHETIC_ASSISTANT_MESSAGE_PREFIX}${messages.length}`,
               role: "assistant",
               parts: [],
               metadata: {

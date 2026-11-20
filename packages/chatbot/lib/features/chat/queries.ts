@@ -196,14 +196,20 @@ export const saveMessages =
   };
 
 export const deleteMessageById =
-  (id?: string): Transactional<Message | undefined> =>
+  (
+    id?: string,
+    options?: { role?: Message["role"] },
+  ): Transactional<Message | undefined> =>
   async (tx) => {
     if (!id) {
       return undefined;
     }
+    const condition = options?.role
+      ? and(eq(message.id, id), eq(message.role, options.role))
+      : eq(message.id, id);
     const [deletedMessage] = await tx
       .delete(message)
-      .where(eq(message.id, id))
+      .where(condition)
       .returning();
     return deletedMessage;
   };

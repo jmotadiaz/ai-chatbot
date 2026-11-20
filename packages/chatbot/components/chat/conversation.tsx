@@ -9,7 +9,10 @@ import {
   ConversationContainer,
 } from "@/components/chat/conversation-container";
 import type { ProjectOverviewSize } from "@/components/project/overview";
-import { useChatMessagesTurns } from "@/lib/features/chat/conversation/hooks/use-chat-messages-turns";
+import {
+  isSyntheticAssistantMessage,
+  useChatMessagesTurns,
+} from "@/lib/features/chat/conversation/hooks/use-chat-messages-turns";
 import { useChatNavigation } from "@/lib/features/chat/conversation/hooks/use-chat-navigation";
 import type { UseChatResult } from "@/lib/features/chat/conversation/hooks/use-chat";
 
@@ -76,6 +79,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
                     reload &&
                     index === lastTurnMessages.length - 1 &&
                     m.role === "assistant" &&
+                    (!isSyntheticAssistantMessage(m) || status === "error") &&
                     (status === "ready" || status === "error")
                   }
                 />
