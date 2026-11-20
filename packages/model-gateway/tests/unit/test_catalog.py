@@ -494,11 +494,11 @@ def test_reasoning_default_routes_to_glm_53_with_medium_reasoning(config):
 def test_decision_default_routes_through_openrouter_with_zdr(config):
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
     decision = params["decision-default"]
-    # Decider Flash V1.2 is a decisions model on OpenRouter, so it is invoked
+    # Microsoft-Decision-1.1 is a decisions model on OpenRouter, so it is invoked
     # through the Decisions API, not chat/completions.
-    assert decision["model"] == "openrouter/perplexity/pplx-decider-flash-v1.2"
+    assert decision["model"] == "openrouter/microsoft/microsoft-decision-1.1"
     assert decision["api_key"] == "os.environ/OPENROUTER_API_KEY"
-    # Both OpenRouter providers of this model are ZDR endpoints, which is where
+    # The single OpenRouter endpoint of this model (Azure) is ZDR, which is where
     # the guarantee lives (LiteLLM's Decisions route ignores `extra_body`); the
     # filter stays declared for parity with the chat models.
     assert decision["extra_body"]["provider"]["zdr"] is True
@@ -507,7 +507,7 @@ def test_decision_default_routes_through_openrouter_with_zdr(config):
         if m["id"] == "decision-default"
     )
     assert decision_entry["zeroDataRetention"] is True
-    assert decision_entry["company"] == "perplexity"
+    assert decision_entry["company"] == "microsoft"
 
 
 # --- stable family/tier aliases (routing only) ----------------------------

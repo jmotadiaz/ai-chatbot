@@ -872,25 +872,27 @@ model_list:
       company: cohere
       zero_data_retention: false
 
-  # decision-default — Perplexity Decider Flash V1.2 via OpenRouter.
+  # decision-default — Microsoft-Decision-1.1 via OpenRouter.
   # Served by LiteLLM's native /v1/decisions and /v1/systemone routes.
-  # Decider Flash V1.2 is a decisions model (no chat completions): text + image state
-  # in, typed probabilistic answers out, 262k context at $0.019/M input tokens.
-  # ZDR: OpenRouter lists exactly two providers for it (Perplexity and Makora)
-  # and both are zero-retention (`is_zdr: true`, `retainsPrompts: false`), so a
-  # request cannot land on a retaining endpoint. LiteLLM 1.104 does not forward
+  # Microsoft-Decision-1.1 is a decisions model (no chat completions): text + image
+  # state in, calibrated probabilistic answers out, 32k context at $0.042/M input
+  # tokens (there are no output tokens to bill). It is the successor to
+  # Microsoft-Decision-1 and the only decisions model we serve on Azure.
+  # ZDR: OpenRouter lists a single endpoint for it (Azure / Microsoft Foundry) and
+  # it is zero-retention (`is_zdr: true`, `retainsPrompts: false`), so a request
+  # cannot land on a retaining endpoint. LiteLLM 1.104 does not forward
   # `extra_body` on the Decisions route: the `provider.zdr` filter below is
   # declared for parity with the chat models, the provider list is the guarantee.
   - model_name: decision-default
     litellm_params:
-      model: openrouter/perplexity/pplx-decider-flash-v1.2
+      model: openrouter/microsoft/microsoft-decision-1.1
       api_key: os.environ/OPENROUTER_API_KEY
       extra_body:
         provider:
           zdr: true
     model_info:
       user_invocable: false
-      company: perplexity
+      company: microsoft
       zero_data_retention: true
 
   # tts-default — GPT-4o Mini TTS via OpenAI (POST /v1/audio/speech).
