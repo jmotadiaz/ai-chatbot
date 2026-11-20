@@ -92,14 +92,14 @@ describe("resolveChatMode over the Gateway HTTP seam", () => {
   });
 
   // A scenario responder is synchronous, so a response slower than the kit's
-  // `DECIDE_TIMEOUT_MS` (1500 ms) is expressed with an ad-hoc MSW handler on the
+  // `DECIDE_TIMEOUT_MS` (3000 ms) is expressed with an ad-hoc MSW handler on the
   // harness's own server, ahead of the scenario's catch-all.
   it("never throws: a Decisions timeout degrades to the neutral fallback", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     await gateway.use({ decisions: answering("ctx7") });
     gateway.server.use(
       http.post("*/v1/systemone", async () => {
-        await delay(2_000);
+        await delay(3_500);
         return HttpResponse.json({ answers: {} });
       }),
     );

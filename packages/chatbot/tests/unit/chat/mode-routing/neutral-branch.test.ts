@@ -232,7 +232,7 @@ describe("neutral branch through the conversation pipeline", () => {
     });
     gateway.server.use(
       http.post("*/v1/systemone", async () => {
-        await delay(2_000);
+        await delay(3_500);
         return HttpResponse.json({ answers: {} });
       }),
     );

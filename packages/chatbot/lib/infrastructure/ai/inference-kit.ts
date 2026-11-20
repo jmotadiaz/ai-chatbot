@@ -249,8 +249,8 @@ async function rerank(args: RerankArgs): Promise<RerankResult[]> {
 // Decisions (`decision-default`, POST /v1/systemone)
 // ---------------------------------------------------------------------------
 
-/** Budget for one decide() call: bounds the request and the whole call (same value `inference` used). */
-const DECIDE_TIMEOUT_MS = 1500;
+/** Budget for one decide() call: bounds the request and the whole call. */
+const DECIDE_TIMEOUT_MS = 3000;
 
 /** The Decisions API caps `session_id` at 256 characters. */
 const SESSION_ID_MAX_CHARS = 256;
