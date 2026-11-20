@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select, useSelect } from "@/components/ui/select";
 import type { chatModelId } from "@/lib/features/foundation-model/config";
 import { cn } from "@/lib/utils/helpers";
-import { getChatConfigurationByModelId } from "@/lib/features/foundation-model/config";
+import { findChatConfigurationByModelId } from "@/lib/features/foundation-model/config";
 import { useModelCatalog } from "@/lib/features/foundation-model/model-catalog-context";
 import {
   MetaIcon,
@@ -170,7 +170,17 @@ interface ModelItemProps {
 
 export const ModelItem: React.FC<ModelItemProps> = ({ name }) => {
   const catalog = useModelCatalog();
-  const config = getChatConfigurationByModelId(catalog, name);
+  const config = findChatConfigurationByModelId(catalog, name);
+  if (!config) {
+    return (
+      <div className="flex items-center space-x-6 py-4 px-8 lg:pl-4">
+        <LogoIcon size={20} />
+        <div className="flex flex-col space-y-1">
+          <div className="font-medium text-[15px]">{name}</div>
+        </div>
+      </div>
+    );
+  }
   const CompanyIcon = icons[config.company] || LogoIcon;
   return (
     <div className="flex items-center space-x-6 py-4 px-8 lg:pl-4">
@@ -258,9 +268,10 @@ export const useModelPicker = (): Omit<
   const catalog = useModelCatalog();
 
   const setSelectedModel = (model: chatModelId) => {
+    const config = findChatConfigurationByModelId(catalog, model);
     setConfig({
       selectedModel: model,
-      ...getChatConfigurationByModelId(catalog, model),
+      ...(config ?? {}),
     });
   };
 

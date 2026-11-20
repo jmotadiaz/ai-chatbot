@@ -106,26 +106,36 @@ export interface ChatModelConfiguration {
   supportedOutput: ("text" | "img")[];
 }
 
+const entryToChatConfiguration = (
+  entry: GatewayModelEntry,
+): ChatModelConfiguration => ({
+  company: entry.company,
+  temperature: entry.temperature ?? undefined,
+  topP: entry.topP ?? undefined,
+  topK: entry.topK ?? undefined,
+  // null (sparse entries) → undefined: consumers fall back to
+  // `config.contextWindow()` (e.g. factory.ts, orchestration.ts).
+  contextWindow: entry.contextWindow ?? undefined,
+  reasoning: entry.reasoning,
+  zeroDataRetention: entry.zeroDataRetention,
+  supportedFiles: [...entry.supportedFiles],
+  supportedOutput: [...entry.supportedOutput],
+});
+
+/** Non-throwing lookup for UI/tolerant callers; returns `undefined` when missing. */
+export const findChatConfigurationByModelId = (
+  catalog: GatewayModelEntry[],
+  modelId: chatModelId,
+): ChatModelConfiguration | undefined => {
+  const entry = catalog.find((e) => e.id === modelId);
+  return entry ? entryToChatConfiguration(entry) : undefined;
+};
+
 export const getChatConfigurationByModelId = (
   catalog: GatewayModelEntry[],
   modelId: chatModelId,
-): ChatModelConfiguration => {
-  const entry = getCatalogEntry(catalog, modelId);
-
-  return {
-    company: entry.company,
-    temperature: entry.temperature ?? undefined,
-    topP: entry.topP ?? undefined,
-    topK: entry.topK ?? undefined,
-    // null (sparse entries) → undefined: consumers fall back to
-    // `config.contextWindow()` (e.g. factory.ts, orchestration.ts).
-    contextWindow: entry.contextWindow ?? undefined,
-    reasoning: entry.reasoning,
-    zeroDataRetention: entry.zeroDataRetention,
-    supportedFiles: [...entry.supportedFiles],
-    supportedOutput: [...entry.supportedOutput],
-  };
-};
+): ChatModelConfiguration =>
+  entryToChatConfiguration(getCatalogEntry(catalog, modelId));
 
 /** A model's default reasoning level, per the catalog. */
 export const getDefaultThinkingLevel = (

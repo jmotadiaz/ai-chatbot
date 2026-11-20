@@ -3,6 +3,7 @@ import {
   DEFAULT_MODEL_CONTRACTS,
   chatModelKeys,
   defaultModel,
+  findChatConfigurationByModelId,
   getDefaultThinkingLevel,
   getChatConfigurationByModelId,
   isKnownModelId,
@@ -60,6 +61,11 @@ describe("getChatConfigurationByModelId", () => {
   it("throws for an id that is not in the catalog", () => {
     expect(() => getChatConfigurationByModelId(catalog, "Retired Model 0.9"))
       .toThrowError(/Retired Model 0.9/);
+    expect(findChatConfigurationByModelId(catalog, "Retired Model 0.9")).toBeUndefined();
+    expect(findChatConfigurationByModelId(catalog, "basicChat")).toMatchObject({
+      company: "mock",
+      temperature: 0.6,
+    });
   });
 });
 
