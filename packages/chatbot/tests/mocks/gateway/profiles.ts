@@ -178,10 +178,9 @@ const systemPrompt = (request: ChatRequest): string => {
 
 /**
  * The four `fast-default` operations, keyed by the system-prompt marker that
- * identifies each one on the wire. The OpenAI-compatible transport sends
- * `response_format: { type: "json_object" }` without the schema
- * (`supportsStructuredOutputs` is off in the kit), so the system prompt is the
- * only signal that identifies the operation. Each entry answers exactly what
+ * identifies each one on the wire. Even though structured outputs send
+ * `response_format: { type: "json_schema" }`, the system prompt remains the
+ * simplest discriminator for mock profile lookup. Each entry answers exactly what
  * the operation's schema validates.
  */
 const FAST_DEFAULT_OPERATIONS: ReadonlyArray<{

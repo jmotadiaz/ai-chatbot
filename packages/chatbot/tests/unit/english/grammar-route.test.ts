@@ -10,11 +10,12 @@ vi.mock("@/lib/features/english/workflows", () => ({
   correctGrammar: async (prompt: unknown) => {
     mockState.prompts.push(prompt);
     return {
-      toTextStreamResponse: () =>
-        new Response(String(prompt), {
-          status: 200,
-          headers: { "Content-Type": "text/plain; charset=utf-8" },
-        }),
+      textStream: new ReadableStream<string>({
+        start(controller) {
+          controller.enqueue(String(prompt));
+          controller.close();
+        },
+      }),
     };
   },
 }));

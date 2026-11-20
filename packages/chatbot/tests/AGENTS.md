@@ -134,10 +134,9 @@ missing profile is visible in the run.
 Internal operations use the same map. Compaction's `reasoning-default` /
 `vision-default` are plain entries; `fast-default` serves four operations (chat
 title, memory query decomposition, memory fact extraction, URL intent
-classification), and since the OpenAI-compatible transport sends
-`response_format` without its schema, that responder discriminates on the
-operation's system prompt. A `fast-default` operation the profile does not know
-is an explicit `422`, never a guessed JSON body.
+classification), and that responder discriminates on the operation's system
+prompt. A `fast-default` operation the profile does not know is an explicit
+`422`, never a guessed JSON body.
 
 ### Adding a Decisions answer (Chat Mode Routing)
 

@@ -1,9 +1,9 @@
-import { generateObject } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 import { inferenceKit } from "@/lib/infrastructure/ai/inference-kit";
 
 export const hasContextUrls = async (text: string): Promise<boolean> => {
-  const { object } = await generateObject({
+  const { output } = await generateText({
     ...inferenceKit.languageModel("fast-default"),
     instructions: `
     You are acting as a highly accurate intent classification engine. Your sole task is to analyze the user's prompt and determine the primary purpose of the URLs it contains.
@@ -24,14 +24,16 @@ export const hasContextUrls = async (text: string): Promise<boolean> => {
         -   *Example 2*: "My website is https://my-portfolio.dev"
     `,
     prompt: text,
-    schema: z.object({
-      intent: z
-        .enum(["CONTEXT_EXTRACTION", "URL_MANIPULATION", "OTHER"])
-        .describe(
-          "True if the text contains URLs for web search, false otherwise"
-        ),
+    output: Output.object({
+      schema: z.object({
+        intent: z
+          .enum(["CONTEXT_EXTRACTION", "URL_MANIPULATION", "OTHER"])
+          .describe(
+            "True if the text contains URLs for web search, false otherwise"
+          ),
+      }),
     }),
   });
 
-  return object.intent === "CONTEXT_EXTRACTION";
+  return output.intent === "CONTEXT_EXTRACTION";
 };

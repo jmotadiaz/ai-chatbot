@@ -1,6 +1,6 @@
 import "server-only";
 
-import { streamObject, streamText } from "ai";
+import { Output, streamText } from "ai";
 import { classifyForGrammar, classifyForTranslation } from "./classifier";
 import { grammarSchema } from "./schemas";
 import { stripDelimiters } from "./strip-delimiters";
@@ -53,9 +53,9 @@ export const correctGrammar = async (prompt: string) => {
     ...classifications,
   });
 
-  return streamObject({
+  return streamText({
     ...generationModelConfiguration(),
-    schema: grammarSchema,
+    output: Output.object({ schema: grammarSchema }),
     instructions: buildGrammarSystemPrompt(),
     prompt: buildGrammarUserPrompt(prompt, classifications),
   });

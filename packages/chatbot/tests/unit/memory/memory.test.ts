@@ -146,7 +146,7 @@ describe("getRelevantMemory", () => {
     await seedFact({ category: "personal", content: "Lives in Madrid", embedding: MATCHING });
     await seedFact({ category: "professional", content: "Works as a pilot", embedding: UNRELATED });
 
-    await gateway.use({
+    const scenario = await gateway.use({
       chat: chatByPrompt({ decomposition: decompositionReturning(["user location"]) }),
       embeddings: embeddingsByText({}),
     });
@@ -159,6 +159,21 @@ describe("getRelevantMemory", () => {
     expect(context).toBe(
       "## What you know about the user\n- Prefers concise answers\n- Lives in Madrid",
     );
+    const [decomposition] = chatBodies(scenario);
+    expect(decomposition).toMatchObject({
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          strict: true,
+          schema: expect.objectContaining({
+            type: "object",
+            properties: expect.objectContaining({
+              queries: expect.any(Object),
+            }),
+          }),
+        },
+      },
+    });
   });
 
   it("deduplicates a preference that also matches contextually", async () => {
@@ -290,6 +305,20 @@ describe("extractMemoryFacts", () => {
 
     const [extraction] = chatBodies(scenario);
     expect(extraction!.model).toBe("fast-default");
+    expect(extraction).toMatchObject({
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          strict: true,
+          schema: expect.objectContaining({
+            type: "object",
+            properties: expect.objectContaining({
+              facts: expect.any(Object),
+            }),
+          }),
+        },
+      },
+    });
     expect(requestsOn(scenario, "/v1/embeddings")).toHaveLength(1);
   });
 

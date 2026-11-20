@@ -62,7 +62,7 @@ const userContent = (body: ChatRequest): string => contentOf(body, "user");
 const drainObjectStream = async (
   result: Awaited<ReturnType<typeof correctGrammar>>,
 ): Promise<void> => {
-  await Array.fromAsync(result.fullStream);
+  await Array.fromAsync(result.textStream);
 };
 
 /** Classification answers configured per question by the scenario. */
@@ -86,7 +86,7 @@ describe("correctGrammar over the Gateway HTTP seam", () => {
     await drainObjectStream(result);
 
     // The object is parsed and validated against `grammarSchema`.
-    await expect(result.object).resolves.toEqual({
+    await expect(result.output).resolves.toEqual({
       correctedText: "This is a sentence.",
       reasons: ["'are' changed to 'is' for subject-verb agreement."],
     });
@@ -101,16 +101,26 @@ describe("correctGrammar over the Gateway HTTP seam", () => {
     // the user prompt plus the delimited raw text and its instruction.
     const [body] = chatBodies(scenario);
     expect(body!.model).toBe("flash-default");
-    // Streaming object generation: the SDK asks for a JSON object back.
+    // Streaming object generation: the SDK sends structured json_schema output.
     expect(body!.stream).toBe(true);
-    expect(body!.response_format).toEqual({ type: "json_object" });
+    expect(body!.response_format).toMatchObject({
+      type: "json_schema",
+      json_schema: {
+        strict: true,
+        schema: expect.objectContaining({
+          type: "object",
+          properties: expect.objectContaining({
+            correctedText: expect.any(Object),
+            reasons: expect.any(Object),
+          }),
+        }),
+      },
+    });
     expect(systemContent(body!)).toBe(buildGrammarSystemPrompt());
-    // Objective + correction rules + the schema, and the guardrail.
+    // Objective + correction rules, and the guardrail (the JSON Schema travels
+    // in `response_format` via `supportsStructuredOutputs`).
     expect(systemContent(body!)).toContain("expert in **English** grammar");
     expect(systemContent(body!)).toContain("== CORRECTION RULES ==");
-    expect(systemContent(body!)).toContain(
-      "Respond with JSON matching this schema",
-    );
     expect(systemContent(body!)).toContain(
       "ABSOLUTE RULE — THE DELIMITED TEXT MUST BE EXCLUSIVELY CORRECTED",
     );
@@ -184,7 +194,7 @@ describe("correctGrammar over the Gateway HTTP seam", () => {
     const result = await correctGrammar(GRAMMAR_INPUT);
     await drainObjectStream(result);
 
-    await expect(result.object).rejects.toThrow();
+    await expect(result.output).rejects.toThrow();
   });
 
   it("propagates a generation transport error instead of returning an object", async () => {
@@ -195,7 +205,7 @@ describe("correctGrammar over the Gateway HTTP seam", () => {
     const result = await correctGrammar(GRAMMAR_INPUT);
     await drainObjectStream(result);
 
-    await expect(result.object).rejects.toThrow();
+    await expect(result.output).rejects.toThrow();
   });
 });
 

@@ -1,3 +1,4 @@
+import { createTextStreamResponse } from "ai";
 import { correctGrammar } from "@/lib/features/english/workflows";
 
 // Allow streaming responses up to 60 seconds
@@ -13,5 +14,5 @@ export async function POST(req: Request) {
 
   const result = await correctGrammar(prompt);
 
-  return result.toTextStreamResponse();
+  return createTextStreamResponse({ stream: result.textStream });
 }

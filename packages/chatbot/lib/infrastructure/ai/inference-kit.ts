@@ -56,6 +56,8 @@ const buildGatewayProvider = () =>
     name: "model-gateway",
     baseURL: gatewayBaseUrl(),
     apiKey: config.modelGatewayApiKey() ?? undefined,
+    supportsStructuredOutputs: true,
+    includeUsage: true,
   });
 
 const modelCache = new Map<string, ModelConfiguration>();
