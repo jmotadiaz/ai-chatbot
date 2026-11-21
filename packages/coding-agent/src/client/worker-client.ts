@@ -19,6 +19,7 @@ import {
   type RpcRequest,
   type RpcResponse,
 } from "../protocol";
+import { summarizeRpcParams } from "../rpc-trace";
 
 /**
  * The wire shapes are declared once, by the protocol module (ADR 0016); they
@@ -450,90 +451,11 @@ export class WorkerClient {
 /**
  * Trace-safe projection of an RPC's params (no prompt text, no resolved values).
  *
- * Local copy for now; a later ticket derives it from the worker's declarative
- * RPC table.
+ * The projections are declared once, by `../rpc-trace`, and shared with the
+ * worker's dispatch table: this is the client's public name for that lookup,
+ * not a copy. (The copy this replaced had drifted — it never learned
+ * `lastMessagePartCount`, `getSessionMessages` or `disposeSession`.)
  */
 export function summarizeWorkerRpcParams(method: string, params: unknown): unknown {
-  if (!params || typeof params !== "object") return params;
-  const p = params as Record<string, unknown>;
-  const sessionId = typeof p.sessionId === "string" ? p.sessionId : undefined;
-  const hasTraceRunId = typeof p._traceRunId === "string";
-
-  switch (method) {
-    case "initializeSession":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-        modelId: typeof p.modelId === "string" ? p.modelId : undefined,
-        hasTraceRunId,
-      };
-    case "sendPrompt": {
-      const messages = Array.isArray(p.messages) ? p.messages : [];
-      const lastMessage = messages[messages.length - 1] as
-        | { content?: unknown }
-        | undefined;
-      const lastContent = Array.isArray(lastMessage?.content)
-        ? lastMessage.content
-        : [];
-      return {
-        sessionId,
-        promptLength: typeof p.prompt === "string" ? p.prompt.length : 0,
-        messageCount: messages.length,
-        modelId: typeof p.modelId === "string" ? p.modelId : undefined,
-        thinkingLevel:
-          typeof p.thinkingLevel === "string" ? p.thinkingLevel : undefined,
-        imageCount: lastContent.filter(
-          (c) => (c as { type?: unknown })?.type === "image",
-        ).length,
-        documentCount: lastContent.filter(
-          (c) => (c as { type?: unknown })?.type === "document",
-        ).length,
-        hasTraceRunId,
-      };
-    }
-    case "getSessionSnapshot":
-    case "getSessionModel":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-        hasParentSessionId: typeof p.parentSessionId === "string",
-      };
-    case "getSessionThinkingLevel":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-      };
-    case "getSubagentSession":
-      return {
-        hasParentSessionId: typeof p.parentSessionId === "string",
-        toolCallId: typeof p.toolCallId === "string" ? p.toolCallId : undefined,
-      };
-    case "cancelRun":
-    case "getSessionStatus":
-    case "getSessionSkills":
-      return { sessionId, hasTraceRunId };
-    case "followUp":
-      return {
-        sessionId,
-        textLength: typeof p.text === "string" ? p.text.length : 0,
-        hasTraceRunId,
-      };
-    case "steer":
-      return {
-        sessionId,
-        textLength: typeof p.text === "string" ? p.text.length : 0,
-        hasTraceRunId,
-      };
-    case "clearQueue":
-      return { sessionId, hasTraceRunId };
-    case "connectToSession":
-      return {
-        sessionId,
-        afterSeq: typeof p.afterSeq === "number" ? p.afterSeq : undefined,
-        epoch: typeof p.epoch === "string" ? p.epoch : undefined,
-        hasTraceRunId,
-      };
-    default:
-      return { sessionId, keys: Object.keys(p).sort(), hasTraceRunId };
-  }
+  return summarizeRpcParams(method, params);
 }

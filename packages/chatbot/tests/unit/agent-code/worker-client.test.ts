@@ -115,6 +115,10 @@ describe("summarizeWorkerRpcParams", () => {
       sessionId: "s1",
       promptLength: 2,
       messageCount: 1,
+      // The client now reads the worker's own projection (one declaration for
+      // both halves of the seam), so it reports the part count the drifted
+      // copy had missed.
+      lastMessagePartCount: 3,
       modelId: undefined,
       thinkingLevel: undefined,
       imageCount: 1,
