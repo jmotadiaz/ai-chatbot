@@ -48,6 +48,54 @@ export interface RpcResponse<T = unknown> {
 }
 
 /* ------------------------------------------------------------------------- *
+ * Methods
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Every method the `/rpc` endpoint answers, in dispatch order (ADR 0016).
+ *
+ * Declared as a value so the union and the runtime guard cannot drift: the
+ * dispatch table (`src/transports/rpc-methods.ts`) is typed
+ * `Record<RpcMethod, RpcMethodSpec>`, which turns a missing or misspelled entry
+ * into a compile error instead of a `-32601` at runtime.
+ *
+ * The two framing failures are deliberately **not** methods: `-32700` (the body
+ * did not parse) and `-32601` (the request named no method this worker serves)
+ * describe a request that matched nothing, so they stay outside the table.
+ */
+export const RPC_METHOD_NAMES = [
+  "initializeSession",
+  "sendPrompt",
+  "getAvailableModels",
+  "getSessionMessages",
+  "getSessionSnapshot",
+  "disposeSession",
+  "connectToSession",
+  "followUp",
+  "clearQueue",
+  "steer",
+  "cancelRun",
+  "getSubagentSession",
+  "getSessionStatus",
+  "getSessionModel",
+  "getSessionThinkingLevel",
+  "getSessionSkills",
+  "getSessionPrompts",
+  "resolvePrompt",
+] as const;
+
+/** A method name the worker dispatches through its RPC table. */
+export type RpcMethod = (typeof RPC_METHOD_NAMES)[number];
+
+/** Whether a value read off the wire names a method of this seam. */
+export function isRpcMethod(value: unknown): value is RpcMethod {
+  return (
+    typeof value === "string" &&
+    (RPC_METHOD_NAMES as readonly string[]).includes(value)
+  );
+}
+
+/* ------------------------------------------------------------------------- *
  * Wire payloads
  * ------------------------------------------------------------------------- */
 

@@ -8,37 +8,29 @@ import {
   runWithTraceContext,
   setTraceSessionId,
 } from "tracing";
-import type { ThinkingLevel } from "../runtime/gateway-catalog";
 import {
   defaultWorkerRuntimeConfig,
   resolveWorkerRuntimeConfig,
   type WorkerRuntimeConfig,
 } from "../runtime/runtime-config";
 import { setWorkerRuntimeConfig } from "../runtime/runtime-overrides";
-import {
-  getOrCreateSession,
-  sendPrompt,
-  followUp,
-  clearQueue,
-  steer,
-  getAvailableModels,
-  disposeSession,
-  getSessionMessages,
-  getSessionSnapshot,
-  connectToSession,
-  cancelRun,
-  getSessionStatus,
-  getSubagentSessionForToolCall,
-  getSessionModel,
-  getSessionThinkingLevel,
-  getSessionSkills,
-  runSubagent,
-  getSessionPrompts,
-  resolvePrompt,
-} from "../session/session-manager";
+import { runSubagent } from "../session/session-manager";
 import { setSubagentRunner } from "../subagent/subagent-bridge";
-import { RpcErrorCode, rpcErrorDetails, rpcErrorHttpStatus } from "../protocol";
-import type { PendingQueues } from "../session/pending-queues";
+import {
+  RpcErrorCode,
+  isRpcMethod,
+  rpcErrorDetails,
+  rpcErrorHttpStatus,
+} from "../protocol";
+import { summarizeUnknownRpcParams } from "../rpc-trace";
+import { RPC_METHODS } from "./rpc-methods";
+
+/**
+ * The RPC trace projections live in `../rpc-trace` (the client reads the same
+ * map); the transport re-exports them because it is the module callers look at
+ * for the `/rpc` surface.
+ */
+export { summarizeRpcParams, summarizeRpcResult } from "../rpc-trace";
 
 export interface HttpTransportOptions {
   port: number;
@@ -262,259 +254,53 @@ export async function handleRpc(requestBody: string): Promise<Response> {
   };
 
   setTraceSessionId(getSessionIdFromParams(params));
-  log.info("rpc.request", { method, params: summarizeRpcParams(method, params) });
+  // The table owns every method's trace projection; an unknown method still gets
+  // its `rpc.request` line, summarised by the fallback, before `-32601`.
+  const spec = isRpcMethod(method) ? RPC_METHODS[method] : undefined;
+  log.info("rpc.request", {
+    method,
+    params: spec ? spec.summarizeParams(params) : summarizeUnknownRpcParams(params),
+  });
   const stop = log.startTimer("rpc.duration", { method });
 
-  try {
-    let result: unknown;
+  if (!spec) {
+    log.warn("rpc.unknown_method", { method });
+    stop();
+    return jsonResponse(null, id, {
+      code: RpcErrorCode.METHOD_NOT_FOUND,
+      message: `Method not found: ${method}`,
+    });
+  }
 
-    switch (method) {
-      case "initializeSession": {
-        result = await getOrCreateSession(
-          params as {
-            userId: string;
-            sessionId?: string;
-            project: string;
-            modelId?: string;
-            thinkingLevel?: ThinkingLevel;
-          },
-        );
-        setTraceSessionId(
-          (result as { sessionId?: string } | undefined)?.sessionId,
-        );
-        break;
-      }
-      case "sendPrompt": {
-        const { sessionId, prompt, messages, _traceRunId, modelId, thinkingLevel, branchFromMessageId } =
-          params as {
-            sessionId: string;
-            prompt: string;
-            messages?: Array<{
-              id?: string;
-              role: string;
-              content?: unknown;
-              toolCalls?: unknown;
-              toolCallId?: string;
-              name?: string;
-            }>;
-            _traceRunId?: string;
-            modelId?: string;
-            thinkingLevel?: ThinkingLevel;
-            branchFromMessageId?: string;
-          };
-        if (branchFromMessageId !== undefined && typeof branchFromMessageId !== "string") {
-          result = null;
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "sendPrompt branchFromMessageId must be a string",
-          });
-        }
-        const stream = await sendPrompt(sessionId, prompt, messages, _traceRunId, {
-          modelId,
-          thinkingLevel,
-          branchFromMessageId,
-        });
-        stop();
-        return new Response(stream, {
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      case "getAvailableModels": {
-        result = { models: await getAvailableModels() };
-        break;
-      }
-      case "getSessionMessages": {
-        const { sessionId, project, parentSessionId } = params as {
-          sessionId: string;
-          project?: string;
-          parentSessionId?: string;
-        };
-        result = {
-          messages: await getSessionMessages(sessionId, project, parentSessionId),
-        };
-        break;
-      }
-      case "getSessionSnapshot": {
-        const { sessionId, project, parentSessionId } = params as {
-          sessionId: string;
-          project?: string;
-          parentSessionId?: string;
-        };
-        result = await getSessionSnapshot(sessionId, project, parentSessionId);
-        break;
-      }
-      case "disposeSession": {
-        const { sessionId } = params as { sessionId: string };
-        await disposeSession(sessionId);
-        result = null;
-        break;
-      }
-      case "connectToSession": {
-        const { sessionId, afterSeq, epoch, parentSessionId } = params as {
-          sessionId: string;
-          afterSeq?: number;
-          epoch?: string;
-          parentSessionId?: string;
-        };
-        if (typeof afterSeq !== "number" || typeof epoch !== "string") {
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "afterSeq and epoch are required",
-          });
-        }
-        const stream = await connectToSession(
-          sessionId,
-          { epoch, seq: afterSeq },
-          parentSessionId,
-        );
-        stop();
-        return new Response(stream, {
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      case "followUp": {
-        const { sessionId, text, modelId, thinkingLevel } = params as {
-          sessionId?: unknown;
-          text?: unknown;
-          modelId?: unknown;
-          thinkingLevel?: unknown;
-        };
-        // Queue operations never carry turn config: a model or thinking
-        // change mid-turn would be silently ignored until the next turn,
-        // so it is rejected fail-fast instead of pretending to apply.
-        if (modelId !== undefined || thinkingLevel !== undefined) {
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "followUp does not accept modelId or thinkingLevel; they travel with the next prompt",
-          });
-        }
-        if (typeof sessionId !== "string" || typeof text !== "string") {
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "sessionId and text are required",
-          });
-        }
-        result = await followUp(sessionId, text);
-        break;
-      }
-      case "clearQueue": {
-        const { sessionId } = params as { sessionId?: unknown };
-        if (typeof sessionId !== "string") {
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "sessionId is required",
-          });
-        }
-        result = await clearQueue(sessionId);
-        break;
-      }
-      case "steer": {
-        const { sessionId, text, modelId, thinkingLevel } = params as {
-          sessionId?: unknown;
-          text?: unknown;
-          modelId?: unknown;
-          thinkingLevel?: unknown;
-        };
-        // Same guard as followUp: queue operations never carry turn config.
-        if (modelId !== undefined || thinkingLevel !== undefined) {
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "steer does not accept modelId or thinkingLevel; they travel with the next prompt",
-          });
-        }
-        if (typeof sessionId !== "string" || typeof text !== "string") {
-          stop();
-          return jsonResponse(null, id, {
-            code: RpcErrorCode.INVALID_PARAMS,
-            message: "sessionId and text are required",
-          });
-        }
-        result = await steer(sessionId, text);
-        break;
-      }
-      case "cancelRun": {
-        const { sessionId } = params as { sessionId: string };
-        result = await cancelRun(sessionId);
-        break;
-      }
-      case "getSubagentSession": {
-        const { parentSessionId, toolCallId } = params as {
-          parentSessionId: string;
-          toolCallId: string;
-        };
-        result = await getSubagentSessionForToolCall(parentSessionId, toolCallId);
-        break;
-      }
-      case "getSessionStatus": {
-        const { sessionId, parentSessionId } = params as {
-          sessionId: string;
-          parentSessionId?: string;
-        };
-        result = await getSessionStatus(sessionId, parentSessionId);
-        break;
-      }
-      case "getSessionModel": {
-        const { sessionId, project } = params as {
-          sessionId: string;
-          project?: string;
-        };
-        result = { model: await getSessionModel(sessionId, project) };
-        break;
-      }
-      case "getSessionThinkingLevel": {
-        const { sessionId, project } = params as {
-          sessionId: string;
-          project?: string;
-        };
-        result = {
-          thinking: await getSessionThinkingLevel(sessionId, project),
-        };
-        break;
-      }
-      case "getSessionSkills": {
-        const { sessionId } = params as { sessionId: string };
-        result = { skills: getSessionSkills(sessionId) };
-        break;
-      }
-      case "getSessionPrompts": {
-        const { sessionId } = params as { sessionId: string };
-        result = { prompts: getSessionPrompts(sessionId) };
-        break;
-      }
-      case "resolvePrompt": {
-        const { sessionId, promptName, values } = params as {
-          sessionId: string;
-          promptName: string;
-          values: Record<string, string>;
-        };
-        result = resolvePrompt(sessionId, promptName, values);
-        break;
-      }
-      default: {
-        log.warn("rpc.unknown_method", { method });
-        stop();
-        return jsonResponse(null, id, {
-          code: RpcErrorCode.METHOD_NOT_FOUND,
-          message: `Method not found: ${method}`,
-        });
-      }
+  try {
+    // Fail-fast params validation. A rejection is a client error the dispatcher
+    // can answer directly, so it does not go through the terminal catch (which
+    // logs a stack that does not exist for a validation).
+    const invalid = spec.validate(params);
+    if (invalid) {
+      stop();
+      return jsonResponse(null, id, rpcErrorDetails(invalid));
     }
 
+    const outcome = await spec.handle(params);
     stop();
-    log.info("rpc.response", { method, result: summarizeRpcResult(method, result) });
-    return jsonResponse(result, id);
+    if ("stream" in outcome) {
+      return new Response(outcome.stream, {
+        headers: { "Content-Type": "application/x-ndjson" },
+      });
+    }
+    log.info("rpc.response", {
+      method,
+      result: spec.summarizeResult(outcome.result),
+    });
+    return jsonResponse(outcome.result, id);
   } catch (err) {
     // The failure keeps the code it was thrown with (ADR 0016): a typed
     // `InvalidParamsError`/`SessionNotFoundError`/`ConflictError` or a typed
     // `QueueConflictError`; anything unclassified becomes the internal error.
-    // The pre-stream validations of `sendPrompt`/`connectToSession` land here,
-    // which is why the failure can carry a real HTTP status instead of a `200`.
+    // A handler's own pre-stream throws (the turn runner's busy/session/model
+    // guards) land here, which is why the failure can carry a real HTTP status
+    // instead of a `200` with the error buried in the body.
     const error = rpcErrorDetails(err);
     log.error("rpc.error", {
       method,
@@ -531,193 +317,6 @@ function getSessionIdFromParams(params: unknown): string | undefined {
   if (!params || typeof params !== "object") return undefined;
   const sessionId = (params as { sessionId?: unknown }).sessionId;
   return typeof sessionId === "string" ? sessionId : undefined;
-}
-
-export function summarizeRpcParams(method: string, params: unknown): unknown {
-  if (!params || typeof params !== "object") return params;
-  const p = params as Record<string, unknown>;
-  const sessionId = typeof p.sessionId === "string" ? p.sessionId : undefined;
-  const hasTraceRunId = typeof p._traceRunId === "string";
-
-  switch (method) {
-    case "initializeSession":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-        modelId: typeof p.modelId === "string" ? p.modelId : undefined,
-        hasTraceRunId,
-      };
-    case "sendPrompt": {
-      const messages = Array.isArray(p.messages) ? p.messages : [];
-      const lastMessage = messages[messages.length - 1] as
-        | { content?: unknown }
-        | undefined;
-      const lastContent = Array.isArray(lastMessage?.content)
-        ? lastMessage.content
-        : [];
-      return {
-        sessionId,
-        promptLength: typeof p.prompt === "string" ? p.prompt.length : 0,
-        messageCount: messages.length,
-        modelId: typeof p.modelId === "string" ? p.modelId : undefined,
-        thinkingLevel:
-          typeof p.thinkingLevel === "string" ? p.thinkingLevel : undefined,
-        lastMessagePartCount: lastContent.length,
-        imageCount: lastContent.filter(
-          (c) => (c as { type?: unknown })?.type === "image",
-        ).length,
-        documentCount: lastContent.filter(
-          (c) => (c as { type?: unknown })?.type === "document",
-        ).length,
-        hasTraceRunId,
-      };
-    }
-    case "getSessionMessages":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-        hasParentSessionId: typeof p.parentSessionId === "string",
-      };
-    case "getSessionSnapshot":
-    case "getSessionModel":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-        hasParentSessionId: typeof p.parentSessionId === "string",
-      };
-    case "getSessionThinkingLevel":
-      return {
-        sessionId,
-        project: typeof p.project === "string" ? p.project : undefined,
-      };
-    case "getSessionSkills":
-      return { sessionId };
-    case "getSubagentSession":
-      return {
-        hasParentSessionId: typeof p.parentSessionId === "string",
-        toolCallId: typeof p.toolCallId === "string" ? p.toolCallId : undefined,
-      };
-    case "disposeSession":
-    case "cancelRun":
-    case "getSessionStatus":
-      return { sessionId, hasTraceRunId };
-    case "followUp":
-      return {
-        sessionId,
-        textLength: typeof p.text === "string" ? p.text.length : 0,
-        hasTraceRunId,
-      };
-    case "steer":
-      return {
-        sessionId,
-        textLength: typeof p.text === "string" ? p.text.length : 0,
-        hasTraceRunId,
-      };
-    case "clearQueue":
-      return { sessionId, hasTraceRunId };
-    case "connectToSession":
-      return {
-        sessionId,
-        afterSeq: typeof p.afterSeq === "number" ? p.afterSeq : undefined,
-        epoch: typeof p.epoch === "string" ? p.epoch : undefined,
-        hasTraceRunId,
-      };
-    default:
-      return { sessionId, keys: Object.keys(p).sort(), hasTraceRunId };
-  }
-}
-
-export function summarizeRpcResult(method: string, result: unknown): unknown {
-  if (!result || typeof result !== "object") return result;
-  const r = result as Record<string, unknown>;
-  switch (method) {
-    case "initializeSession":
-      return {
-        sessionId: r.sessionId,
-      };
-    case "getAvailableModels":
-      return {
-        modelCount: Array.isArray(r.models) ? r.models.length : 0,
-      };
-    case "getSessionMessages":
-      return {
-        messageCount: Array.isArray(r.messages) ? r.messages.length : 0,
-      };
-    case "getSessionSnapshot": {
-      const cursor = r.cursor as { epoch?: unknown; seq?: unknown } | null;
-      const pending = r.pending as PendingQueues | undefined;
-      return {
-        messageCount: Array.isArray(r.messages) ? r.messages.length : 0,
-        running: r.running === true,
-        cursorSeq: cursor && typeof cursor.seq === "number" ? cursor.seq : undefined,
-        steeringCount: Array.isArray(pending?.steering) ? pending.steering.length : 0,
-        followUpCount: Array.isArray(pending?.followUp) ? pending.followUp.length : 0,
-      };
-    }
-    case "followUp": {
-      const pending = r.pending as PendingQueues | undefined;
-      return {
-        queued: r.queued === true,
-        steeringCount: Array.isArray(pending?.steering) ? pending.steering.length : 0,
-        followUpCount: Array.isArray(pending?.followUp) ? pending.followUp.length : 0,
-      };
-    }
-    case "steer": {
-      const pending = r.pending as PendingQueues | undefined;
-      const cleared = r.cleared as PendingQueues | undefined;
-      return {
-        steered: r.steered === true,
-        clearedSteeringCount: Array.isArray(cleared?.steering) ? cleared.steering.length : 0,
-        clearedFollowUpCount: Array.isArray(cleared?.followUp) ? cleared.followUp.length : 0,
-        steeringCount: Array.isArray(pending?.steering) ? pending.steering.length : 0,
-        followUpCount: Array.isArray(pending?.followUp) ? pending.followUp.length : 0,
-      };
-    }
-    case "clearQueue": {
-      const cleared = r.cleared as PendingQueues | undefined;
-      const pending = r.pending as PendingQueues | undefined;
-      return {
-        clearedSteeringCount: Array.isArray(cleared?.steering) ? cleared.steering.length : 0,
-        clearedFollowUpCount: Array.isArray(cleared?.followUp) ? cleared.followUp.length : 0,
-        steeringCount: Array.isArray(pending?.steering) ? pending.steering.length : 0,
-        followUpCount: Array.isArray(pending?.followUp) ? pending.followUp.length : 0,
-      };
-    }
-    case "cancelRun": {
-      const cleared = r.cleared as PendingQueues | undefined;
-      return {
-        cancelled: r.cancelled === true,
-        clearedSteeringCount: Array.isArray(cleared?.steering) ? cleared.steering.length : 0,
-        clearedFollowUpCount: Array.isArray(cleared?.followUp) ? cleared.followUp.length : 0,
-      };
-    }
-    case "getSessionModel": {
-      const model = r.model as { providerId?: unknown; modelId?: unknown } | null;
-      return {
-        model: model ? `${model.providerId}/${model.modelId}` : null,
-      };
-    }
-    case "getSessionThinkingLevel": {
-      const thinking = r.thinking as { level?: unknown; levels?: unknown } | null;
-      return {
-        level: thinking && typeof thinking.level === "string" ? thinking.level : null,
-        levelCount:
-          thinking && Array.isArray(thinking.levels) ? thinking.levels.length : 0,
-      };
-    }
-    case "resolvePrompt":
-      // The result is the rendered prompt (the caller's `values` interpolated
-      // into the template): only its size belongs in the trace.
-      return {
-        textLength: typeof r.text === "string" ? r.text.length : 0,
-      };
-    case "getSessionSkills":
-      return {
-        skillCount: Array.isArray(r.skills) ? r.skills.length : 0,
-      };
-    default:
-      return result;
-  }
 }
 
 function jsonResponse(
