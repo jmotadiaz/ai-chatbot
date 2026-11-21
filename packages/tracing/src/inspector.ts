@@ -356,7 +356,7 @@ function isTimelineEvent(event: TraceRecord): boolean {
     "connect.close",
     "session.prompt",
     "session.prompt_complete",
-    "session.prompt_stream_summary",
+    "session.prompt_stream.summary",
     "connect.snapshot_built",
     "connect.stream_summary",
     "worker.response_stream_summary",

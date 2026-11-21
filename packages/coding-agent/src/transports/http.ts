@@ -618,7 +618,7 @@ export function summarizeRpcParams(method: string, params: unknown): unknown {
   }
 }
 
-function summarizeRpcResult(method: string, result: unknown): unknown {
+export function summarizeRpcResult(method: string, result: unknown): unknown {
   if (!result || typeof result !== "object") return result;
   const r = result as Record<string, unknown>;
   switch (method) {
@@ -696,6 +696,12 @@ function summarizeRpcResult(method: string, result: unknown): unknown {
           thinking && Array.isArray(thinking.levels) ? thinking.levels.length : 0,
       };
     }
+    case "resolvePrompt":
+      // The result is the rendered prompt (the caller's `values` interpolated
+      // into the template): only its size belongs in the trace.
+      return {
+        textLength: typeof r.text === "string" ? r.text.length : 0,
+      };
     case "getSessionSkills":
       return {
         skillCount: Array.isArray(r.skills) ? r.skills.length : 0,
