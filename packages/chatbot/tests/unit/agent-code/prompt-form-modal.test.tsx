@@ -2,9 +2,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import type { PromptSummary, SessionSummary } from "coding-agent/client";
 import { setupMswServer } from "../../helpers/msw-server";
 import { PromptFormModal } from "@/components/code/prompt-form-modal";
-import type { PromptSummary, SessionSummary } from "@/lib/features/code/worker-client";
 
 const server = setupMswServer();
 

@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
-import { setupMswServer } from "../../helpers/msw-server";
 import {
   WorkerClient,
   summarizeWorkerRpcParams,
   type JsonRpcRequest,
-} from "@/lib/features/code/worker-client";
+} from "coding-agent/client";
+import { setupMswServer } from "../../helpers/msw-server";
 
 const requests: JsonRpcRequest[] = [];
 setupMswServer(

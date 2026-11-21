@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowUp, Pencil, Undo, WandSparkles, X } from "lucide-react";
+import type { PromptSummary } from "coding-agent/client";
 import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
 import { SkillChip } from "./skill-chip";
@@ -19,7 +20,6 @@ import type { CodingAgentBootstrap } from "@/lib/features/code/types";
 import { useCodingAgentSkills } from "@/lib/features/code/hooks/use-coding-agent-skills";
 import { useCodingAgentSessionThinkingLevel } from "@/lib/features/code/hooks/use-coding-agent-session-thinking-level";
 import { useCodingAgentPrompts } from "@/lib/features/code/hooks/use-coding-agent-prompts";
-import type { PromptSummary } from "@/lib/features/code/worker-client";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
 import { prependSkillCommands, parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Undo, WandSparkles, X } from "lucide-react";
 import { toast } from "sonner";
+import type { PromptSummary } from "coding-agent/client";
 import { SkillChip } from "./skill-chip";
 import { SkillsControl } from "./skills-control";
 import { PromptFormModal } from "./prompt-form-modal";
@@ -19,7 +20,6 @@ import { useCodingAgentSkills } from "@/lib/features/code/hooks/use-coding-agent
 import { useCodingAgentPrompts } from "@/lib/features/code/hooks/use-coding-agent-prompts";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
 import { prependSkillCommands } from "@/lib/features/code/skill-commands";
-import type { PromptSummary } from "@/lib/features/code/worker-client";
 import type { chatModelId } from "@/lib/features/foundation-model/config";
 
 export interface MarkdownToSessionModalProps {

@@ -1,5 +1,6 @@
+import { config } from "config";
+import { WorkerClient } from "coding-agent/client";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { WorkerClient } from "@/lib/features/code/worker-client";
 import { getSession, listSessions } from "@/lib/features/code/session-store";
 import { SESSION_PICKER_LIMIT } from "@/lib/features/code/constants";
 
@@ -15,7 +16,7 @@ export const GET = withAuth(async (user, req) => {
     return Response.json({ prompts: [], sessions: [] }, { status: 404 });
   }
 
-  const client = new WorkerClient();
+  const client = new WorkerClient(config.codingAgentWorkerUrl());
   try {
     await client.initializeSession({
       userId: user.id,

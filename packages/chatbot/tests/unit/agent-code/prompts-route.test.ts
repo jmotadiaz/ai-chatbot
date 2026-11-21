@@ -26,7 +26,7 @@ vi.mock("@/lib/features/code/session-store", () => ({
   })),
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async initializeSession(params: unknown) {
       mockState.rpcCalls.push(["initializeSession", params]);

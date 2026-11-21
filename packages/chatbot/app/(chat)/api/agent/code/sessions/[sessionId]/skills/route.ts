@@ -1,5 +1,6 @@
+import { config } from "config";
+import { WorkerClient } from "coding-agent/client";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { WorkerClient } from "@/lib/features/code/worker-client";
 import { getSession } from "@/lib/features/code/session-store";
 
 function getSessionIdFromUrl(url: URL): string {
@@ -14,7 +15,7 @@ export const GET = withAuth(async (user, req) => {
     return Response.json({ skills: [] }, { status: 404 });
   }
 
-  const client = new WorkerClient();
+  const client = new WorkerClient(config.codingAgentWorkerUrl());
   await client.initializeSession({
     userId: user.id,
     sessionId,

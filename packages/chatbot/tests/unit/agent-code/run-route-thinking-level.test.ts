@@ -27,7 +27,7 @@ vi.mock("@/lib/features/code/session-store", () => ({
   updateSessionLabel: vi.fn(async () => {}),
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async initializeSession(params: unknown) {
       mockState.initParams.push(params);

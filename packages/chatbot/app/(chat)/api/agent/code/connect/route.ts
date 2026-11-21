@@ -1,7 +1,8 @@
+import { config } from "config";
+import { WorkerClient } from "coding-agent/client";
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import { FileTraceSink, isTracingEnabled, runWithTraceContext, getTraceLogger } from "tracing";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { WorkerClient } from "@/lib/features/code/worker-client";
 import { getSession, touchSession } from "@/lib/features/code/session-store";
 import {
   emitAguiSseEvent,
@@ -92,7 +93,7 @@ export const POST = withAuth(async (user, req) => {
       // Reconnecting a stream must never change the session's model: no
       // modelId is forwarded, so the worker keeps (or restores from the Pi
       // session file) whatever model the session was already using.
-      const client = new WorkerClient();
+      const client = new WorkerClient(config.codingAgentWorkerUrl());
       if (!isSubagentSession && dbSession) {
         await client.initializeSession({
           userId: user.id,

@@ -1,10 +1,10 @@
 import type { Message } from "@ag-ui/client";
-import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 import type {
   PromptSummary,
   SessionSummary,
   WorkerSkill,
-} from "@/lib/features/code/worker-client";
+} from "coding-agent/client";
+import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 
 /**
  * The worker's two queue lists in one value. Single pending message in

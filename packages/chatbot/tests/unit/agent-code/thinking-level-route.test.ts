@@ -24,7 +24,7 @@ vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(async () => mockState.dbSession),
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async getSessionThinkingLevel(params: unknown) {
       mockState.getParams.push(params);
