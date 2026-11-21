@@ -13,7 +13,7 @@ test runs, never where it lives.
 | --- | --- | --- | --- |
 | Default (self-contained) | `pnpm --filter chatbot test:unit` (or the root `pnpm test:unit`, which also runs the other packages and the Python suite) | every `tests/unit/**/*.test.{ts,tsx}` minus `INFRA_TESTS` | none: inference is answered by MSW in-process and persistence by in-memory PGlite. Nothing listens on a port; no PostgreSQL container |
 | Infrastructure | `pnpm test:infra` (`vitest.infra.config.ts`) | `INFRA_TESTS` = `tests/unit/mocks/**/*.test.ts` | the canonical `:4001` of the Test Environment, self-ensured by the test that binds it. A future test needing external PostgreSQL is selected here too, and then this profile means providing that database first |
-| E2E | `pnpm test:e2e` (Playwright) | `tests/e2e` | docker PostgreSQL `:5434/test` (`db:test:start`), dev server `:3001`, Mock Model Gateway `:4001` (Playwright `globalSetup`/`globalTeardown`) |
+| E2E | `pnpm test:e2e` (Playwright) | `tests/e2e` | docker PostgreSQL `:5434/test` (`db:test:start`), dev server `:3001`, Mock Model Gateway `:4001` and worker scenario server `:3017` (both started and stopped by the Playwright `globalSetup`/`globalTeardown`) |
 | Full verification | `pnpm verify:full` | lint + type-check + root unit command (all packages, including the Python suite) + infra profile + E2E + coding-agent `build:verify` + chatbot `verify:bundle` | all of the above |
 
 - The selection is a **test-file list**, never an environment variable
@@ -227,3 +227,33 @@ stays invisible. Error framing is asserted against the worker's own statuses
   escape hatch for a transport failure, which no scenario can express.
 - Detached turns (`startInitialRun` cancels the run stream) are asserted with
   `createCancelTracker()` + `rpcStream(frames, { onCancel: tracker.onCancel })`.
+
+### E2E worker scenarios (standalone server)
+
+E2E journeys cannot use MSW: the chatbot is a separate process from the test
+runner, so the worker has to be a real origin. `tests/mocks/worker/` is the
+same scenario, served over HTTP:
+
+- `profile.ts` — the consumer-owned responders (`e2eWorkerResponders()`) and the
+  fixtures the specs assert on (`HELLO_TEXT`, `ARTIFACT_NAME`,
+  `LIST_FILES_TOOL_CALLS`, `LONG_TASK_*`, `RESTART_RECOVERY_TEXT`,
+  `MESSAGE_EDIT_REJECTED`). Answers derive from the request alone; the only
+  state is per session id (project, log epoch, message list, whether a turn is
+  still running), never a queue or a per-test reset.
+- `server.ts` — composition root: binds the profile with `createWorkerScenario`
+  and owns the canonical `:3017` lifecycle (`ensureWorkerScenarioServer` /
+  `isWorkerScenarioServerAlive` / `stopWorkerScenarioServer`) used by the
+  Playwright global setup/teardown. It re-exports the fixtures above, which is
+  what the specs import.
+- `main.ts` — CLI to run the worker on its own (manual runs, no runner).
+
+The server is `coding-agent/testing/server` — the provider-owned toolkit, not a
+chatbot route. `createWorkerScenario(...).dispatch` is the same dispatcher the
+MSW adapter (`.handlers`) and the unit harness use, so a scenario written for a
+unit test can be served to a browser unchanged.
+
+To add a journey, add a responder branch to `profile.ts` and assert its outputs
+in `tests/e2e/agent-code/`; never add a scenario-specific behaviour to the
+chatbot's own code. Keep the browser-facing fixtures exported: the spec must
+assert on the same constant the responder answers with, so renaming the copy
+fails the test instead of silently passing.

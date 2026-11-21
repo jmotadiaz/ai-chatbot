@@ -4,9 +4,10 @@ import type { StructuralConfig } from "./types";
 /**
  * TEST structural configuration (versioned, no secrets).
  *
- * Pi runtime isolated under `.pi-test/*` (ADR 0002 v2) and Model Gateway mock
- * on `:4001` (ADR 0010). The Playwright webServer serves the chatbot on
- * `:3001`; the Vitest tests do not open a port.
+ * Pi runtime isolated under `.pi-test/*` (ADR 0002 v2), Model Gateway mock on
+ * `:4001` (ADR 0010) and the Coding Agent Worker's scenario server on `:3017`
+ * (ADR 0016 §4). The Playwright webServer serves the chatbot on `:3001`; the
+ * Vitest tests do not open a port.
  */
 export const configTest = {
   environment: "test",
@@ -18,8 +19,11 @@ export const configTest = {
   codingAgentEnabled: true,
   codingAgentProjectsRoot: repoPath("coding-agent-projects"),
   codingAgentSessionsDir: packagePath("coding-agent", ".pi-test/sessions"),
-  // In test the chatbot does NOT talk to the real worker: it uses the HTTP stub.
-  codingAgentWorkerUrl: "http://localhost:3001/api/agent/code/worker-stub",
+  // In test the chatbot does NOT talk to the real worker: it talks to the
+  // coding-agent scenario server started by the E2E global setup. A real
+  // listening origin, not a route inside this app: the BFF must reach the
+  // worker the same way it does in Development and Production.
+  codingAgentWorkerUrl: "http://localhost:3017",
   codingAgentWorkerPort: 3015,
   codingAgentAuthJson: packagePath("coding-agent", ".pi-test/auth.json"),
   codingAgentModelsJson: packagePath("coding-agent", ".pi-test/models.json"),

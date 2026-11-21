@@ -44,7 +44,7 @@ postgres-prod `:5435`.
   `pm2 logs --nostream`, GET requests to chatbot `:8085`, and `ss -tlnp`. For the worker,
   use only `ss -tlnp` and logs; never send requests to its `/rpc` endpoint.
 - Iterate with `pnpm dev`, never pm2. Stop services by port with `pnpm stop:dev`
-  (3000+3016) or `pnpm stop:test` (3001); package-specific stop scripts are also
+  (3000+3016) or `pnpm stop:test` (3001+3017); package-specific stop scripts are also
   available. **Never `pkill -f "tsx ..."`** — dev and prod share the same command line,
   so this can kill the production worker.
 
@@ -66,7 +66,8 @@ available scripts. Choose verification by scope:
 `pnpm test:unit` covers every workspace package plus the Model Gateway Python suite
 without provisioned infrastructure. `pnpm test:infra` is the explicit profile for tests
 that require a provisioned resource. `pnpm test:e2e` runs Playwright in the Test
-Environment (PostgreSQL `:5434`, worker stub, Mock Gateway `:4001`). See
+Environment (PostgreSQL `:5434`, Mock Gateway `:4001`, worker scenario server
+`:3017`). See
 [`packages/chatbot/tests/AGENTS.md`](packages/chatbot/tests/AGENTS.md#execution-profiles)
 for execution profiles and resource ownership.
 
