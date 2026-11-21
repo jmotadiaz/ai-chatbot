@@ -13,7 +13,7 @@ vi.mock("tracing", () => ({
   }),
 }));
 
-const { WorkerClient } = await import("@/lib/features/code/worker-client");
+const { WorkerClient } = await import("coding-agent/client");
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
 setupMswServer(

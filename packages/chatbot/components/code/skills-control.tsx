@@ -2,10 +2,10 @@
 
 import { startTransition, useEffect, useRef, useState } from "react";
 import { Check, FolderOpen, Puzzle, Search, X } from "lucide-react";
+import type { PromptSummary } from "coding-agent/client";
 import { ChatControl } from "@/components/chat/control";
 import { Dropdown } from "@/components/ui/dropdown";
 import { cn } from "@/lib/utils/helpers";
-import type { PromptSummary } from "@/lib/features/code/worker-client";
 
 export interface CodingAgentSkill {
   name: string;

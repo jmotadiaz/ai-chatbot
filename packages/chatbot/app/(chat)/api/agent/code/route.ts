@@ -1,3 +1,5 @@
+import { config } from "config";
+import { WorkerClient } from "coding-agent/client";
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import {
   FileTraceSink,
@@ -12,7 +14,6 @@ import {
 } from "@/lib/features/foundation-model/config";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { WorkerClient } from "@/lib/features/code/worker-client";
 import {
   emitAguiSseEvent,
   relayLoggedAguiNdjsonToSse,
@@ -133,7 +134,7 @@ export const POST = withAuth(async (user, req) => {
         return new Response("Session project mismatch", { status: 400 });
       }
 
-      const client = new WorkerClient();
+      const client = new WorkerClient(config.codingAgentWorkerUrl());
 
       // Single Gateway provider: Pi's id is the catalog id, validated
       // at runtime (a retired id is not sent to the worker).

@@ -54,7 +54,7 @@ const mockState: {
   epochMismatch: false,
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async initializeSession(params: unknown) {
       mockState.initParams.push(params);

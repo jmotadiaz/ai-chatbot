@@ -43,7 +43,7 @@ vi.mock("@/lib/features/code/session-store", () => ({
   updateSessionLabel: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async initializeSession() {
       return { sessionId: "s" };

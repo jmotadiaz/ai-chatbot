@@ -2,9 +2,9 @@
 import { describe, it, expect } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import type { PromptSummary, SessionSummary } from "coding-agent/client";
 import { setupMswServer } from "../../helpers/msw-server";
 import { useCodingAgentPrompts } from "@/lib/features/code/hooks/use-coding-agent-prompts";
-import type { PromptSummary, SessionSummary } from "@/lib/features/code/worker-client";
 
 const server = setupMswServer();
 

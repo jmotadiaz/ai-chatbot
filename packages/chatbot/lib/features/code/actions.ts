@@ -1,12 +1,13 @@
 "use server";
 
+import { config, optional } from "config";
+import { WorkerClient } from "coding-agent/client";
 import {
   FileTraceSink,
   isTracingEnabled,
   runWithTraceContext,
   getTraceLogger,
 } from "tracing";
-import { config, optional } from "config";
 import { listProjects } from "./project-resolver";
 import {
   createSession,
@@ -15,7 +16,6 @@ import {
   listSessions,
   updateSessionLabel,
 } from "./session-store";
-import { WorkerClient } from "./worker-client";
 import { parseLeadingSkillCommands } from "./skill-commands";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import {
@@ -161,7 +161,7 @@ async function startInitialRun(args: {
 }) {
   const { userId, project, sessionId, modelId, initialPrompt, log } = args;
   const runId = crypto.randomUUID();
-  const client = new WorkerClient();
+  const client = new WorkerClient(config.codingAgentWorkerUrl());
 
   // Single Gateway provider: the Pi id IS the catalog id, validated at runtime
   // against the snapshot (retired ids do not start a run).
@@ -217,7 +217,7 @@ export async function getSubagentSessionAction(input: {
     try {
       assertEnabled();
       await getUserId();
-      const client = new WorkerClient();
+      const client = new WorkerClient(config.codingAgentWorkerUrl());
       const result = await client.getSubagentSession(input);
       log.info("action.result", { subSessionId: result.subSessionId });
       return result;
@@ -248,7 +248,7 @@ export interface CodingAgentModel {
 export async function getCodingAgentModels(): Promise<CodingAgentModel[]> {
   return withActionTrace("getCodingAgentModels", async (log) => {
     assertEnabled();
-    const client = new WorkerClient();
+    const client = new WorkerClient(config.codingAgentWorkerUrl());
     let models: { modelId: string; levels: ThinkingLevel[] }[] = [];
     try {
       const response = await client.getAvailableModels();

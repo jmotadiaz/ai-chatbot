@@ -26,6 +26,7 @@ vi.mock("config", async (importOriginal) => {
     ...actual,
     config: {
       codingAgentEnabled: () => true,
+      codingAgentWorkerUrl: () => "http://worker.test",
       modelGatewayUrl: () => "http://127.0.0.1:4001",
       modelGatewayApiKey: () => "test-gateway-key",
     },
@@ -52,7 +53,7 @@ const state = vi.hoisted(() => ({
   deleteCalls: [] as Array<{ userId: string; sessionId: string }>,
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async initializeSession(params: unknown) {
       state.initParams.push(params);

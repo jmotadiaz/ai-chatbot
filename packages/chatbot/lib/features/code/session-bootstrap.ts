@@ -1,14 +1,15 @@
 import "server-only";
+import { config } from "config";
+import {
+  WorkerClient,
+  type WorkerSessionSnapshot,
+} from "coding-agent/client";
 import { getTraceLogger } from "tracing";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 import { isKnownModelId } from "@/lib/features/foundation-model/config";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { getSession, listSessions, touchSession } from "@/lib/features/code/session-store";
 import { SESSION_PICKER_LIMIT } from "@/lib/features/code/constants";
-import {
-  WorkerClient,
-  type WorkerSessionSnapshot,
-} from "@/lib/features/code/worker-client";
 import type {
   CodingAgentBootstrap,
   SessionSnapshot,
@@ -82,7 +83,7 @@ export async function loadCodingAgentSnapshot({
   project,
 }: LoadCodingAgentSnapshotArgs): Promise<LoadCodingAgentSnapshotResult> {
   const dbSession = await getSession({ userId, sessionId });
-  const client = new WorkerClient();
+  const client = new WorkerClient(config.codingAgentWorkerUrl());
 
   // Subagent sub-sessions never get a DB row (spec §4.4): they are served
   // when the caller presents the parentSessionId the worker guard requires.
@@ -122,7 +123,7 @@ export async function loadCodingAgentBootstrap(params: {
   const dbSession = await getSession({ userId, sessionId });
   if (!dbSession) return EMPTY_BOOTSTRAP;
 
-  const client = new WorkerClient();
+  const client = new WorkerClient(config.codingAgentWorkerUrl());
   const project = dbSession.project;
 
   const snapshot = await optional("snapshot", sessionId, () =>

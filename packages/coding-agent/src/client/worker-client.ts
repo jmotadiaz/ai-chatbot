@@ -1,7 +1,18 @@
+/**
+ * The client half of the bridge↔worker wire (`coding-agent/client`).
+ *
+ * It lives in the worker package because the package that owns the `/rpc`
+ * server also owns its client: one PR covers the whole contract and the
+ * conformance test can be an internal test of this package instead of an
+ * inverted dependency from the consumer.
+ *
+ * It has **no dependency on any consumer**: the base URL is injected by the
+ * composition roots (`new WorkerClient(config.codingAgentWorkerUrl())` in the
+ * Chatbot's BFF routes) instead of read from a consumer configuration facade.
+ */
 import { getTraceLogger } from "tracing";
-import { config } from "config";
-import type { PendingQueues } from "./types";
-import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
+import type { ThinkingLevel } from "config";
+import type { PendingQueues } from "../session/pending-queues";
 
 export interface WorkerModel {
   providerId: string;
@@ -53,7 +64,7 @@ export interface JsonRpcResponse<T = unknown> {
 
 /**
  * A worker-side JSON-RPC failure with its code preserved (409 = the
- * single-pending conflict from `followUp`/`steer`). BFF routes read the
+ * single-pending conflict from `followUp`/`steer`). Callers read the
  * code via `workerErrorDetails` to pick the matching HTTP status and
  * surface the worker's own message verbatim — never wrapped in a generic
  * status line (US8/US18).
@@ -120,9 +131,9 @@ export class WorkerClient {
   private baseUrl: string;
   private id = 0;
 
-  constructor(baseUrl?: string) {
-    // The catalog default is applied at runtime; the literal satisfies the optional type.
-    this.baseUrl = baseUrl ?? config.codingAgentWorkerUrl() ?? "http://localhost:3015";
+  /** `baseUrl` is injected by the caller; the client never reads consumer configuration. */
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl;
   }
 
   private async call<T>(method: string, params: unknown): Promise<T> {
@@ -149,7 +160,7 @@ export class WorkerClient {
       log.error("rpc.error", { method, params: traceParams, code: data.error.code, message: data.error.message });
       stop();
       // The JSON-RPC code travels with the error (409 = single-pending
-      // conflict) so BFF routes can map it to the matching HTTP status
+      // conflict) so callers can map it to the matching HTTP status
       // instead of collapsing everything into a generic 500.
       throw new WorkerRpcError(data.error.message, data.error.code);
     }
@@ -355,6 +366,12 @@ export class WorkerClient {
   }
 }
 
+/**
+ * Trace-safe projection of an RPC's params (no prompt text, no resolved values).
+ *
+ * Local copy for now; a later ticket derives it from the worker's declarative
+ * RPC table.
+ */
 export function summarizeWorkerRpcParams(method: string, params: unknown): unknown {
   if (!params || typeof params !== "object") return params;
   const p = params as Record<string, unknown>;

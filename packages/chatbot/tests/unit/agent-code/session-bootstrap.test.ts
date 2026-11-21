@@ -29,7 +29,7 @@ vi.mock("@/lib/features/code/session-store", () => ({
   touchSession: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async getSessionSnapshot(params: unknown) {
       mockState.rpcCalls.push(["getSessionSnapshot", params]);

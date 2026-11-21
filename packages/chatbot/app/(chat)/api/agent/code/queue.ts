@@ -1,4 +1,5 @@
-import { WorkerClient, workerErrorDetails } from "@/lib/features/code/worker-client";
+import { config } from "config";
+import { WorkerClient, workerErrorDetails } from "coding-agent/client";
 import { getSession } from "@/lib/features/code/session-store";
 
 /**
@@ -48,7 +49,7 @@ export async function handleQueuePost(
   if (!dbSession) {
     return new Response("Session not found", { status: 404 });
   }
-  const client = new WorkerClient();
+  const client = new WorkerClient(config.codingAgentWorkerUrl());
   try {
     const result = await options.call(client, body.sessionId, text);
     return Response.json(result);

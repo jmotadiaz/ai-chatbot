@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./artifacts": "./src/artifacts/artifacts.ts",
     "./attached-files": "./src/runtime/attached-files.ts",
+    "./client": "./src/client/worker-client.ts",
     "./event-log": "./src/agui/event-log.ts",
     "./file-reference-prompt": "./src/runtime/file-reference-prompt.ts",
     "./http-transport": "./src/transports/http.ts",

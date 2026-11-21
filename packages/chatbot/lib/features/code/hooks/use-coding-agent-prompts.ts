@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type {
   PromptSummary,
   SessionSummary,
-} from "@/lib/features/code/worker-client";
+} from "coding-agent/client";
 
 export interface UseCodingAgentPromptsSeed {
   prompts: PromptSummary[];

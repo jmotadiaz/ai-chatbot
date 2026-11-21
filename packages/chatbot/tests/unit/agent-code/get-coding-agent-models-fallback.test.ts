@@ -20,7 +20,7 @@ vi.mock("tracing", () => ({
   }),
 }));
 
-vi.mock("@/lib/features/code/worker-client", () => ({
+vi.mock("coding-agent/client", () => ({
   WorkerClient: class {
     async getAvailableModels() {
       throw new Error("connect ECONNREFUSED 127.0.0.1:3015");

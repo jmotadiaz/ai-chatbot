@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import type { PromptSummary, PromptInput, SessionSummary } from "@/lib/features/code/worker-client";
+import type { PromptSummary, PromptInput, SessionSummary } from "coding-agent/client";
 
 interface PromptFormModalProps {
   prompt: PromptSummary;
