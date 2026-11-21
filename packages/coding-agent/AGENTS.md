@@ -50,8 +50,9 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
     worker targeted.
   - Keep the doubles of genuinely different dependencies: the Pi SDK mock,
     `tracing`, the filesystem sandbox (`createTestWorkerContext()`) and the
-    worker's own HTTP transport. The Chatbot E2E suite keeps its Worker stub and
-    does not cover the real chatbot↔Worker assembly.
+    worker's own HTTP transport. The Chatbot E2E suite is different: since ticket
+    07 of `.scratch/bridge-rpc-seam/` it has no Worker stub inside the app, it
+    runs this toolkit's standalone server on `:3017` (see below).
 ### Bridge RPC seam (`coding-agent/testing`)
 
 The `POST /rpc` contract between the Chatbot's BFF and this worker has one
@@ -72,7 +73,17 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
   to `POST */rpc`,
   so the Gateway's `/v1/*` is never captured. `renderMswResponse` is the escape
   hatch for what a scenario deliberately cannot express (a transport failure).
-  The entry never imports `node:*`; the standalone server lands in ticket 07.
+  The entry never imports `node:*`.
+- **The same scenario over a real origin is `src/testing/server.ts`**, exported
+  as `coding-agent/testing/server` (the only file that imports `node:http`).
+  `startWorkerScenarioServer(dispatch, { port?, host? })` binds one route,
+  `POST /rpc`, and answers it with the dispatcher `createWorkerScenario(...)`
+  produces — the same one the MSW adapter wraps — so a scenario written for a
+  unit test can be served to a browser unchanged. It defaults to an ephemeral
+  port on `127.0.0.1` (the caller owns the canonical one: the Chatbot's E2E
+  suite uses `:3017`). Streaming replies keep their `delayMs` pacing frame by
+  frame, a client disconnect calls the reply's `onCancel`, and `close()`
+  interrupts a paced stream and closes the socket.
 - **Protocol conformance is proven here**, in
   `tests/unit/conformance/rpc-conformance.test.ts`: per scenario, the REAL
   `startHttpTransport` on an ephemeral port answers the REAL `WorkerClient` over
@@ -137,6 +148,7 @@ collapse of ticket 08 (`.scratch/bridge-rpc-seam/`, 42 → 7 entries) the whole 
 | `coding-agent/artifacts` | Chatbot artifact route (`isSafeSegment`) |
 | `coding-agent/runtime/attached-files` | Chatbot run-request messages (`extractUserContentParts`) |
 | `coding-agent/testing` | Chatbot tests: the worker's scenario toolkit (ADR 0016 §1, ADR 0013) |
+| `coding-agent/testing/server` | Chatbot E2E: the same scenarios as a standalone HTTP worker on `:3017` (the transport that needs `node:http`) |
 
 There is **no package root export** and no `main`/`types`: `import "coding-agent"` does
 not resolve, and every module is reachable under exactly one name (the 15 duplicate

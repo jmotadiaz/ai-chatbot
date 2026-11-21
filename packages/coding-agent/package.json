@@ -10,7 +10,8 @@
     "./agui/pi-to-agui-translator": "./src/agui/pi-to-agui-translator.ts",
     "./artifacts": "./src/artifacts/artifacts.ts",
     "./runtime/attached-files": "./src/runtime/attached-files.ts",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./testing/server": "./src/testing/server.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^0.85.1",
@@ -29,7 +30,7 @@
     "build:verify": "tsc -p tsconfig.json --outDir dist/verify --noEmitOnError false",
     "preview": "ALLOW_PROD_BUILD=1 pnpm run build --allow-prod-build && node --import tsx dist/transports/http.js --env=prod",
     "stop:dev": "sh -c 'lsof -ti:3016 | xargs -r kill 2>/dev/null || true; echo \"worker dev (3016) stopped\"'",
-    "stop:test": "sh -c 'echo \"test uses stub on 3001, no worker dev to stop\"'",
+    "stop:test": "sh -c 'echo \"test worker is the chatbot-owned scenario server on 3017 (pnpm stop:test at the root frees it)\"'",
     "packages:install": "tsx scripts/install-packages.ts --env=dev",
     "type:check": "tsc --noEmit --pretty false",
     "test:unit": "vitest run",
