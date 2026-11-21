@@ -2,23 +2,28 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "config";
 import { test, expect } from "../fixtures";
+import { ARTIFACT_NAME } from "../../mocks/worker/server";
+import { JOURNEY_TIMEOUT_MS, openNewSession, sendPrompt } from "./session";
 
-const ARTIFACT_NAME = "e2e-artifact";
 const PROJECT = "ai-chatbot";
 const ARTIFACT_DIR = path.join(config.codingAgentArtifactsDir(), PROJECT, ARTIFACT_NAME);
 const ARTIFACT_FILE = path.join(ARTIFACT_DIR, "index.html");
 const SEEDED_TEXT = "E2E artifact content";
 
 test.describe("Coding Agent artifacts", () => {
+  test.describe.configure({ timeout: JOURNEY_TIMEOUT_MS });
   // This test needs a real browser because it verifies the end-to-end artifact
-  // journey: a session is created through the sidebar, the worker stub streams a
-  // Markdown link, CodingAgentMarkdownAnchor intercepts it as a Next <Link>, the
-  // artifact route renders the seeded index.html inside a sandboxed iframe, and
-  // "Back to chat" returns to the session. Unit tests cover the anchor and the
-  // page in isolation but cannot observe routing, iframe loading or auth cookies.
+  // journey: a session is created through the sidebar, the worker scenario
+  // server streams a Markdown link to a published artifact,
+  // CodingAgentMarkdownAnchor intercepts it as a Next <Link>, the artifact
+  // route renders the seeded index.html inside a sandboxed iframe, and "Back to
+  // chat" returns to the session. Unit tests cover the anchor and the page in
+  // isolation but cannot observe routing, iframe loading or auth cookies.
   //
-  // The worker is the in-app stub pinned by config.test.ts
-  // (/api/agent/code/worker-stub), never a real coding-agent process.
+  // The worker is the coding-agent scenario server started by the global setup
+  // on :3017 (config.test.ts), never a real coding-agent process. The artifact
+  // FILE is seeded by this spec: the scenario only answers with the view path a
+  // `publish_artifact` call would return.
 
   test.beforeEach(async () => {
     await fs.mkdir(ARTIFACT_DIR, { recursive: true });
@@ -30,33 +35,16 @@ test.describe("Coding Agent artifacts", () => {
   });
 
   test("artifact link opens the sandboxed iframe view and Back to chat returns", async ({ page }) => {
-    await page.goto("/");
-
-    await page.locator("[aria-label='Toggle sidebar']").first().click();
-    await expect(page.getByTestId("sidebar-container")).toHaveClass(/w-80/);
-
-    await page.getByTestId("agent-project-item").filter({ hasText: PROJECT }).click();
-    await page.getByTestId("agent-new-session").first().click();
-
-    await page.waitForURL(/\/agent\/code\/ai-chatbot\/.+/, { timeout: 10000 });
-    const sessionUrl = page.url();
-    const sessionId = sessionUrl.match(/\/agent\/code\/ai-chatbot\/([^/]+)/)?.[1];
-    expect(sessionId).toBeTruthy();
-
-    const chatInput = page.locator("[data-testid='chat-input']");
-    await chatInput.click();
-    await chatInput.fill("show me an artifact");
-
-    const sendButton = page.locator("button[aria-label='Send message'][type='submit']");
-    await expect(sendButton).toBeVisible({ timeout: 15000 });
-    await expect(sendButton).not.toBeDisabled();
-    await sendButton.click();
+    const sessionId = await openNewSession(page, PROJECT);
+    await sendPrompt(page, "show me an artifact");
 
     const link = page.getByTestId("agent-artifact-link").first();
     await expect(link).toBeVisible({ timeout: 15000 });
     await link.click();
 
-    await page.waitForURL(new RegExp(`/agent/code/ai-chatbot/${sessionId}/artifacts/${ARTIFACT_NAME}`), { timeout: 10000 });
+    // The artifact view is a cold-compiled route too (measured: 7.5 s on its
+    // first hit in a run), so it gets the same budget as the session route.
+    await page.waitForURL(new RegExp(`/agent/code/ai-chatbot/${sessionId}/artifacts/${ARTIFACT_NAME}`), { timeout: 30000 });
 
     await page.locator("[aria-label='Toggle sidebar']").first().click();
     await expect(page.getByTestId("sidebar-container")).toHaveClass(/w-80/);
@@ -74,7 +62,7 @@ test.describe("Coding Agent artifacts", () => {
     await expect(frame.getByText(SEEDED_TEXT)).toBeVisible({ timeout: 15000 });
 
     await page.locator('[aria-label="Back to chat"]').click();
-    await page.waitForURL(new RegExp(`/agent/code/ai-chatbot/${sessionId}$`), { timeout: 10000 });
+    await page.waitForURL(new RegExp(`/agent/code/ai-chatbot/${sessionId}$`), { timeout: 30000 });
     await expect(page.locator("[data-testid='chat-container']")).toBeVisible();
   });
 });

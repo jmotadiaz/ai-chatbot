@@ -37,9 +37,7 @@ describe("bundles env.<environment>", () => {
     expect(envTest.modelGatewayUrl).toBe("http://127.0.0.1:4001");
     expect(envProd.codingAgentWorkerPort).toBe(3015);
     expect(envDev.codingAgentWorkerPort).toBe(3016);
-    expect(envTest.codingAgentWorkerUrl).toBe(
-      "http://localhost:3001/api/agent/code/worker-stub",
-    );
+    expect(envTest.codingAgentWorkerUrl).toBe("http://localhost:3017");
   });
 
   it("isolate the Pi runtime of dev and test under packages/coding-agent/.pi-<env>", () => {

@@ -207,8 +207,9 @@ export function createWorkerScenario(config: WorkerScenarioConfig = {}): WorkerS
   ): Promise<WorkerScenarioResult> => {
     // The worker serves exactly one route: anything else is a plain 404 from
     // the Node transport, never a JSON-RPC envelope. The match is by suffix
-    // because a consumer may mount the worker behind a prefix (the Chatbot's
-    // Test Environment points the client at `/api/agent/code/worker-stub`).
+    // because a consumer may mount the worker behind a prefix (a consumer that
+    // proxies the worker through its own origin still points at a path ending
+    // in `/rpc`).
     if (request.method !== "POST" || !request.path.endsWith(rpcPath)) {
       return jsonText(404, "Not found");
     }

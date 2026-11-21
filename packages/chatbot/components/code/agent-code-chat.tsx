@@ -299,6 +299,12 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     // optimistically first. The composer clears before the await because
     // `sendMessage` only resolves when the Turn ends.
     const branchFromMessageId = editingMessageId ?? undefined;
+    // Held to put the composer back if the run never reached the worker: a
+    // refusal before the stream exists is only known after the await.
+    const submitted = {
+      content: buildUserContent(message, files),
+      draft: { input, files, skills: selectedSkills },
+    };
     if (isRunning) {
       // Mid-turn sends never open a run, and non-text selections never
       // travel with queue operations (plain text v1): an armed skill,
@@ -320,7 +326,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
       // acceptance — a worker blip keeps the draft (error in the banner,
       // text preserved) instead of losing it. The follow-up button
       // (handleFollowUp) already works this way.
-      const accepted = await sendMessage(buildUserContent(message, files));
+      const accepted = await sendMessage(submitted.content);
       if (accepted !== false) {
         setInput("");
         setFiles([]);
@@ -335,7 +341,19 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     fileBrowserActions.clearComments();
     setEditingMessageId(null);
     setParkedDraft(null);
-    await sendMessage(buildUserContent(message, files), { branchFromMessageId });
+    const accepted = await sendMessage(submitted.content, { branchFromMessageId });
+    if (branchFromMessageId && accepted === false) {
+      // The worker refused the rewind before any stream existed (a session it
+      // is still running, ADR 0016 §2). The hook has already put the transcript
+      // back, so the edit returns to the composer exactly as it was submitted —
+      // the banner explains why, and the user retries or cancels instead of
+      // retyping the message that is still on screen.
+      setInput(submitted.draft.input);
+      setSelectedSkills(submitted.draft.skills);
+      setFiles(submitted.draft.files);
+      setEditingMessageId(branchFromMessageId);
+      setParkedDraft(null);
+    }
   };
 
   const handleFollowUp = async () => {

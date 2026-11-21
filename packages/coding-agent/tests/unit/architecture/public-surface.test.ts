@@ -43,7 +43,10 @@ const WORKSPACE_ROOT = path.resolve(PACKAGE_ROOT, "../..");
  * The whole public surface: the seam pair added by tickets 02 and 04, the four
  * modules the Chatbot already imported before the collapse
  * (kept under their existing names — no cosmetic renames), and the scenario
- * toolkit of ticket 06, which the Chatbot consumes as a test dependency.
+ * toolkit of ticket 06 (`./testing`, consumed as a test dependency by the
+ * Chatbot's unit tests) plus its standalone server of ticket 07
+ * (`./testing/server`, consumed by the Playwright global setup, which answers
+ * requests issued by the Next server process).
  */
 const EXPECTED_SUBPATHS = [
   "./client",
@@ -53,6 +56,7 @@ const EXPECTED_SUBPATHS = [
   "./artifacts",
   "./runtime/attached-files",
   "./testing",
+  "./testing/server",
 ];
 
 /** Subpaths whose target-exists check is temporarily waived (none today). */

@@ -13,7 +13,7 @@
     "verify:bundle": "tsx scripts/verify-client-bundle.ts --mode=full",
     "preview": "tsx scripts/next-cli.ts start --env=prod --port=8085",
     "stop:dev": "sh -c 'lsof -ti:3000 | xargs -r kill 2>/dev/null || true; echo \"chatbot dev (3000) stopped\"'",
-    "stop:test": "sh -c 'lsof -ti:3001 | xargs -r kill 2>/dev/null || true; lsof -ti:4001 | xargs -r kill 2>/dev/null || true; docker compose -f ../../docker-compose.test.yml down 2>/dev/null || true; echo \"chatbot test (3001) + mock gateway (4001) stopped\"'",
+    "stop:test": "sh -c 'lsof -ti:3001 | xargs -r kill 2>/dev/null || true; lsof -ti:3017 | xargs -r kill 2>/dev/null || true; lsof -ti:4001 | xargs -r kill 2>/dev/null || true; docker compose -f ../../docker-compose.test.yml down 2>/dev/null || true; echo \"chatbot test (3001) + worker scenario server (3017) + mock gateway (4001) stopped\"'",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "db:dev:start": "docker compose -f ../../docker-compose.dev.yml up -d --wait",

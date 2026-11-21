@@ -133,6 +133,33 @@ describe("AgentCodeChat Message Edit", () => {
     expect(screen.queryByTestId("edit-message-banner")).toBeNull();
   });
 
+  it("keeps the edited text and the edit mode when the worker refuses the rewind", async () => {
+    mocks.sendMessage.mockImplementation(() => Promise.resolve(false));
+    mocks.hookResult.error =
+      'HTTP 409: {"error":"Cannot edit a message while the agent is running"}';
+    try {
+      renderChat();
+      clickPencil("u1");
+
+      submitForm();
+
+      await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalled());
+      // The run never reached the worker (a session it is still running): the
+      // edited text returns to the composer and the edit banner stays, so the
+      // refusal is acted on instead of retyped.
+      await vi.waitFor(() => {
+        expect(textarea().value).toBe("original question");
+      });
+      expect(screen.getByTestId("edit-message-banner")).toBeDefined();
+      expect(screen.getByRole("alert").textContent).toMatch(
+        /Cannot edit a message while the agent is running/,
+      );
+    } finally {
+      mocks.sendMessage.mockImplementation(() => Promise.resolve(true));
+      mocks.hookResult.error = null;
+    }
+  });
+
   it("parks the current draft while editing and puts it back on cancel", () => {
     renderChat();
     fireEvent.change(textarea(), { target: { value: "a draft I was writing" } });

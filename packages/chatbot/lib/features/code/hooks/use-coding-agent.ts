@@ -1055,6 +1055,11 @@ export function useCodingAgent({
       const displaced = branchFromMessageId
         ? { messages: [...agent.messages], turnFiles: state.turnFiles }
         : null;
+      // A run the worker refuses before the stream exists (a busy Message Edit,
+      // a missing session, a blocked model) opens no Turn: the caller learns it
+      // from the return value and keeps its draft, exactly as with the queue
+      // operations. The reason is already in the banner (`onRunFailed`).
+      let accepted = true;
       if (branchFromMessageId) {
         // Message Edit (ADR 0015): the abandoned branch disappears in the same
         // frame as the submit. The run's MESSAGES_SNAPSHOT is the authority on
@@ -1138,8 +1143,9 @@ export function useCodingAgent({
           persistTurnFiles(sessionId, displaced.turnFiles);
           store.update(() => ({ turnFiles: displaced.turnFiles }));
         }
+        accepted = false;
       }
-      return true;
+      return accepted;
     },
     [agent, project, sessionId, modelId, thinkingLevel, state.isLoading, state.isRunning, state.turnFiles, enqueueFollowUp, store],
   );

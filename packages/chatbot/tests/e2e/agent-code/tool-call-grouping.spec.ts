@@ -1,34 +1,25 @@
 import { test, expect } from "../fixtures";
+import { JOURNEY_TIMEOUT_MS, openNewSession, sendPrompt } from "./session";
 
 test.describe("Coding Agent — tool call grouping", () => {
-  // The browser checks that the stub's streamed tool events become DOM groups;
-  // a unit test covers grouping logic but not the stream-to-DOM path. Unit
-  // equivalents stop short of it: group-items.test.ts pairs results by id and
-  // drops orphans, tool-call-group.test.tsx renders one group, and
+  test.describe.configure({ timeout: JOURNEY_TIMEOUT_MS });
+  // The browser checks that the worker's streamed tool events become DOM
+  // groups; a unit test covers grouping logic but not the stream-to-DOM path.
+  // Unit equivalents stop short of it: group-items.test.ts pairs results by id
+  // and drops orphans, tool-call-group.test.tsx renders one group, and
   // tool-summary.test.ts builds the header text. None of them runs the AG-UI
   // chunk relay into the mounted transcript, so only the browser shows one
-  // visible group per streamed call with its real summary. The worker is the
-  // in-app stub pinned by config.test.ts, never a real coding-agent process.
+  // visible group per streamed call with its real summary.
+  //
+  // The worker is the coding-agent scenario server started by the global setup
+  // on :3017 (config.test.ts): the "list files" prompt answers two tool calls
+  // (bash + view_file) with their step and result events.
   //
   // Tool rows live inside the ReAct Cycle that produced them, which starts
   // collapsed: the trigger names them, and this test opens it to reach them.
   test("renders one group per tool call with a non-empty summary", async ({ page }) => {
-    await page.goto("/");
-    await page.locator("[aria-label='Toggle sidebar']").first().click();
-    await expect(page.getByTestId("sidebar-container")).toHaveClass(/w-80/);
-    await page.getByTestId("agent-project-item").filter({ hasText: "ai-chatbot" }).click();
-    await page.getByTestId("agent-new-session").first().click();
-    await page.waitForURL(/\/agent\/code\/ai-chatbot\/.+/, { timeout: 10000 });
-    await expect(page.locator("[data-testid='chat-container']")).toBeVisible();
-
-    await page.locator("[data-testid='chat-input']").fill("list files and read README");
-
-    // Wait out the loading spinner (same control, type="button", no-op click).
-    const sendButton = page.locator(
-      "button[aria-label='Send message'][type='submit']",
-    );
-    await expect(sendButton).toBeVisible({ timeout: 15000 });
-    await sendButton.click();
+    await openNewSession(page);
+    await sendPrompt(page, "list files and read README");
 
     const cycles = page.locator("[data-testid='react-cycle']");
     await expect(cycles.first()).toBeVisible({ timeout: 15000 });

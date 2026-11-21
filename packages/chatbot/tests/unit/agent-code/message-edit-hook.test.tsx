@@ -33,6 +33,7 @@ const runUrl = "*/api/agent/code";
 let runRequests: Array<Record<string, unknown>> = [];
 let snapshotCalls = 0;
 let runFails = false;
+let accepted: boolean | undefined;
 
 setupMswServer(
   http.get(snapshotUrl, () => {
@@ -60,9 +61,13 @@ function Harness() {
     <div>
       <button
         data-testid="edit"
-        onClick={() =>
-          void sendMessage("edited second question", { branchFromMessageId: "u2" })
-        }
+        onClick={() => {
+          void sendMessage("edited second question", {
+            branchFromMessageId: "u2",
+          }).then((result) => {
+            accepted = result;
+          });
+        }}
       >
         edit
       </button>
@@ -79,6 +84,7 @@ beforeEach(() => {
   runRequests = [];
   snapshotCalls = 0;
   runFails = false;
+  accepted = undefined;
   window.localStorage.clear();
 });
 
@@ -139,7 +145,7 @@ describe("useCodingAgent Message Edit", () => {
     });
   });
 
-  it("puts the transcript back when the run never reaches the worker", async () => {
+  it("puts the transcript back and reports the rejection when the run never reaches the worker", async () => {
     runFails = true;
     render(<Harness />);
     await waitFor(() => expect(snapshotCalls).toBe(1));
@@ -158,5 +164,9 @@ describe("useCodingAgent Message Edit", () => {
         "a2:answer two",
       ]);
     });
+    // Contract of the return value: a rejected run resolves `false`, which is
+    // what lets the composer keep the edited text instead of dropping a draft
+    // the worker never took.
+    await waitFor(() => expect(accepted).toBe(false));
   });
 });

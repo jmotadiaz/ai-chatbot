@@ -14,12 +14,17 @@
  * - `createWorkerHandlers(dispatch)`: the MSW adapter (the only module that
  *   imports `msw`), so a consumer intercepts the seam at its HTTP border while
  *   its own client, route and relay run for real.
+ * - `startWorkerScenarioServer(dispatch)` (`./server`): the same dispatcher on
+ *   a real listening socket, for a consumer that answers requests issued by
+ *   ANOTHER process — what MSW cannot do.
  *
  * This entry NEVER imports `node:http`: the standalone scenario server lives in
- * a separate module (ticket 07) so jsdom-based consumers can import the toolkit.
- * The toolkit starts no interception and registers no test-runner hooks: the
- * consumer owns `setupServer(createWorkerHandlers(scenario.handle))` (listen,
- * reset, close).
+ * the `coding-agent/testing/server` subpath so jsdom-based consumers can import
+ * the toolkit. The toolkit starts no interception and registers no test-runner
+ * hooks: the consumer owns `setupServer(createWorkerHandlers(scenario.handle))`
+ * (listen, reset, close), and it owns the lifetime of
+ * `startWorkerScenarioServer(scenario.handle)` when the consumer is another
+ * process (the Playwright suite, whose BFF calls the worker over a real socket).
  *
  * Types stop structural drift; they cannot stop behavioural drift. This toolkit
  * plus the provider's conformance suite (ADR 0016 §Scenario ownership) are what

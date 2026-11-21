@@ -4,6 +4,10 @@ import postgres from "postgres";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { config } from "config";
 import { ensureMockGateway, MOCK_GATEWAY_PORT } from "../mocks/gateway/server";
+import {
+  ensureWorkerScenarioServer,
+  WORKER_SCENARIO_PORT,
+} from "../mocks/worker/server";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,6 +43,16 @@ async function globalSetup() {
   const gateway = await ensureMockGateway({ port: MOCK_GATEWAY_PORT });
   console.log(
     `[global-setup] Mock Model Gateway ${gateway.started ? "started" : "reused"} on :${gateway.port}`,
+  );
+
+  // Coding Agent Worker of the Test Environment (ADR 0016 §4): the frozen Test
+  // bundle points `codingAgentWorkerUrl` at `http://localhost:3017`, so the
+  // scenario server must be listening before the app answers its first BFF
+  // request. Same lifecycle as the Mock Gateway above — in-process, idempotent,
+  // torn down by the global teardown.
+  const worker = await ensureWorkerScenarioServer({ port: WORKER_SCENARIO_PORT });
+  console.log(
+    `[global-setup] Worker scenario server ${worker.started ? "started" : "reused"} on :${worker.port}`,
   );
 
   const client = postgres(postgresUrl);
