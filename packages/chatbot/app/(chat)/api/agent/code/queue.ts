@@ -1,7 +1,7 @@
 import { config } from "config";
-import { WorkerClient, workerErrorDetails } from "coding-agent/client";
-import { rpcErrorHttpStatus } from "coding-agent/protocol";
+import { WorkerClient } from "coding-agent/client";
 import { getSession } from "@/lib/features/code/session-store";
+import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 
 /**
  * Shared plumbing for the queue routes (`follow-up`, `steer`,
@@ -16,7 +16,8 @@ import { getSession } from "@/lib/features/code/session-store";
  *
  * The status comes from the worker's typed error code through the seam's single
  * code→status table (ADR 0016), never from the message text: the wording of a
- * worker message can change without changing what the user sees.
+ * worker message can change without changing what the user sees. The mapping
+ * itself lives in `workerErrorResponse`, shared with the streaming routes.
  */
 export async function handleQueuePost(
   req: Request,
@@ -59,18 +60,6 @@ export async function handleQueuePost(
     const result = await options.call(client, body.sessionId, text);
     return Response.json(result);
   } catch (err) {
-    return queueWorkerErrorResponse(err);
+    return workerErrorResponse(err);
   }
-}
-
-/**
- * Map a worker failure to the matching HTTP status with the worker's own
- * message as the body, so the hook can surface it verbatim in the banner.
- * The status table itself lives in `workerErrorStatus`, shared with the
- * streaming routes.
- */
-export function queueWorkerErrorResponse(err: unknown): Response {
-  const { code, message } = workerErrorDetails(err);
-  const status = code === undefined ? 500 : rpcErrorHttpStatus(code);
-  return new Response(message || "Worker request failed", { status });
 }
