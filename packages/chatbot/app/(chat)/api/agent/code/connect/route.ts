@@ -4,6 +4,7 @@ import { EventType, type BaseEvent } from "@ag-ui/client";
 import { FileTraceSink, isTracingEnabled, runWithTraceContext, getTraceLogger } from "tracing";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
 import { getSession, touchSession } from "@/lib/features/code/session-store";
+import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 import {
   emitAguiSseEvent,
   relayLoggedAguiNdjsonToSse,
@@ -115,11 +116,16 @@ export const POST = withAuth(async (user, req) => {
           _traceRunId: runId,
         });
       } catch (err) {
+        // The epoch branch stays message-based until the worker types the
+        // pre-stream error (ticket 04); any other worker rejection maps to its
+        // HTTP status with the worker's message instead of a generic 500.
         if (err instanceof Error && err.message.includes("Cursor epoch mismatch")) {
           await closeSink();
           return new Response("Cursor reset required", { status: 409 });
         }
-        throw err;
+        log.error("connect.worker_error", { message: String(err) });
+        await closeSink();
+        return workerErrorResponse(err);
       }
 
       const encoder = new TextEncoder();

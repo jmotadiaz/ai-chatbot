@@ -24,6 +24,7 @@ import {
   touchSession,
   updateSessionLabel,
 } from "@/lib/features/code/session-store";
+import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import {
   promptTextFromContent,
@@ -142,29 +143,41 @@ export const POST = withAuth(async (user, req) => {
       log.info("model.mapping", { from: modelId, to: piModelId });
 
       const initStop = log.startTimer("worker.initialize");
-      await client.initializeSession({
-        userId: user.id,
-        sessionId,
-        project,
-        modelId: piModelId ?? undefined,
-        _traceRunId: runId,
-      });
-      initStop();
-
       const prompt = promptTextFromContent(messages[messages.length - 1]?.content);
-      const sendStop = log.startTimer("worker.sendPrompt", {
-        promptLength: prompt.length,
-      });
-      const workerStream = await client.sendPrompt({
-        sessionId,
-        prompt,
-        messages: stripNonTailAttachmentData(messages),
-        modelId: piModelId ?? undefined,
-        thinkingLevel,
-        branchFromMessageId,
-        _traceRunId: runId,
-      });
-      sendStop();
+      let workerStream: ReadableStream<Uint8Array>;
+      try {
+        await client.initializeSession({
+          userId: user.id,
+          sessionId,
+          project,
+          modelId: piModelId ?? undefined,
+          _traceRunId: runId,
+        });
+        initStop();
+
+        const sendStop = log.startTimer("worker.sendPrompt", {
+          promptLength: prompt.length,
+        });
+        workerStream = await client.sendPrompt({
+          sessionId,
+          prompt,
+          messages: stripNonTailAttachmentData(messages),
+          modelId: piModelId ?? undefined,
+          thinkingLevel,
+          branchFromMessageId,
+          _traceRunId: runId,
+        });
+        sendStop();
+      } catch (err) {
+        // A rejection before the stream exists (busy Message Edit, missing Pi
+        // session, blocked model) is not a run: answer with the worker's own
+        // message and the matching status so the composer shows its banner.
+        // Left to Next.js, the throw would become a generic 500 with none of
+        // the worker's text — and no way for the hook to tell them apart.
+        log.error("worker.error", { message: String(err) });
+        await closeSink();
+        return workerErrorResponse(err);
+      }
 
       await touchSession({ userId: user.id, sessionId });
 
