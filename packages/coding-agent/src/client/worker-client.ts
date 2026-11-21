@@ -136,6 +136,55 @@ export class WorkerClient {
     this.baseUrl = baseUrl;
   }
 
+  /**
+   * Framing guard shared by both stream methods: an `application/json` body is
+   * never a stream. Until the worker answers pre-stream rejections with a real
+   * HTTP status, a reject (busy Message Edit, unknown session, blocked model)
+   * arrives as `200` plus a JSON-RPC `error`, and returning that body as the
+   * stream is what made a rejected turn neither start nor fail.
+   *
+   * Throws `WorkerRpcError` with the code preserved so callers can map it to
+   * the matching HTTP status; a JSON body that is not a JSON-RPC error (parse
+   * failure included) throws with a fragment of the body instead of silently
+   * streaming it.
+   */
+  private async assertNotJsonErrorResponse(
+    res: Response,
+    method: string,
+    traceParams: unknown,
+  ): Promise<void> {
+    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (!contentType.includes("application/json")) return;
+
+    const text = await res.text();
+    const fragment = text.length > 200 ? `${text.slice(0, 200)}…` : text;
+    let data: JsonRpcResponse<unknown> | null = null;
+    try {
+      data = JSON.parse(text) as JsonRpcResponse<unknown>;
+    } catch {
+      data = null;
+    }
+
+    if (!data) {
+      throw new Error(
+        `Worker ${method} answered ${res.status} with an application/json body that is not JSON: ${fragment}`,
+      );
+    }
+    if (!data.error) {
+      throw new Error(
+        `Worker ${method} answered ${res.status} with an application/json body that is not a JSON-RPC error: ${fragment}`,
+      );
+    }
+
+    getTraceLogger("bridge").error("rpc.error", {
+      method,
+      params: traceParams,
+      code: data.error.code,
+      message: data.error.message,
+    });
+    throw new WorkerRpcError(data.error.message, data.error.code);
+  }
+
   private async call<T>(method: string, params: unknown): Promise<T> {
     const log = getTraceLogger("bridge");
     const id = ++this.id;
@@ -206,6 +255,10 @@ export class WorkerClient {
       body: JSON.stringify(body),
     });
 
+    // Before the status check: a typed rejection may also carry a real status
+    // once the worker stops framing pre-stream errors as 200 + JSON.
+    await this.assertNotJsonErrorResponse(res, "sendPrompt", traceParams);
+
     if (!res.ok) {
       log.error("rpc.http_error", { method: "sendPrompt", params: traceParams, status: res.status, statusText: res.statusText });
       stop();
@@ -265,6 +318,9 @@ export class WorkerClient {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+
+    // Same framing decision as `sendPrompt`: one guard, both stream methods.
+    await this.assertNotJsonErrorResponse(res, "connectToSession", traceParams);
 
     if (!res.ok) {
       log.error("rpc.http_error", { method: "connectToSession", params: traceParams, status: res.status });

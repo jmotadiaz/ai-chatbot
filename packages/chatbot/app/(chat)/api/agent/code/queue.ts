@@ -1,6 +1,7 @@
 import { config } from "config";
 import { WorkerClient, workerErrorDetails } from "coding-agent/client";
 import { getSession } from "@/lib/features/code/session-store";
+import { workerErrorStatus } from "@/lib/features/code/worker-error-response";
 
 /**
  * Shared plumbing for the queue routes (`follow-up`, `steer`,
@@ -61,21 +62,12 @@ export async function handleQueuePost(
 /**
  * Map a worker failure to the matching HTTP status with the worker's own
  * message as the body, so the hook can surface it verbatim in the banner.
+ * The status table itself lives in `workerErrorStatus`, shared with the
+ * streaming routes.
  */
 export function queueWorkerErrorResponse(err: unknown): Response {
   const { code, message } = workerErrorDetails(err);
-  if (code === 409 || /already pending|no turn is running/i.test(message)) {
-    return new Response(message, { status: 409 });
-  }
-  if (/Session not found/.test(message)) {
-    return new Response(message, { status: 404 });
-  }
-  if (
-    /required|non-empty|plain text|cannot be queued|does not accept/i.test(
-      message,
-    )
-  ) {
-    return new Response(message, { status: 400 });
-  }
-  return new Response(message || "Worker request failed", { status: 500 });
+  return new Response(message || "Worker request failed", {
+    status: workerErrorStatus(code, message),
+  });
 }
