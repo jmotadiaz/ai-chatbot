@@ -240,14 +240,16 @@ export async function handleRpc(requestBody: string): Promise<Response> {
     parsed = JSON.parse(requestBody);
   } catch {
     log.warn("rpc.parse_error", { bytes: requestBody.length });
-    return jsonResponse(null, 0, {
+    // JSON-RPC 2.0: the id is null when it cannot be determined from the request.
+    return jsonResponse(null, null, {
       code: -32700,
       message: "Parse error: body is not valid JSON",
     });
   }
   if (typeof parsed !== "object" || parsed === null) {
     log.warn("rpc.invalid_request", { type: typeof parsed });
-    return jsonResponse(null, 0, {
+    // JSON-RPC 2.0: the id is null when it cannot be determined from the request.
+    return jsonResponse(null, null, {
       code: -32700,
       message: "Parse error: JSON-RPC body must be an object",
     });
@@ -302,7 +304,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
         if (branchFromMessageId !== undefined && typeof branchFromMessageId !== "string") {
           result = null;
           stop();
-          return jsonResponse(id, 0, {
+          return jsonResponse(null, id, {
             code: -32602,
             message: "sendPrompt branchFromMessageId must be a string",
           });
@@ -707,14 +709,14 @@ function summarizeRpcResult(method: string, result: unknown): unknown {
 
 function jsonResponse(
   result: unknown,
-  id: number,
+  id: number | null,
   error?: { code: number; message: string },
 ) {
   const body: {
     jsonrpc: "2.0";
     result?: unknown;
     error?: { code: number; message: string };
-    id: number;
+    id: number | null;
   } = {
     jsonrpc: "2.0",
     id,
