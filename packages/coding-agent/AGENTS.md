@@ -66,7 +66,7 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
 
 | File | Responsibility |
 | --- | --- |
-| `src/index.ts` | Type definitions and public exports |
+| `src/index.ts` | Internal type definitions shared by the worker's own modules (imported relatively; **not** a public entry point) |
 | `src/session-manager.ts` | Session lifecycle facade: create, run, reconnect, dispose |
 | `src/turn-runner.ts` | Turn orchestration: prompt runs, live/reconnect event streaming, cancel |
 | `src/pi-to-agui-translator.ts` | Pi events → AG-UI protocol events |
@@ -83,6 +83,41 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
 | `extensions/codegraph/` | First-party CodeGraph MCP-mirror extension (`codegraph_explore` + `SERVER_INSTRUCTIONS`), active only when `.codegraph/` exists |
 | `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (`grep`/`find` -> `rtk pipe`) |
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
+
+## Public surface (`package.json` `exports`)
+
+The package publishes **only** the subpaths something outside it imports. Since the
+collapse of ticket 08 (`.scratch/bridge-rpc-seam/`, 42 → 7 entries) the whole surface is:
+
+| Subpath | Consumer |
+| --- | --- |
+| `coding-agent/client` | Chatbot BFF routes, hooks and components (the official `WorkerClient`) |
+| `coding-agent/protocol` | Chatbot BFF routes and the client — the wire contract (ADR 0016) |
+| `coding-agent/agui/event` | Chatbot AG-UI relay, hooks and queue helpers |
+| `coding-agent/agui/pi-to-agui-translator` | Chatbot translator re-export (+ its parity test) |
+| `coding-agent/artifacts` | Chatbot artifact route (`isSafeSegment`) |
+| `coding-agent/runtime/attached-files` | Chatbot run-request messages (`extractUserContentParts`) |
+| `coding-agent/testing` | Chatbot tests: the worker's scenario toolkit (ADR 0016 §1, ADR 0013) |
+
+There is **no package root export** and no `main`/`types`: `import "coding-agent"` does
+not resolve, and every module is reachable under exactly one name (the 15 duplicate
+`./x` ↔ `./x/x` pairs are gone). Everything inside the package uses **relative** imports.
+
+Two rules keep it that way, both enforced by
+[`tests/unit/architecture/public-surface.test.ts`](tests/unit/architecture/public-surface.test.ts):
+
+1. **Adding a public subpath is a deliberate act.** The suite pins the exact surface, so a
+   removal that forgets a consumer fails there — wherever the consumer lives, because the
+   test scans the whole workspace.
+2. **Nothing imports the package by subpath from inside it.** `tsc` cannot see this:
+   `tsconfig.json` includes only `src`, and `extensions/` is loaded by Pi through **jiti**,
+   which resolves relative filesystem paths and never consults `exports` — the root ESLint
+   config has no import-resolution rule either. The test is the only mechanism covering
+   `extensions/`, `tests/` and `scripts/`, which is why it exists instead of "TypeScript
+   already prevents this".
+
+TypeScript covers the other direction on its own: the Chatbot resolves `exports`
+(`moduleResolution: "bundler"`), so a removed subpath fails `pnpm type:check` there.
 
 ## Model Catalog (runtime)
 
