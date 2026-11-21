@@ -400,23 +400,31 @@ describe("TurnRunner (deep module)", () => {
       });
       const log = registry.getRaw("sub1")!.eventLog!;
 
-      // Wrong (missing) parent: the stream errors, connectToSession itself does not throw.
-      const denied = await runner.connectToSession("sub1", { epoch: log.epoch, seq: 0 });
-      await expect(denied.getReader().read()).rejects.toThrow(
+      // Wrong (missing) parent: refused before the stream exists, so the RPC
+      // border answers a 400 instead of erroring a body that already started.
+      const denied = runner.connectToSession("sub1", { epoch: log.epoch, seq: 0 });
+      await expect(denied).rejects.toThrow(
         "Subagent session requires valid parent session id",
       );
+      await expect(denied).rejects.toMatchObject({ name: "InvalidParamsError", code: -32602 });
 
       // Matching parent: connects and closes idle.
       const allowed = await runner.connectToSession("sub1", { epoch: log.epoch, seq: 0 }, "parent-1");
       expect(await readLines(allowed)).toEqual([]);
     });
 
-    it("surfaces a stale epoch as a stream error, preserving the client-visible semantics", async () => {
+    it("rejects a stale epoch before the stream exists, as a typed 409 (ADR 0016)", async () => {
       const mock = createMockPiSession({ messages: [], isStreaming: false });
       seed("c4", mock);
 
-      const stream = await runner.connectToSession("c4", { epoch: "stale-epoch", seq: 0 });
-      await expect(stream.getReader().read()).rejects.toThrow("Cursor epoch mismatch");
+      // Setup runs before the ReadableStream: the failure reaches the RPC
+      // border, which answers 409 so the client resets its cursor (ADR 0007).
+      const rejected = runner.connectToSession("c4", { epoch: "stale-epoch", seq: 0 });
+      await expect(rejected).rejects.toThrow("Cursor epoch mismatch");
+      await expect(rejected).rejects.toMatchObject({
+        name: "CursorEpochMismatchError",
+        code: 409,
+      });
     });
 
     it("closes quietly when the session does not exist", async () => {
@@ -469,18 +477,29 @@ describe("TurnRunner followUp (ticket 01)", () => {
     expect(mock.session.followUp).not.toHaveBeenCalled();
   });
 
-  it("rejects empty text, commands and idle sessions without touching Pi", async () => {
+  it("rejects empty text, commands and idle sessions with typed codes, without touching Pi", async () => {
     const mock = createMockPiSession({ messages: [], isStreaming: false });
     seedRunning("fu-bad", mock);
 
-    await expect(runner.followUp("fu-bad", "   ")).rejects.toThrow("non-empty");
-    await expect(runner.followUp("fu-bad", "/compact")).rejects.toThrow("plain text");
-    await expect(runner.followUp("missing", "hi")).rejects.toThrow("Session not found");
+    // The RPC border answers these codes with real HTTP statuses (ADR 0016).
+    const empty = runner.followUp("fu-bad", "   ");
+    await expect(empty).rejects.toThrow("non-empty");
+    await expect(empty).rejects.toMatchObject({ name: "InvalidParamsError", code: -32602 });
+
+    const command = runner.followUp("fu-bad", "/compact");
+    await expect(command).rejects.toThrow("plain text");
+    await expect(command).rejects.toMatchObject({ code: -32602 });
+
+    const missing = runner.followUp("missing", "hi");
+    await expect(missing).rejects.toThrow("Session not found");
+    await expect(missing).rejects.toMatchObject({ name: "SessionNotFoundError", code: 404 });
     expect(mock.session.followUp).not.toHaveBeenCalled();
 
     registry.getRaw("fu-bad")!.activeRun = undefined;
     (mock.session as any).isStreaming = false;
-    await expect(runner.followUp("fu-bad", "hi")).rejects.toThrow("no turn is running");
+    const idle = runner.followUp("fu-bad", "hi");
+    await expect(idle).rejects.toThrow("no turn is running");
+    await expect(idle).rejects.toMatchObject({ name: "ConflictError", code: 409 });
     expect(mock.session.followUp).not.toHaveBeenCalled();
   });
 
@@ -625,18 +644,28 @@ describe("TurnRunner steering (ticket 02)", () => {
     await expect(runner.clearQueue("missing")).rejects.toThrow("Session not found");
   });
 
-  it("rejects empty text, commands and idle sessions without touching Pi", async () => {
+  it("rejects empty text, commands and idle sessions with typed codes, without touching Pi", async () => {
     const mock = createMockPiSession({ messages: [], isStreaming: false });
     seedSteering("st-bad", mock);
 
-    await expect(runner.steer("st-bad", "   ")).rejects.toThrow("non-empty");
-    await expect(runner.steer("st-bad", "/compact")).rejects.toThrow("plain text");
-    await expect(runner.steer("missing", "hi")).rejects.toThrow("Session not found");
+    const empty = runner.steer("st-bad", "   ");
+    await expect(empty).rejects.toThrow("non-empty");
+    await expect(empty).rejects.toMatchObject({ name: "InvalidParamsError", code: -32602 });
+
+    const command = runner.steer("st-bad", "/compact");
+    await expect(command).rejects.toThrow("plain text");
+    await expect(command).rejects.toMatchObject({ code: -32602 });
+
+    const missing = runner.steer("missing", "hi");
+    await expect(missing).rejects.toThrow("Session not found");
+    await expect(missing).rejects.toMatchObject({ name: "SessionNotFoundError", code: 404 });
     expect(mock.session.steer).not.toHaveBeenCalled();
 
     registry.getRaw("st-bad")!.activeRun = undefined;
     (mock.session as any).isStreaming = false;
-    await expect(runner.steer("st-bad", "hi")).rejects.toThrow("no turn is running");
+    const idle = runner.steer("st-bad", "hi");
+    await expect(idle).rejects.toThrow("no turn is running");
+    await expect(idle).rejects.toMatchObject({ name: "ConflictError", code: 409 });
     expect(mock.session.steer).not.toHaveBeenCalled();
   });
 

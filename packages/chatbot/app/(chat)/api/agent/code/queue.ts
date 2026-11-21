@@ -1,5 +1,6 @@
 import { config } from "config";
 import { WorkerClient, workerErrorDetails } from "coding-agent/client";
+import { rpcErrorHttpStatus } from "coding-agent/protocol";
 import { getSession } from "@/lib/features/code/session-store";
 
 /**
@@ -8,10 +9,14 @@ import { getSession } from "@/lib/features/code/session-store";
  * mapping in one place so the three routes cannot drift apart.
  *
  * Worker failures surface with the worker's own message and the matching
- * HTTP status — 409 for the single-pending conflict (or a turn-state
- * mismatch), 400 for fail-fast validation, 404 for a missing session —
- * never wrapped in a generic line (US8/US18). The hook shows that message
- * in the banner and the caller keeps its draft.
+ * HTTP status — 409 for the single-pending/turn-state conflicts, 400 for
+ * fail-fast validation, 404 for a missing session — never wrapped in a generic
+ * line (US8/US18). The hook shows that message in the banner and the caller
+ * keeps its draft.
+ *
+ * The status comes from the worker's typed error code through the seam's single
+ * code→status table (ADR 0016), never from the message text: the wording of a
+ * worker message can change without changing what the user sees.
  */
 export async function handleQueuePost(
   req: Request,
@@ -64,18 +69,6 @@ export async function handleQueuePost(
  */
 export function queueWorkerErrorResponse(err: unknown): Response {
   const { code, message } = workerErrorDetails(err);
-  if (code === 409 || /already pending|no turn is running/i.test(message)) {
-    return new Response(message, { status: 409 });
-  }
-  if (/Session not found/.test(message)) {
-    return new Response(message, { status: 404 });
-  }
-  if (
-    /required|non-empty|plain text|cannot be queued|does not accept/i.test(
-      message,
-    )
-  ) {
-    return new Response(message, { status: 400 });
-  }
-  return new Response(message || "Worker request failed", { status: 500 });
+  const status = code === undefined ? 500 : rpcErrorHttpStatus(code);
+  return new Response(message || "Worker request failed", { status });
 }

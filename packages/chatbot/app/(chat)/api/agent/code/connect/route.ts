@@ -1,5 +1,6 @@
 import { config } from "config";
-import { WorkerClient } from "coding-agent/client";
+import { WorkerClient, workerErrorDetails } from "coding-agent/client";
+import { RpcErrorCode } from "coding-agent/protocol";
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import { FileTraceSink, isTracingEnabled, runWithTraceContext, getTraceLogger } from "tracing";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
@@ -115,7 +116,10 @@ export const POST = withAuth(async (user, req) => {
           _traceRunId: runId,
         });
       } catch (err) {
-        if (err instanceof Error && err.message.includes("Cursor epoch mismatch")) {
+        // A stale cursor epoch is a typed pre-stream failure (ADR 0016): the
+        // worker answers `409` before the stream exists, so the code — never the
+        // message text — decides the cursor reset. ADR 0007's guarantee.
+        if (workerErrorDetails(err).code === RpcErrorCode.CURSOR_EPOCH_MISMATCH) {
           await closeSink();
           return new Response("Cursor reset required", { status: 409 });
         }

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventType } from "@ag-ui/client";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { CursorEpochMismatchError } from "coding-agent/protocol";
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
@@ -54,28 +55,36 @@ const mockState: {
   epochMismatch: false,
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async initializeSession(params: unknown) {
-      mockState.initParams.push(params);
-      return { sessionId: "stub-session" };
-    }
-    async connectToSession(params: unknown) {
-      mockState.connectParams.push(params);
-      if (mockState.epochMismatch) {
-        throw new Error("Cursor epoch mismatch");
+vi.mock("coding-agent/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("coding-agent/client")>();
+  return {
+    ...actual,
+    WorkerClient: class {
+      async initializeSession(params: unknown) {
+        mockState.initParams.push(params);
+        return { sessionId: "stub-session" };
       }
-      return new ReadableStream<Uint8Array>({
-        start(controller) {
-          for (const e of mockState.events) {
-            controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
-          }
-          controller.close();
-        },
-      });
-    }
-  },
-}));
+      async connectToSession(params: unknown) {
+        mockState.connectParams.push(params);
+        if (mockState.epochMismatch) {
+          // The worker answers a stale epoch as a typed pre-stream failure
+          // (ADR 0016); the route branches on the code, never on the message.
+          // The wording is deliberately unlike the worker's own, so this test
+          // fails if the route goes back to matching message text.
+          throw new CursorEpochMismatchError("worker restarted: log epoch changed");
+        }
+        return new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const e of mockState.events) {
+              controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
+            }
+            controller.close();
+          },
+        });
+      }
+    },
+  };
+});
 
 import { POST } from "@/app/(chat)/api/agent/code/connect/route";
 import { CODING_AGENT_CURSOR_EVENT } from "@/lib/features/code/agui-stream-relay";

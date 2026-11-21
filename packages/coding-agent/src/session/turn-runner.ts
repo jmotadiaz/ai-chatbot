@@ -9,6 +9,11 @@ export { FILES_CHANGED_EVENT };
 import { userMessageId } from "../agui/message-ids";
 import { extractUserMessageText } from "../agui/agui-messages";
 import {
+  ConflictError,
+  InvalidParamsError,
+  SessionNotFoundError,
+} from "../protocol";
+import {
   isQueueOccupied,
   pendingQueuesOf,
   readPendingQueues,
@@ -117,14 +122,18 @@ const LEADING_SKILL_COMMAND = /(^|\s)\/skill:[a-z0-9]/i;
  */
 export function assertPlainQueueText(text: unknown): asserts text is string {
   if (typeof text !== "string" || text.trim().length === 0) {
-    throw new Error("Follow-up text must be a non-empty string");
+    throw new InvalidParamsError("Follow-up text must be a non-empty string");
   }
   const trimmed = text.trim();
   if (trimmed.startsWith("/")) {
-    throw new Error("Commands cannot be queued as a follow-up (plain text only)");
+    throw new InvalidParamsError(
+      "Commands cannot be queued as a follow-up (plain text only)",
+    );
   }
   if (LEADING_SKILL_COMMAND.test(trimmed)) {
-    throw new Error("Skills cannot be queued as a follow-up (plain text only)");
+    throw new InvalidParamsError(
+      "Skills cannot be queued as a follow-up (plain text only)",
+    );
   }
 }
 
@@ -163,9 +172,17 @@ export class TurnRunner {
    * Single streamer for both live prompts and reconnects: serializes the
    * initial records (prelude first, then replay events), subscribes for
    * live events, and applies the terminal-close policy exactly once.
-   * `resolve` runs inside the stream's start so setup failures (access
-   * guard, cursor epoch mismatch) surface as stream errors, not JSON-RPC
-   * errors; returning null closes the stream quietly (session not found).
+   *
+   * `resolve` runs **before** the `ReadableStream` is constructed (ADR 0016):
+   * a setup failure (access guard, cursor epoch mismatch) is thrown typed and
+   * travels to `handleRpc`'s catch, which answers a JSON-RPC error with a real
+   * HTTP status. It used to run inside `start()`, so the throw became
+   * `controller.error()` after the `200` had been committed and the transport
+   * destroyed the socket mid-body — a framing no client could act on.
+   *
+   * Returning null still closes the stream quietly with no events (session not
+   * found); that path is preserved on purpose, see the ADR.
+   *
    * `summaryFields` rides along on the stream summary: the turn's structural
    * diagnostics (counts, lengths, paths) are emitted once, with the stream they
    * belong to, instead of in a separate `debug.*` event.
@@ -189,52 +206,46 @@ export class TurnRunner {
     const eventCounts: Record<string, number> = {};
     let cleanup: (() => void) | undefined;
     let closed = false;
-    // Set by start(); the ReadableStream constructor runs start
-    // synchronously, before cancel() can ever fire.
-    let sessionId: string | undefined;
-    let eventLog: SessionEventLog | undefined;
+    // Setup runs here, not in start(): the validation must be able to throw
+    // before any status line exists.
+    const initial = resolve();
 
     const emitSummary = (reason: string) => {
       log.info(summaryEventName, {
-        sessionId,
+        sessionId: initial?.entry.sessionId,
         reason,
         afterSeq: cursorSeq,
         enqueuedLineCount,
         enqueueErrorCount,
         eventCounts,
-        eventLogLastSeq: eventLog?.lastSeq ?? 0,
+        eventLogLastSeq: initial?.eventLog.lastSeq ?? 0,
         ...summaryFields,
       });
     };
 
-    return new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        let state: ReturnType<typeof resolve>;
-        try {
-          state = resolve();
-        } catch (err) {
-          // Setup failures (access guard, cursor epoch mismatch) surface
-          // as stream errors: the RPC stays 200 and the error comes out
-          // of the body, exactly as before the refactor.
-          closed = true;
-          log.error(`${label}.setup_error`, { error: String(err) });
-          controller.error(err);
-          return;
-        }
-        if (state === null) {
-          closed = true;
-          emitSummary("session_not_found");
+    if (initial === null) {
+      emitSummary("session_not_found");
+      // Preserved behaviour (ADR 0016 §Preserved): a missing session closes
+      // quietly with an empty stream instead of a 404. The Chatbot's reconnect
+      // path tolerates an unmaterialised session (it synthesizes its own run
+      // envelope), so typing this one is a separate, deliberately deferred
+      // decision.
+      return new ReadableStream<Uint8Array>({
+        start: (controller) => {
           try {
             controller.close();
           } catch {
             // Client already gone.
           }
-          return;
-        }
-        sessionId = state.entry.sessionId;
-        eventLog = state.eventLog;
-        const { entry, prelude, events } = state;
+        },
+      });
+    }
 
+    const { entry, eventLog, prelude, events } = initial;
+    const sessionId = entry.sessionId;
+
+    return new ReadableStream<Uint8Array>({
+      start: (controller) => {
         const shouldCloseOnTerminal = (event: AguiEvent) => {
           if (!isTerminal(event)) return false;
           const eventRunId = (event as { runId?: string }).runId;
@@ -316,7 +327,7 @@ export class TurnRunner {
     const { sessionId, runtime } = entry;
     if (entry.activeRun || runtime.session.isStreaming) {
       log.warn("session.prompt_already_running", { sessionId });
-      throw new Error("Session is already running");
+      throw new ConflictError("Session is already running");
     }
 
     const translator = new PiToAguiTranslator({ threadId: sessionId, runId });
@@ -546,7 +557,7 @@ export class TurnRunner {
     const entry = this.registry.getRaw(sessionId);
     if (!entry) {
       log.error("session.not_found", { sessionId });
-      throw new Error("Session not found");
+      throw new SessionNotFoundError();
     }
 
     // b1: model + thinkingLevel are turn config — apply here, not in getOrCreateSession.
@@ -561,7 +572,7 @@ export class TurnRunner {
       if (!isSameModel) {
         if (entry.runtime.session.isStreaming || entry.activeRun) {
           log.warn("session.model_change_blocked_streaming", { sessionId, modelId: options.modelId });
-          throw new Error("Cannot change model while the agent is running");
+          throw new ConflictError("Cannot change model while the agent is running");
         }
         const services = (entry.runtime as unknown as { services?: { modelRuntime?: { getModel: (p: string, m: string) => unknown } } })
           .services;
@@ -684,11 +695,13 @@ export class TurnRunner {
 
     if (session.isStreaming || entry.activeRun) {
       log.warn("session.message_edit_blocked_streaming", { sessionId, runId });
-      throw new Error("Cannot edit a message while the agent is running");
+      throw new ConflictError("Cannot edit a message while the agent is running");
     }
     if (isQueueOccupied(readPendingQueues(session))) {
       log.warn("session.message_edit_blocked_queue", { sessionId, runId });
-      throw new Error("Cannot edit a message while a follow-up is queued");
+      throw new ConflictError(
+        "Cannot edit a message while a follow-up is queued",
+      );
     }
 
     const manager = session.sessionManager;
@@ -697,7 +710,7 @@ export class TurnRunner {
       // Compacted away, part of an Abandoned Branch, or not a user message at
       // all: refuse rather than rewind to a guessed position.
       log.warn("session.message_edit_target_not_found", { sessionId, runId });
-      throw new Error("Message not found in the active session history");
+      throw new SessionNotFoundError("Message not found in the active session history");
     }
 
     if (manager.getLeafId() === target.entryId) {
@@ -715,7 +728,7 @@ export class TurnRunner {
       const result = await session.navigateTree(target.entryId, { summarize: false });
       if (result.cancelled) {
         log.warn("session.message_edit_cancelled", { sessionId, runId });
-        throw new Error("The message edit was cancelled by an extension");
+        throw new ConflictError("The message edit was cancelled by an extension");
       }
     }
 
@@ -771,11 +784,11 @@ export class TurnRunner {
     const entry = this.registry.getRaw(sessionId);
     if (!entry) {
       log.error("session.not_found", { sessionId });
-      throw new Error("Session not found");
+      throw new SessionNotFoundError();
     }
     assertPlainQueueText(text);
     if (!entry.activeRun && !entry.runtime.session.isStreaming) {
-      throw new Error("Cannot queue a follow-up while no turn is running");
+      throw new ConflictError("Cannot queue a follow-up while no turn is running");
     }
     assertQueueFree(readPendingQueues(entry.runtime.session));
     await entry.runtime.session.followUp(text);
@@ -803,7 +816,7 @@ export class TurnRunner {
     const entry = this.registry.getRaw(sessionId);
     if (!entry) {
       log.error("session.not_found", { sessionId });
-      throw new Error("Session not found");
+      throw new SessionNotFoundError();
     }
     const cleared = pendingQueuesOf(entry.runtime.session.clearQueue());
     const pending = readPendingQueues(entry.runtime.session);
@@ -841,11 +854,11 @@ export class TurnRunner {
     const entry = this.registry.getRaw(sessionId);
     if (!entry) {
       log.error("session.not_found", { sessionId });
-      throw new Error("Session not found");
+      throw new SessionNotFoundError();
     }
     assertPlainQueueText(text);
     if (!entry.activeRun && !entry.runtime.session.isStreaming) {
-      throw new Error("Cannot steer while no turn is running");
+      throw new ConflictError("Cannot steer while no turn is running");
     }
     assertQueueFreeForSteer(readPendingQueues(entry.runtime.session), text);
     const cleared = pendingQueuesOf(entry.runtime.session.clearQueue());

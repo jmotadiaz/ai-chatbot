@@ -2,6 +2,7 @@ import path from "node:path";
 import type { createAgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import { SessionEventLog, type LoggedAguiEvent } from "../agui/event-log";
 import { isTerminal, type AguiEvent } from "../agui/agui-event";
+import { InvalidParamsError } from "../protocol";
 
 export interface SessionEntry {
   sessionId: string;
@@ -48,7 +49,11 @@ export function isTerminalAguiEvent(event: AguiEvent): boolean {
  */
 export function assertSessionAccess(entry: SessionEntry, parentSessionId?: string): void {
   if (entry.parentSessionId && entry.parentSessionId !== parentSessionId) {
-    throw new Error("Subagent session requires valid parent session id");
+    // A request that omits (or mismatches) the parent id is a bad request, not
+    // a server fault: the caller omitted a required parameter (ADR 0016).
+    throw new InvalidParamsError(
+      "Subagent session requires valid parent session id",
+    );
   }
 }
 

@@ -17,6 +17,7 @@
     "./models": "./src/runtime/models.ts",
     "./paths": "./src/runtime/paths.ts",
     "./pi-packages": "./src/runtime/pi-packages.ts",
+    "./protocol": "./src/protocol.ts",
     "./pi-to-agui-translator": "./src/agui/pi-to-agui-translator.ts",
     "./reconnect-prelude": "./src/agui/reconnect-prelude.ts",
     "./replay-compaction": "./src/agui/replay-compaction.ts",

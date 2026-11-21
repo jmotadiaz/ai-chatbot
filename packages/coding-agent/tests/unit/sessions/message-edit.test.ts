@@ -194,9 +194,12 @@ describe("Message Edit (rewind before prompting)", () => {
     mock.appendTurn(1000, "first question", "client-1");
     seed("s3", mock);
 
-    await expect(
-      runner.sendPrompt("s3", "edited", undefined, "r3", { branchFromMessageId: "nope" }),
-    ).rejects.toThrow("Message not found in the active session history");
+    const rejected = runner.sendPrompt("s3", "edited", undefined, "r3", {
+      branchFromMessageId: "nope",
+    });
+    await expect(rejected).rejects.toThrow("Message not found in the active session history");
+    // Typed pre-stream failure: the RPC border answers a 404 (ADR 0016).
+    await expect(rejected).rejects.toMatchObject({ name: "SessionNotFoundError", code: 404 });
     expect(mock.session.navigateTree).not.toHaveBeenCalled();
     expect(mock.session.prompt).not.toHaveBeenCalled();
   });
@@ -210,9 +213,11 @@ describe("Message Edit (rewind before prompting)", () => {
     mock.appendTurn(2000, "surviving question", "client-2");
     seed("s4", mock);
 
-    await expect(
-      runner.sendPrompt("s4", "edited", undefined, "r4", { branchFromMessageId: abandoned }),
-    ).rejects.toThrow("Message not found in the active session history");
+    const rejected = runner.sendPrompt("s4", "edited", undefined, "r4", {
+      branchFromMessageId: abandoned,
+    });
+    await expect(rejected).rejects.toThrow("Message not found in the active session history");
+    await expect(rejected).rejects.toMatchObject({ code: 404 });
   });
 
   it("refuses to rewind while the agent is running", async () => {
@@ -221,9 +226,12 @@ describe("Message Edit (rewind before prompting)", () => {
     mock.session.isStreaming = true;
     seed("s5", mock);
 
-    await expect(
-      runner.sendPrompt("s5", "edited", undefined, "r5", { branchFromMessageId: first }),
-    ).rejects.toThrow("Cannot edit a message while the agent is running");
+    const rejected = runner.sendPrompt("s5", "edited", undefined, "r5", {
+      branchFromMessageId: first,
+    });
+    await expect(rejected).rejects.toThrow("Cannot edit a message while the agent is running");
+    // A turn-state conflict, not a server fault: the RPC answers a 409.
+    await expect(rejected).rejects.toMatchObject({ name: "ConflictError", code: 409 });
     expect(mock.session.navigateTree).not.toHaveBeenCalled();
   });
 
