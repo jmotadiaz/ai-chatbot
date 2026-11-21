@@ -1,6 +1,6 @@
 # Spec: Endurecer el seam Bridge↔Worker (Stream & RPC)
 
-**Status:** ready-for-agent
+**Status:** resolved — implemented on feat/rtk-extension (merge range 6d166c99..HEAD, ADR 0016)
 
 Origen: candidato #3 ("Strong · Top Recommendation") del architecture review publicado en la
 sesión `a79db631-867d-41a1-ba9c-1a39eefd158b` (artifact `architecture-review`). El candidato fue
@@ -244,3 +244,9 @@ ticket, suites enfocadas (`pnpm --filter chatbot test:unit tests/unit/agent-code
   `tracing`): quedan con sus propios análisis.
 - Cambios en el protocolo AG-UI de eventos del stream (solo el framing de errores pre-stream).
 - Renombrar/rediseñar métodos RPC existentes: el wire se preserva salvo el framing de error.
+
+## Comments
+
+### 2026-11-20 — implemented
+
+All nine tickets implemented and merged to `feat/rtk-extension` (commits `c96a6f54`..`9ee9eef2` plus review fixes). Two-axis code review (Standards + Spec) run post-merge; all findings addressed in `spec/bridge-rpc-seam-review-fixes`. Deployment of the framing contract change (ADR 0016) still requires the approved ~1-2 min `pnpm preview` window.

@@ -8,7 +8,7 @@ operador decide por preview redactado o eliminación completa de los logs de dep
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Relevar los payloads completos de ambos logs (y cualquier otro `debug.*` del worker con
   contenido de prompt/valores) y listar qué campos son contenido de usuario.

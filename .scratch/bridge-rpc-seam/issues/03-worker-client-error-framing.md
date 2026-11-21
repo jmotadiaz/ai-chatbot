@@ -8,7 +8,7 @@ correspondiente para que el hook muestre el banner.
 
 **Blocked by:** 02.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] En `coding-agent/client`: `sendPrompt` y `connectToSession` hoy solo chequean `!res.ok` y
   devuelven el body como stream. Añadir: si `Content-Type: application/json` → parsear el

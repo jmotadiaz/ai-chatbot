@@ -6,7 +6,7 @@ la spec JSON-RPC 2.0. Sin ningún otro cambio de comportamiento.
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `packages/coding-agent/src/transports/http.ts:249-252`: la validación de
   `branchFromMessageId` llama `jsonResponse(id, 0, …)` con los dos primeros argumentos

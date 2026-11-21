@@ -12,7 +12,7 @@ requiere sign-off del operador antes del merge.**
 
 **Blocked by:** 01.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Nuevo módulo exportado `coding-agent/protocol`: wire del RPC (`RpcRequest`,
   `RpcResponse`, `Cursor`, `PendingQueues`) y códigos de error tipados

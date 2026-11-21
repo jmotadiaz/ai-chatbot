@@ -9,7 +9,7 @@ mayoría de los 40 no tiene ningún consumidor.
 
 **Blocked by:** 02, 04 (la nueva superficie incluye `./client` y `./protocol`).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Inventario y confirmación: grep de todos los `from "coding-agent/…"` del workspace fuera
   del propio paquete (hoy: los 6 del chatbot, listados arriba; re-verificar al ejecutar). Es

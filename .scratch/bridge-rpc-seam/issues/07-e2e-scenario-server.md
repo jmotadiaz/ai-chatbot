@@ -9,7 +9,7 @@ imposibles.
 **Blocked by:** 06 (usa sus escenarios y el adaptador de servidor; los journeys de error
 requieren los framings del ticket 04, ya mergeados entonces).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Adaptador test-server del toolkit de escenarios (coding-agent): servidor Node standalone
   con el mismo dispatcher que el adaptador MSW, cero lógica duplicada, en un puerto propio

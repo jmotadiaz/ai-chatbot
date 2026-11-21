@@ -8,7 +8,7 @@ comportamiento.**
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Mover `WorkerClient`, `WorkerRpcError` y `workerErrorDetails` a coding-agent. El
   constructor pierde la lectura de `config.codingAgentWorkerUrl()` (fachada del chatbot) y

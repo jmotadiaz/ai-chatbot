@@ -9,7 +9,7 @@ routes BFF del chatbot dejan de mockear la clase y pasan a interceptar el HTTP c
 
 **Blocked by:** 02, 04.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Toolkit de escenarios del worker (patrón del Model Gateway, `packages/model-gateway/js/`):
   escenarios declarados contra `coding-agent/protocol` ("happy run con tools", "conflicto de cola

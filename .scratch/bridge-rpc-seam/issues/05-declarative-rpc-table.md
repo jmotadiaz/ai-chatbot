@@ -8,7 +8,7 @@ errores quedan como bucles genéricos. Sin cambio de comportamiento observable.
 
 **Blocked by:** 04 (la tabla consume los códigos tipados y el mapping código→status).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `RPC_METHODS: Record<RpcMethod, RpcMethodSpec>` con
   `RpcMethodSpec = { validate(params): TypedError | null; handle(params): Promise<result | ReadableStream>; summarizeParams(params): unknown; summarizeResult(result): unknown }`.
