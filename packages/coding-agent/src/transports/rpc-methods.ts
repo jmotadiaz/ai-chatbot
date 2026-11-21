@@ -70,19 +70,104 @@ function accept(): null {
   return null;
 }
 
+/* ------------------------------------------------------------------------- *
+ * Params: declared once per method
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The single narrowing from the wire's `unknown` to a method's declared params.
+ *
+ * `validate` and `handle` both read the same declaration through it, so a field
+ * is typed once — the double coercion this replaced declared `afterSeq`,
+ * `sessionId` and friends twice, once per half, and let the two drift.
+ *
+ * The declaration describes the wire *after* validation, not the value that
+ * arrives: a validator still tests the fields it must, because the caller sends
+ * whatever it likes.
+ */
+function asParams<T>(params: unknown): T {
+  return params as T;
+}
+
+/** A message as the Chatbot forwards it: roles and tool metadata, opaque content. */
+interface RpcSnapshotMessage {
+  id?: string;
+  role: string;
+  content?: unknown;
+  toolCalls?: unknown;
+  toolCallId?: string;
+  name?: string;
+}
+
+/**
+ * The `{sessionId, project?, parentSessionId?}` clump the session lookups share:
+ * one declaration for all of them, each handler passing only the fields its own
+ * facade function takes.
+ */
+interface SessionLookupParams {
+  sessionId: string;
+  project?: string;
+  parentSessionId?: string;
+}
+
+/** The bare session id, shared by the methods that only need to name a session. */
+interface SessionIdParams {
+  sessionId: string;
+}
+
+interface InitializeSessionParams {
+  userId: string;
+  sessionId?: string;
+  project: string;
+  modelId?: string;
+  thinkingLevel?: ThinkingLevel;
+}
+
+interface SendPromptParams {
+  sessionId: string;
+  prompt: string;
+  messages?: RpcSnapshotMessage[];
+  modelId?: string;
+  thinkingLevel?: ThinkingLevel;
+  branchFromMessageId?: string;
+  _traceRunId?: string;
+}
+
+interface ConnectToSessionParams {
+  sessionId: string;
+  afterSeq: number;
+  epoch: string;
+  parentSessionId?: string;
+}
+
+/** The queue operations' clump: text, plus the turn config they must reject. */
+interface QueueParams {
+  sessionId: string;
+  text: string;
+  /** Declared only so the guard can reject it — queue ops never carry turn config. */
+  modelId?: unknown;
+  /** Same as `modelId`. */
+  thinkingLevel?: unknown;
+}
+
+interface SubagentSessionParams {
+  parentSessionId: string;
+  toolCallId: string;
+}
+
+interface ResolvePromptParams {
+  sessionId: string;
+  promptName: string;
+  values: Record<string, string>;
+}
+
 export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
   initializeSession: {
     ...RPC_TRACE.initializeSession,
     validate: accept,
     handle: async (params) => {
       const result = await getOrCreateSession(
-        params as {
-          userId: string;
-          sessionId?: string;
-          project: string;
-          modelId?: string;
-          thinkingLevel?: ThinkingLevel;
-        },
+        asParams<InitializeSessionParams>(params),
       );
       // The worker's own trace writer switches to the new session from here on.
       setTraceSessionId(result?.sessionId);
@@ -92,9 +177,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
   sendPrompt: {
     ...RPC_TRACE.sendPrompt,
     validate: (params) => {
-      const { branchFromMessageId } = params as {
-        branchFromMessageId?: unknown;
-      };
+      const { branchFromMessageId } = asParams<SendPromptParams>(params);
       return branchFromMessageId !== undefined &&
         typeof branchFromMessageId !== "string"
         ? new InvalidParamsError(
@@ -111,22 +194,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
         modelId,
         thinkingLevel,
         branchFromMessageId,
-      } = params as {
-        sessionId: string;
-        prompt: string;
-        messages?: Array<{
-          id?: string;
-          role: string;
-          content?: unknown;
-          toolCalls?: unknown;
-          toolCallId?: string;
-          name?: string;
-        }>;
-        _traceRunId?: string;
-        modelId?: string;
-        thinkingLevel?: ThinkingLevel;
-        branchFromMessageId?: string;
-      };
+      } = asParams<SendPromptParams>(params);
       return {
         stream: await sendPrompt(sessionId, prompt, messages, _traceRunId, {
           modelId,
@@ -145,11 +213,8 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionMessages,
     validate: accept,
     handle: async (params) => {
-      const { sessionId, project, parentSessionId } = params as {
-        sessionId: string;
-        project?: string;
-        parentSessionId?: string;
-      };
+      const { sessionId, project, parentSessionId } =
+        asParams<SessionLookupParams>(params);
       return {
         result: {
           messages: await getSessionMessages(sessionId, project, parentSessionId),
@@ -161,11 +226,8 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionSnapshot,
     validate: accept,
     handle: async (params) => {
-      const { sessionId, project, parentSessionId } = params as {
-        sessionId: string;
-        project?: string;
-        parentSessionId?: string;
-      };
+      const { sessionId, project, parentSessionId } =
+        asParams<SessionLookupParams>(params);
       return {
         result: await getSessionSnapshot(sessionId, project, parentSessionId),
       };
@@ -175,7 +237,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.disposeSession,
     validate: accept,
     handle: async (params) => {
-      const { sessionId } = params as { sessionId: string };
+      const { sessionId } = asParams<SessionIdParams>(params);
       await disposeSession(sessionId);
       return { result: null };
     },
@@ -183,22 +245,15 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
   connectToSession: {
     ...RPC_TRACE.connectToSession,
     validate: (params) => {
-      const { afterSeq, epoch } = params as {
-        afterSeq?: unknown;
-        epoch?: unknown;
-      };
+      const { afterSeq, epoch } = asParams<ConnectToSessionParams>(params);
       return typeof afterSeq !== "number" || typeof epoch !== "string"
         ? new InvalidParamsError("afterSeq and epoch are required")
         : null;
     },
     handle: async (params) => {
       // `validate` above guarantees the cursor is present and well typed.
-      const { sessionId, afterSeq, epoch, parentSessionId } = params as {
-        sessionId: string;
-        afterSeq: number;
-        epoch: string;
-        parentSessionId?: string;
-      };
+      const { sessionId, afterSeq, epoch, parentSessionId } =
+        asParams<ConnectToSessionParams>(params);
       return {
         stream: await connectToSession(
           sessionId,
@@ -211,12 +266,8 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
   followUp: {
     ...RPC_TRACE.followUp,
     validate: (params) => {
-      const { sessionId, text, modelId, thinkingLevel } = params as {
-        sessionId?: unknown;
-        text?: unknown;
-        modelId?: unknown;
-        thinkingLevel?: unknown;
-      };
+      const { sessionId, text, modelId, thinkingLevel } =
+        asParams<QueueParams>(params);
       // Queue operations never carry turn config: a model or thinking change
       // mid-turn would be silently ignored until the next turn, so it is
       // rejected fail-fast instead of pretending to apply.
@@ -230,32 +281,28 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
         : null;
     },
     handle: async (params) => {
-      const { sessionId, text } = params as { sessionId: string; text: string };
+      const { sessionId, text } = asParams<QueueParams>(params);
       return { result: await followUp(sessionId, text) };
     },
   },
   clearQueue: {
     ...RPC_TRACE.clearQueue,
     validate: (params) => {
-      const { sessionId } = params as { sessionId?: unknown };
+      const { sessionId } = asParams<SessionIdParams>(params);
       return typeof sessionId !== "string"
         ? new InvalidParamsError("sessionId is required")
         : null;
     },
     handle: async (params) => {
-      const { sessionId } = params as { sessionId: string };
+      const { sessionId } = asParams<SessionIdParams>(params);
       return { result: await clearQueue(sessionId) };
     },
   },
   steer: {
     ...RPC_TRACE.steer,
     validate: (params) => {
-      const { sessionId, text, modelId, thinkingLevel } = params as {
-        sessionId?: unknown;
-        text?: unknown;
-        modelId?: unknown;
-        thinkingLevel?: unknown;
-      };
+      const { sessionId, text, modelId, thinkingLevel } =
+        asParams<QueueParams>(params);
       // Same guard as followUp: queue operations never carry turn config.
       if (modelId !== undefined || thinkingLevel !== undefined) {
         return new InvalidParamsError(
@@ -267,7 +314,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
         : null;
     },
     handle: async (params) => {
-      const { sessionId, text } = params as { sessionId: string; text: string };
+      const { sessionId, text } = asParams<QueueParams>(params);
       return { result: await steer(sessionId, text) };
     },
   },
@@ -275,7 +322,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.cancelRun,
     validate: accept,
     handle: async (params) => {
-      const { sessionId } = params as { sessionId: string };
+      const { sessionId } = asParams<SessionIdParams>(params);
       return { result: await cancelRun(sessionId) };
     },
   },
@@ -283,10 +330,8 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSubagentSession,
     validate: accept,
     handle: async (params) => {
-      const { parentSessionId, toolCallId } = params as {
-        parentSessionId: string;
-        toolCallId: string;
-      };
+      const { parentSessionId, toolCallId } =
+        asParams<SubagentSessionParams>(params);
       return {
         result: await getSubagentSessionForToolCall(parentSessionId, toolCallId),
       };
@@ -296,10 +341,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionStatus,
     validate: accept,
     handle: async (params) => {
-      const { sessionId, parentSessionId } = params as {
-        sessionId: string;
-        parentSessionId?: string;
-      };
+      const { sessionId, parentSessionId } = asParams<SessionLookupParams>(params);
       return { result: await getSessionStatus(sessionId, parentSessionId) };
     },
   },
@@ -307,10 +349,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionModel,
     validate: accept,
     handle: async (params) => {
-      const { sessionId, project } = params as {
-        sessionId: string;
-        project?: string;
-      };
+      const { sessionId, project } = asParams<SessionLookupParams>(params);
       return { result: { model: await getSessionModel(sessionId, project) } };
     },
   },
@@ -318,10 +357,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionThinkingLevel,
     validate: accept,
     handle: async (params) => {
-      const { sessionId, project } = params as {
-        sessionId: string;
-        project?: string;
-      };
+      const { sessionId, project } = asParams<SessionLookupParams>(params);
       return {
         result: { thinking: await getSessionThinkingLevel(sessionId, project) },
       };
@@ -331,7 +367,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionSkills,
     validate: accept,
     handle: async (params) => {
-      const { sessionId } = params as { sessionId: string };
+      const { sessionId } = asParams<SessionIdParams>(params);
       return { result: { skills: getSessionSkills(sessionId) } };
     },
   },
@@ -339,7 +375,7 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.getSessionPrompts,
     validate: accept,
     handle: async (params) => {
-      const { sessionId } = params as { sessionId: string };
+      const { sessionId } = asParams<SessionIdParams>(params);
       return { result: { prompts: getSessionPrompts(sessionId) } };
     },
   },
@@ -347,11 +383,8 @@ export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
     ...RPC_TRACE.resolvePrompt,
     validate: accept,
     handle: async (params) => {
-      const { sessionId, promptName, values } = params as {
-        sessionId: string;
-        promptName: string;
-        values: Record<string, string>;
-      };
+      const { sessionId, promptName, values } =
+        asParams<ResolvePromptParams>(params);
       return { result: resolvePrompt(sessionId, promptName, values) };
     },
   },
