@@ -16,6 +16,7 @@ import {
   readRpcErrorBody,
   type Cursor,
   type PendingQueues,
+  type RpcErrorObject,
   type RpcRequest,
   type RpcResponse,
 } from "../protocol";
@@ -149,10 +150,14 @@ export class WorkerClient {
 
   /**
    * Framing guard shared by both stream methods: an `application/json` body is
-   * never a stream. Until the worker answers pre-stream rejections with a real
-   * HTTP status, a reject (busy Message Edit, unknown session, blocked model)
-   * arrives as `200` plus a JSON-RPC `error`, and returning that body as the
-   * stream is what made a rejected turn neither start nor fail.
+   * never a stream, so a pre-stream rejection (busy Message Edit, unknown
+   * session, blocked model) fails loudly here instead of being returned as the
+   * stream — which is what once made a rejected turn neither start nor fail.
+   *
+   * Since ADR 0016 those rejections carry a real HTTP status, so the guard's
+   * remaining job is the rollout window: a Chatbot on this build may still talk
+   * to an older worker that frames the same rejection as `200` plus a JSON-RPC
+   * `error`, and the answer must be identical either way.
    *
    * Throws `WorkerRpcError` with the code preserved so callers can map it to
    * the matching HTTP status; a JSON body that is not a JSON-RPC error (parse
@@ -187,13 +192,42 @@ export class WorkerClient {
       );
     }
 
+    throw this.rpcFailure(data.error, method, traceParams);
+  }
+
+  /**
+   * The single translation from the worker's typed error to a `WorkerRpcError`:
+   * traces it once and keeps the code, so no path can lose either.
+   */
+  private rpcFailure(
+    error: RpcErrorObject,
+    method: string,
+    traceParams: unknown,
+  ): WorkerRpcError {
     getTraceLogger("bridge").error("rpc.error", {
       method,
       params: traceParams,
-      code: data.error.code,
-      message: data.error.message,
+      code: error.code,
+      message: error.message,
     });
-    throw new WorkerRpcError(data.error.message, data.error.code);
+    return new WorkerRpcError(error.message, error.code);
+  }
+
+  /**
+   * The single answer to a non-2xx status: every worker failure now carries a
+   * real HTTP status (ADR 0016), so the body may still be the worker's own
+   * JSON-RPC error with its code and message — rethrow that instead of a status
+   * line the caller cannot map. A body that is not one falls back to the status.
+   */
+  private async httpFailure(
+    res: Response,
+    method: string,
+    traceParams: unknown,
+  ): Promise<Error> {
+    const rpcError = await readRpcErrorBody(res);
+    return rpcError
+      ? this.rpcFailure(rpcError, method, traceParams)
+      : new Error(`Worker request failed: ${res.status} ${res.statusText}`);
   }
 
   private async call<T>(method: string, params: unknown): Promise<T> {
@@ -212,24 +246,16 @@ export class WorkerClient {
     if (!res.ok) {
       log.error("rpc.http_error", { method, params: traceParams, status: res.status, statusText: res.statusText });
       stop();
-      // Every worker error now carries a real HTTP status, so a non-2xx answer
-      // may still be a JSON-RPC error with the worker's own code and message.
-      // Re-throw that instead of a status line the caller cannot map.
-      const rpcError = await readRpcErrorBody(res);
-      if (rpcError) {
-        throw new WorkerRpcError(rpcError.message, rpcError.code);
-      }
-      throw new Error(`Worker request failed: ${res.status} ${res.statusText}`);
+      throw await this.httpFailure(res, method, traceParams);
     }
 
     const data = (await res.json()) as JsonRpcResponse<T>;
     if (data.error) {
-      log.error("rpc.error", { method, params: traceParams, code: data.error.code, message: data.error.message });
       stop();
       // The JSON-RPC code travels with the error (409 = single-pending
       // conflict) so callers can map it to the matching HTTP status
       // instead of collapsing everything into a generic 500.
-      throw new WorkerRpcError(data.error.message, data.error.code);
+      throw this.rpcFailure(data.error, method, traceParams);
     }
 
     stop();
@@ -256,41 +282,49 @@ export class WorkerClient {
     branchFromMessageId?: string;
     _traceRunId?: string;
   }): Promise<ReadableStream<Uint8Array>> {
+    return this.callForStream("sendPrompt", params);
+  }
+
+  /**
+   * The stream half of the client, shaped like `call<T>` for the JSON methods:
+   * id, trace projection, timer, envelope, framing guard, status handling —
+   * once, for every RPC that answers with an ndjson stream.
+   */
+  private async callForStream(
+    method: string,
+    params: unknown,
+  ): Promise<ReadableStream<Uint8Array>> {
     const log = getTraceLogger("bridge");
     const id = ++this.id;
-    const traceParams = summarizeWorkerRpcParams("sendPrompt", params);
-    const stop = log.startTimer("rpc.call", { method: "sendPrompt", params: traceParams });
+    const traceParams = summarizeWorkerRpcParams(method, params);
+    const stop = log.startTimer("rpc.call", { method, params: traceParams });
 
-    const body: JsonRpcRequest = {
-      jsonrpc: "2.0",
-      method: "sendPrompt",
-      params,
-      id,
-    };
+    const body: JsonRpcRequest = { jsonrpc: "2.0", method, params, id };
     const res = await fetch(`${this.baseUrl}/rpc`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
 
-    // Before the status check: a typed rejection may also carry a real status
-    // once the worker stops framing pre-stream errors as 200 + JSON.
-    await this.assertNotJsonErrorResponse(res, "sendPrompt", traceParams);
+    // Before the status check: a JSON body is never a stream. During the
+    // rollout window an older worker still frames a pre-stream rejection as
+    // `200` + JSON, and the guard answers it with the worker's own code.
+    await this.assertNotJsonErrorResponse(res, method, traceParams);
 
     if (!res.ok) {
-      log.error("rpc.http_error", { method: "sendPrompt", params: traceParams, status: res.status, statusText: res.statusText });
+      log.error("rpc.http_error", { method, params: traceParams, status: res.status, statusText: res.statusText });
       stop();
-      throw new Error(`Worker request failed: ${res.status} ${res.statusText}`);
+      throw await this.httpFailure(res, method, traceParams);
     }
 
     if (!res.body) {
-      log.error("rpc.no_body", { method: "sendPrompt", params: traceParams });
+      log.error("rpc.no_body", { method, params: traceParams });
       stop();
       throw new Error("Worker response has no body");
     }
 
     stop();
-    log.info("rpc.stream_opened", { method: "sendPrompt", params: traceParams });
+    log.info("rpc.stream_opened", { method, params: traceParams });
     return res.body;
   }
 
@@ -320,47 +354,10 @@ export class WorkerClient {
     parentSessionId?: string;
     _traceRunId?: string;
   }): Promise<ReadableStream<Uint8Array>> {
-    const log = getTraceLogger("bridge");
-    const id = ++this.id;
-    const traceParams = summarizeWorkerRpcParams("connectToSession", params);
-    const stop = log.startTimer("rpc.call", { method: "connectToSession", params: traceParams });
-
-    const body: JsonRpcRequest = {
-      jsonrpc: "2.0",
-      method: "connectToSession",
-      params,
-      id,
-    };
-    const res = await fetch(`${this.baseUrl}/rpc`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
-    // Same framing decision as `sendPrompt`: one guard, both stream methods.
-    await this.assertNotJsonErrorResponse(res, "connectToSession", traceParams);
-
-    if (!res.ok) {
-      log.error("rpc.http_error", { method: "connectToSession", params: traceParams, status: res.status });
-      stop();
-      // A pre-stream failure (a stale cursor epoch is answered `409` before the
-      // stream exists, ADR 0016) arrives as a JSON-RPC error body on a non-2xx
-      // status: keep its code so the caller branches on the code, never on the
-      // message text.
-      const rpcError = await readRpcErrorBody(res);
-      if (rpcError) {
-        throw new WorkerRpcError(rpcError.message, rpcError.code);
-      }
-      throw new Error(`Worker request failed: ${res.status}`);
-    }
-    if (!res.body) {
-      log.error("rpc.no_body", { method: "connectToSession", params: traceParams });
-      stop();
-      throw new Error("Worker response has no body");
-    }
-    stop();
-    log.info("rpc.stream_opened", { method: "connectToSession", params: traceParams });
-    return res.body;
+    // A stale cursor epoch is answered `409` before the stream exists (ADR
+    // 0016), so the shared path keeps its code and the caller branches on the
+    // code, never on the message text.
+    return this.callForStream("connectToSession", params);
   }
 
   async cancelRun(params: { sessionId: string; _traceRunId?: string }): Promise<{

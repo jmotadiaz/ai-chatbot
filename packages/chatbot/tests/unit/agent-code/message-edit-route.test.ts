@@ -136,10 +136,15 @@ describe("POST /api/agent/code with a Message Edit", () => {
 
     const response = await POST(makeRequest({ branchFromMessageId: "u2" }));
 
+    // Plain text, not `{error}`: `@ag-ui/client` renders a non-2xx as
+    // `HTTP <status>: <body>` and JSON-stringifies a JSON body, so an envelope
+    // would reach the composer banner as `HTTP 409: {"error":"…"}` instead of
+    // the worker's message verbatim (US8/US18, same contract as the queue
+    // routes).
     expect(response.status).toBe(409);
-    expect(response.headers.get("content-type")).toContain("application/json");
-    expect(await response.json()).toEqual({
-      error: "Cannot edit a message while the agent is running",
-    });
+    expect(response.headers.get("content-type")).toContain("text/plain");
+    expect(await response.text()).toBe(
+      "Cannot edit a message while the agent is running",
+    );
   });
 });

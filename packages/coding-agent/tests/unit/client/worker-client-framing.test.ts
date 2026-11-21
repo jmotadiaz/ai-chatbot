@@ -11,11 +11,12 @@ import {
  * Framing of the two stream RPCs: `sendPrompt` and `connectToSession`.
  *
  * A pre-stream rejection from the worker (busy Message Edit, missing session,
- * blocked model) arrives as `200 application/json` carrying a JSON-RPC
- * `error` — the transport only gains real statuses later. Returning that body
- * as the "stream" is what made a rejected turn neither start nor fail, so the
- * client must turn it into a `WorkerRpcError` with the code preserved and let
- * the BFF route map it to an HTTP status.
+ * blocked model) arrives as a JSON-RPC `error` — with a real HTTP status since
+ * ADR 0016, and as `200 application/json` from an older worker during the
+ * rollout window. Returning that body as the "stream" is what made a rejected
+ * turn neither start nor fail, so the client must turn it into a
+ * `WorkerRpcError` with the code preserved and let the BFF route map it to an
+ * HTTP status.
  *
  * The success cases are pinned here too: the guard may only fire for
  * `application/json`, never for the ndjson stream a healthy turn returns.
