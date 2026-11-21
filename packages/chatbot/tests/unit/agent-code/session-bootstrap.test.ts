@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { rpcResult } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("server-only", () => ({}));
 
-const mockState = vi.hoisted(() => ({
+const mockState = {
   dbSession: undefined as
     | { sessionId: string; project: string; modelId: string | null }
     | undefined,
@@ -17,8 +19,7 @@ const mockState = vi.hoisted(() => ({
   skills: [{ name: "tdd", description: "Test-driven development" }],
   prompts: [{ name: "plan", description: "Create plan", source: "project" }],
   sessions: [{ sessionId: "s1", label: "First session" }],
-  rpcCalls: [] as Array<[string, unknown]>,
-}));
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(async () => mockState.dbSession),
@@ -29,35 +30,23 @@ vi.mock("@/lib/features/code/session-store", () => ({
   touchSession: vi.fn(async () => undefined),
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async getSessionSnapshot(params: unknown) {
-      mockState.rpcCalls.push(["getSessionSnapshot", params]);
-      return mockState.snapshot;
-    }
-    async getSessionModel(params: unknown) {
-      mockState.rpcCalls.push(["getSessionModel", params]);
-      return { model: mockState.workerModel };
-    }
-    async getSessionThinkingLevel(params: unknown) {
-      mockState.rpcCalls.push(["getSessionThinkingLevel", params]);
-      return { thinking: mockState.workerThinking };
-    }
-    async getSessionSkills(params: unknown) {
-      mockState.rpcCalls.push(["getSessionSkills", params]);
-      return { skills: mockState.skills };
-    }
-    async getSessionPrompts(params: unknown) {
-      mockState.rpcCalls.push(["getSessionPrompts", params]);
-      return { prompts: mockState.prompts };
-    }
-  },
-}));
-
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { loadCodingAgentBootstrap } from "@/lib/features/code/session-bootstrap";
 
+/**
+ * The bootstrap reads the PUBLIC Model Gateway catalog and the worker RPC; both
+ * are answered in-process by their providers' toolkits, so `loadCodingAgentBootstrap`
+ * and the `WorkerClient` run for real (ADR 0016).
+ */
 const gateway = setupGatewayHarness();
+const worker = setupWorkerHarness(gateway.server);
+
+let scenario: WorkerScenario;
+
+function methods() {
+  return scenario.calls.map((call) => call.method);
+}
 
 beforeEach(async () => {
   await gateway.use();
@@ -74,7 +63,15 @@ beforeEach(async () => {
   };
   mockState.workerModel = null;
   mockState.workerThinking = null;
-  mockState.rpcCalls = [];
+  scenario = worker.use({
+    responders: {
+      getSessionSnapshot: () => rpcResult(mockState.snapshot),
+      getSessionModel: () => rpcResult({ model: mockState.workerModel }),
+      getSessionThinkingLevel: () => rpcResult({ thinking: mockState.workerThinking }),
+      getSessionSkills: () => rpcResult({ skills: mockState.skills }),
+      getSessionPrompts: () => rpcResult({ prompts: mockState.prompts }),
+    },
+  });
 });
 
 describe("loadCodingAgentBootstrap", () => {
@@ -84,11 +81,10 @@ describe("loadCodingAgentBootstrap", () => {
       sessionId: "s1",
     });
 
-    const methods = mockState.rpcCalls.map(([method]) => method);
-    expect(methods).toContain("getSessionSnapshot");
-    expect(methods).toContain("getSessionModel");
-    expect(methods).not.toContain("getSessionSkills");
-    expect(methods).not.toContain("getSessionPrompts");
+    expect(methods()).toContain("getSessionSnapshot");
+    expect(methods()).toContain("getSessionModel");
+    expect(methods()).not.toContain("getSessionSkills");
+    expect(methods()).not.toContain("getSessionPrompts");
 
     expect(bootstrap.skills).toBeNull();
     expect(bootstrap.prompts).toBeNull();
@@ -109,9 +105,8 @@ describe("loadCodingAgentBootstrap", () => {
       sessionId: "s1",
     });
 
-    const methods = mockState.rpcCalls.map(([method]) => method);
-    expect(methods).toContain("getSessionSkills");
-    expect(methods).toContain("getSessionPrompts");
+    expect(methods()).toContain("getSessionSkills");
+    expect(methods()).toContain("getSessionPrompts");
 
     expect(bootstrap.skills).toEqual(mockState.skills);
     expect(bootstrap.prompts).toEqual(mockState.prompts);

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { rpcStream } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
@@ -12,13 +14,9 @@ vi.mock("@/lib/features/auth/with-auth/handler", () => ({
 
 const mockState: {
   dbSession: Record<string, unknown> | undefined;
-  initParams: unknown[];
-  sendPromptParams: unknown[];
-} = vi.hoisted(() => ({
+} = {
   dbSession: undefined,
-  initParams: [] as unknown[],
-  sendPromptParams: [] as unknown[],
-}));
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(async () => mockState.dbSession),
@@ -27,32 +25,38 @@ vi.mock("@/lib/features/code/session-store", () => ({
   updateSessionLabel: vi.fn(async () => {}),
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async initializeSession(params: unknown) {
-      mockState.initParams.push(params);
-      return { sessionId: "s1" };
-    }
-    async sendPrompt(params: unknown) {
-      mockState.sendPromptParams.push(params);
-      return new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    }
-  },
-}));
-
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { POST } from "@/app/(chat)/api/agent/code/route";
 
 /**
  * The route reads the PUBLIC Model Gateway catalog (model validation and each
- * model's default thinking level): a real Gateway HTTP call, answered in-process
- * by MSW with the consumer catalog. No gateway listens on `:4001`.
+ * model's default thinking level) and then starts a worker run. Both seams are
+ * answered in-process by their providers' toolkits: `setupGatewayHarness` for
+ * the catalog, `setupWorkerHarness` for the RPC (ADR 0016). The route and the
+ * `WorkerClient` run for real; nothing listens on a port.
  */
 const gateway = setupGatewayHarness();
+const worker = setupWorkerHarness(gateway.server);
+
+let scenario: WorkerScenario;
+
+function calls(method: string) {
+  return scenario.calls.filter((call) => call.method === method);
+}
+
+interface PromptParams {
+  modelId?: string;
+  thinkingLevel?: string;
+}
+
+function initParams(index = 0) {
+  return calls("initializeSession")[index]!.params as PromptParams;
+}
+
+function promptParams(index = 0) {
+  return calls("sendPrompt")[index]!.params as PromptParams;
+}
 
 function makeRequest(
   options: { modelId?: string; thinkingLevel?: string; runId?: string } = {},
@@ -84,8 +88,8 @@ beforeEach(async () => {
     project: "p",
     label: null,
   };
-  mockState.initParams = [];
-  mockState.sendPromptParams = [];
+  // A run with no events: this suite is about what the route decides to send.
+  scenario = worker.use({ responders: { sendPrompt: () => rpcStream([]) } });
 });
 
 describe("POST /api/agent/code", () => {
@@ -93,30 +97,23 @@ describe("POST /api/agent/code", () => {
     const res = await POST(makeRequest({ thinkingLevel: "low" }) as never);
 
     expect(res.status).toBe(200);
-    const init = mockState.initParams[0] as { modelId?: string };
-    expect(init.modelId).toBe("canProduceReasoning");
-    const promptParams = mockState.sendPromptParams[0] as {
-      modelId?: string;
-      thinkingLevel?: string;
-    };
-    expect(promptParams.modelId).toBe("canProduceReasoning");
-    expect(promptParams.thinkingLevel).toBe("low");
+    expect(initParams().modelId).toBe("canProduceReasoning");
+    expect(promptParams().modelId).toBe("canProduceReasoning");
+    expect(promptParams().thinkingLevel).toBe("low");
   });
 
   it("falls back to the catalog default when the prompt carries no level", async () => {
     const res = await POST(makeRequest() as never);
 
     expect(res.status).toBe(200);
-    const promptParams = mockState.sendPromptParams[0] as { thinkingLevel?: string };
-    expect(promptParams.thinkingLevel).toBe("medium");
+    expect(promptParams().thinkingLevel).toBe("medium");
   });
 
   it("falls back to the catalog default when the level is not a valid one", async () => {
     const res = await POST(makeRequest({ thinkingLevel: "ultra" }) as never);
 
     expect(res.status).toBe(200);
-    const promptParams = mockState.sendPromptParams[0] as { thinkingLevel?: string };
-    expect(promptParams.thinkingLevel).toBe("medium");
+    expect(promptParams().thinkingLevel).toBe("medium");
   });
 
   it("uses each model's own catalog default", async () => {
@@ -125,7 +122,6 @@ describe("POST /api/agent/code", () => {
     );
 
     expect(res.status).toBe(200);
-    const promptParams = mockState.sendPromptParams[0] as { thinkingLevel?: string };
-    expect(promptParams.thinkingLevel).toBeUndefined();
+    expect(promptParams().thinkingLevel).toBeUndefined();
   });
 });

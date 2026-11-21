@@ -1,0 +1,394 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AddressInfo } from "node:net";
+import { createServer } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+vi.mock("tracing", () => ({
+  isTracingEnabled: () => false,
+  acquireTraceSink: async () => null,
+  releaseTraceSink: async () => {},
+  retainTraceSink: () => async () => {},
+  setTraceSessionId: () => {},
+  runWithTraceContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
+  getTraceLogger: () => ({
+    info: () => {},
+    warn: () => {},
+    error: () => {},
+    debug: () => {},
+    startTimer: () => () => {},
+  }),
+}));
+
+const { startHttpTransport } = await import("../../../src/transports/http");
+const { WorkerClient, WorkerRpcError, workerErrorDetails } = await import(
+  "../../../src/client/worker-client"
+);
+const { sessionRegistry } = await import("../../../src/session/session-registry");
+const { SessionEventLog } = await import("../../../src/agui/event-log");
+const { AguiEventType } = await import("../../../src/agui/agui-event");
+const { createTestWorkerContext } = await import("../../helpers/test-context");
+const { resetWorkerRuntimeConfigForTests } = await import(
+  "../../../src/runtime/runtime-overrides"
+);
+const { WORKER_SCENARIOS, WORKER_SCENARIO_NAMES } = await import(
+  "../../../src/testing/scenario"
+);
+const { expectedHttpStatus, framesText, renderReply } = await import(
+  "../../../src/testing/fixtures"
+);
+
+/**
+ * Protocol conformance of the bridge↔worker seam (ADR 0016).
+ *
+ * Both halves live in this package, so this suite can hold them at once: the
+ * REAL `startHttpTransport` on an ephemeral port, answering over a real socket
+ * (including `writeFetchResponseToNode`'s framing), against the REAL
+ * `WorkerClient`. Every scenario is a `WORKER_SCENARIOS` fixture, so the same
+ * contract is rendered by the MSW adapter the Chatbot's tests consume.
+ *
+ * Scenarios are realized by putting the real worker in the state that produces
+ * them — a seeded session whose queue is armed, a stale cursor epoch, a turn in
+ * flight — never by calling `handleRpc` directly: a direct call would bypass
+ * the status line and the socket, which is exactly where defects 1–3 lived.
+ *
+ * Runtime types (`status`, `id`, `code`, stream shape) are the contract here.
+ * The shared TypeScript types cannot catch an inverted `id` or an error body
+ * framed as a stream; this suite is what does.
+ */
+
+type FixtureName = (typeof WORKER_SCENARIO_NAMES)[number];
+
+let tmp: string;
+let baseUrl: string;
+let ctx: ReturnType<typeof createTestWorkerContext>;
+let server: ReturnType<typeof startHttpTransport>;
+
+beforeAll(async () => {
+  tmp = await mkdtemp(path.join(os.tmpdir(), "rpc-conformance-"));
+
+  const reservation = createServer();
+  await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
+  const { port } = reservation.address() as AddressInfo;
+  await new Promise<void>((resolve) => reservation.close(() => resolve()));
+  baseUrl = `http://127.0.0.1:${port}`;
+
+  ctx = createTestWorkerContext({ artifactsDir: path.join(tmp, "artifacts") });
+  server = startHttpTransport({ port, host: "127.0.0.1", runtimeConfig: ctx.workerConfig });
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+});
+
+afterAll(async () => {
+  server?.close();
+  resetWorkerRuntimeConfigForTests();
+  ctx?.cleanup();
+  await rm(tmp, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  sessionRegistry.clear();
+});
+
+/**
+ * A Pi session shaped like the real one, driven by the test: `prompt()` emits
+ * the events the translator turns into the AG-UI stream.
+ */
+function seedPromptSession(sessionId: string, events: Array<Record<string, unknown>>) {
+  const listeners = new Set<(event: unknown) => void>();
+  const session = {
+    messages: [],
+    isStreaming: false,
+    thinkingLevel: "off",
+    model: { provider: "model-gateway", id: "basicChat" },
+    getAvailableThinkingLevels: () => ["off"],
+    setThinkingLevel: () => {},
+    setModel: async () => {},
+    subscribe: (listener: (event: unknown) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    prompt: async () => {
+      for (const event of events) {
+        for (const listener of [...listeners]) listener(event);
+      }
+    },
+    resourceLoader: {
+      getSkills: () => ({ skills: [] }),
+      getExtensions: () => ({ extensions: [] }),
+      getAppendSystemPrompt: () => [],
+    },
+    systemPrompt: "",
+  };
+  sessionRegistry.set(sessionId, {
+    sessionId,
+    project: "p",
+    runtime: { session } as never,
+    eventLog: new SessionEventLog(),
+  } as never);
+  return session;
+}
+
+/** A session with a turn in flight and one queue slot already armed. */
+function seedBusySession(sessionId: string) {
+  const followUpMessages = ["first instruction"];
+  const session = {
+    isStreaming: true,
+    followUp: vi.fn(async () => {}),
+    getSteeringMessages: () => [],
+    getFollowUpMessages: () => [...followUpMessages],
+  };
+  sessionRegistry.set(sessionId, {
+    sessionId,
+    project: "p",
+    runtime: { session } as never,
+    eventLog: new SessionEventLog(),
+    activeRun: {
+      runId: "r1",
+      startSeq: 1,
+      unsubscribe: () => {},
+      sawTerminal: false,
+    },
+  } as never);
+  return session;
+}
+
+/** A session with in-memory state but no turn (its log has its own epoch). */
+function seedIdleSession(sessionId: string) {
+  sessionRegistry.set(sessionId, {
+    sessionId,
+    project: "p",
+    runtime: { session: { isStreaming: false } } as never,
+    eventLog: new SessionEventLog(),
+  } as never);
+}
+
+/** A session whose turn is running: a Message Edit must be rejected. */
+function seedRunningSession(sessionId: string) {
+  sessionRegistry.set(sessionId, {
+    sessionId,
+    project: "p",
+    runtime: { session: { isStreaming: true } } as never,
+    eventLog: new SessionEventLog(),
+  } as never);
+}
+
+const HAPPY_RUN_EVENTS = [
+  { type: "agent_start" },
+  {
+    type: "tool_execution_start",
+    toolCallId: "tool-call-1",
+    toolName: "bash",
+  },
+  {
+    type: "tool_execution_end",
+    toolCallId: "tool-call-1",
+    toolName: "bash",
+    result: "README.md",
+  },
+  { type: "message_start", message: { role: "assistant" } },
+  {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "There is one file." },
+  },
+  { type: "message_end", message: { role: "assistant" } },
+  { type: "agent_end", willRetry: false, messages: [] },
+];
+
+/**
+ * How each scenario is realized on the real worker. Exhaustive over the fixture
+ * names on purpose: adding a contract scenario without teaching the transport
+ * how to produce it does not compile.
+ */
+const REALIZE = {
+  "happy-run-with-tools": () => seedPromptSession("fixture-session", HAPPY_RUN_EVENTS),
+  "queue-conflict": () => seedBusySession("busy-session"),
+  "epoch-mismatch": () => seedIdleSession("restarted-session"),
+  "session-not-found": () => undefined,
+  "message-edit-rejected": () => seedRunningSession("running-session"),
+} satisfies Record<FixtureName, () => unknown>;
+
+type ClientMethod = "sendPrompt" | "connectToSession" | "followUp";
+
+/** Drives the real client with the fixture's own request. */
+async function callClient(
+  client: InstanceType<typeof WorkerClient>,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  const target = client as unknown as Record<
+    ClientMethod,
+    (input: Record<string, unknown>) => Promise<unknown>
+  >;
+  const call = target[method as ClientMethod];
+  if (typeof call !== "function") {
+    throw new Error(`The conformance suite has no client method for ${method}`);
+  }
+  return call.call(client, params);
+}
+
+async function rawRpc(method: string, params: Record<string, unknown>, id: number) {
+  return fetch(`${baseUrl}/rpc`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", method, params, id }),
+  });
+}
+
+interface WireLine {
+  epoch?: string;
+  seq: number;
+  event: { type: string; [key: string]: unknown };
+}
+
+function parseStream(text: string): WireLine[] {
+  return text
+    .split("\n")
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as WireLine);
+}
+
+describe.each(WORKER_SCENARIO_NAMES)("conformance: %s", (name) => {
+  const fixture = WORKER_SCENARIOS[name];
+
+  beforeEach(() => {
+    REALIZE[name]();
+  });
+
+  it("frames the answer with the status the protocol guarantees, over real HTTP", async () => {
+    const res = await rawRpc(fixture.request.method, fixture.request.params, 42);
+
+    expect(res.status).toBe(expectedHttpStatus(fixture.answer));
+
+    if (fixture.answer.kind === "stream") {
+      expect(res.headers.get("content-type")).toContain("application/x-ndjson");
+      const lines = parseStream(await res.text());
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines[0]!.event.type).toBe(AguiEventType.RUN_STARTED);
+      expect([AguiEventType.RUN_FINISHED, AguiEventType.RUN_ERROR]).toContain(
+        lines.at(-1)!.event.type,
+      );
+      return;
+    }
+
+    expect(res.headers.get("content-type")).toContain("application/json");
+    // The transport's own rendering must equal the toolkit's: one framing, not
+    // two implementations that agree by accident.
+    const expected = renderReply(42, fixture.answer);
+    expect(await res.json()).toEqual(expected.body);
+    // The id the client sent comes back: an inverted or dropped `id` is
+    // type-safe and only observable here.
+    expect((await rawRpc(fixture.request.method, fixture.request.params, 7)).status).toBe(
+      res.status,
+    );
+  });
+
+  it("behaves as the protocol says through the real WorkerClient", async () => {
+    const client = new WorkerClient(baseUrl);
+
+    if (fixture.answer.kind === "result") {
+      const result = await callClient(client, fixture.request.method, fixture.request.params);
+      expect(result).toEqual(fixture.answer.result);
+      return;
+    }
+
+    if (fixture.answer.kind === "error") {
+      const err = await callClient(
+        client,
+        fixture.request.method,
+        fixture.request.params,
+      ).then(
+        () => {
+          throw new Error("expected the client to reject");
+        },
+        (error: unknown) => error,
+      );
+
+      expect(err).toBeInstanceOf(WorkerRpcError);
+      expect(workerErrorDetails(err)).toEqual({
+        code: fixture.answer.code,
+        message: fixture.answer.message,
+      });
+      return;
+    }
+
+    const stream = (await callClient(
+      client,
+      fixture.request.method,
+      fixture.request.params,
+    )) as ReadableStream<Uint8Array>;
+    const lines = parseStream(await new Response(stream).text());
+
+    // Shape of the stream the client hands to the BFF relay: logged AG-UI
+    // events, seq-stamped, opened by RUN_STARTED and closed by a terminal.
+    expect(lines.length).toBeGreaterThan(0);
+    for (const [index, line] of lines.entries()) {
+      expect(typeof line.event.type).toBe("string");
+      expect(line.seq).toBeGreaterThan(0);
+      if (index > 0) expect(line.seq).toBeGreaterThan(lines[index - 1]!.seq);
+    }
+    expect(lines[0]!.event.type).toBe(AguiEventType.RUN_STARTED);
+    expect([AguiEventType.RUN_FINISHED, AguiEventType.RUN_ERROR]).toContain(
+      lines.at(-1)!.event.type,
+    );
+
+    // The fixture's declared event sequence is a subsequence of the real one:
+    // the scenario's promise (a tool ran and answered text) holds in the real
+    // stream, not only in the rendered fixture.
+    const expectedTypes = framesText(
+      fixture.answer.frames,
+    )
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => (JSON.parse(line) as WireLine).event.type);
+    let cursor = 0;
+    for (const type of lines.map((line) => line.event.type)) {
+      if (type === expectedTypes[cursor]) cursor += 1;
+    }
+    expect(cursor).toBe(expectedTypes.length);
+  });
+});
+
+describe("conformance: the transport never frames a failure as a success", () => {
+  it("keeps its single code→status invariant for every error scenario", async () => {
+    for (const name of WORKER_SCENARIO_NAMES) {
+      const fixture = WORKER_SCENARIOS[name];
+      if (fixture.answer.kind !== "error") continue;
+      sessionRegistry.clear();
+      REALIZE[name]();
+
+      const res = await rawRpc(fixture.request.method, fixture.request.params, 1);
+
+      expect(res.status, name).toBe(expectedHttpStatus(fixture.answer));
+      expect(res.status, name).not.toBe(200);
+      const body = (await res.json()) as { jsonrpc: string; id: number; error: { code: number } };
+      expect(body.jsonrpc).toBe("2.0");
+      expect(body.id).toBe(1);
+      expect(body.error.code).toBe(fixture.answer.code);
+    }
+  });
+
+  it("answers a prompt for an unknown session with 404 instead of an empty 200 stream", async () => {
+    const res = await rawRpc("sendPrompt", { sessionId: "nope", prompt: "hi" }, 9);
+
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toMatchObject({ id: 9, error: { code: 404 } });
+  });
+
+  it("keeps serving after rejecting a pre-stream failure", async () => {
+    sessionRegistry.clear();
+    REALIZE["epoch-mismatch"]();
+
+    const rejected = await rawRpc(
+      "connectToSession",
+      WORKER_SCENARIOS["epoch-mismatch"].request.params,
+      1,
+    );
+    const healthy = await rawRpc("getSessionStatus", { sessionId: "restarted-session" }, 2);
+
+    expect(rejected.status).toBe(409);
+    expect(healthy.status).toBe(200);
+    expect(await healthy.json()).toMatchObject({ id: 2, result: { running: false } });
+  });
+});

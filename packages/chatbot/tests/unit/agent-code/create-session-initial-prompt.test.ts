@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createCancelTracker, loggedFrames, rpcErrorReply, rpcStream } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("@/lib/features/auth/auth-config", () => ({
   auth: async () => ({ user: { id: "user-1" } }),
@@ -44,34 +46,11 @@ vi.mock("@/lib/infrastructure/ai/catalog", async () => {
   };
 });
 
-const state = vi.hoisted(() => ({
-  initParams: [] as unknown[],
-  sendParams: [] as unknown[],
-  streamCancelled: false,
+const state = {
   savedLabel: null as string | null,
-  sendRejects: false,
   deleteCalls: [] as Array<{ userId: string; sessionId: string }>,
-}));
-
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async initializeSession(params: unknown) {
-      state.initParams.push(params);
-      return { sessionId: "s1" };
-    }
-    async sendPrompt(params: unknown) {
-      if (state.sendRejects) {
-        throw new Error("Worker unreachable");
-      }
-      state.sendParams.push(params);
-      return {
-        cancel: async () => {
-          state.streamCancelled = true;
-        },
-      };
-    }
-  },
-}));
+  sendFails: false,
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   createSession: vi.fn(async () => ({
@@ -91,14 +70,46 @@ vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(),
 }));
 
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { createCodingAgentSession } from "@/lib/features/code/actions";
 
+/**
+ * The worker is substituted at its HTTP seam (ADR 0016): MSW answers
+ * `POST <worker>/rpc` and the action, the `WorkerClient` and the session store
+ * run for real.
+ *
+ * The initial turn is detached — the action cancels the run stream so it can
+ * return at once while the turn keeps running in the worker. The scenario's
+ * `cancelTracker` is how that closure is observed from outside the package;
+ * the fake stream is paced so the reply is still open when the action walks
+ * away.
+ */
+const worker = setupWorkerHarness();
+
+let scenario: WorkerScenario;
+let cancelTracker: ReturnType<typeof createCancelTracker>;
+
 beforeEach(() => {
-  state.initParams = [];
-  state.sendParams = [];
-  state.streamCancelled = false;
   state.savedLabel = null;
+  state.deleteCalls = [];
+  state.sendFails = false;
+  cancelTracker = createCancelTracker();
+  scenario = worker.use({
+    responders: {
+      sendPrompt: () =>
+        state.sendFails
+          ? rpcErrorReply(-32603, "Worker unreachable")
+          : rpcStream(
+              loggedFrames([{ type: "RUN_STARTED" }], { delayMs: 60_000 }),
+              { onCancel: cancelTracker.onCancel },
+            ),
+    },
+  });
 });
+
+function calls(method: string) {
+  return scenario.calls.filter((call) => call.method === method);
+}
 
 describe("createCodingAgentSession", () => {
   it("creates the row and starts the detached run with the initial prompt", async () => {
@@ -110,7 +121,7 @@ describe("createCodingAgentSession", () => {
 
     expect(result.sessionId).toBe("s1");
 
-    const init = state.initParams[0] as {
+    const init = calls("initializeSession")[0]!.params as {
       sessionId: string;
       project: string;
       modelId?: string;
@@ -122,7 +133,7 @@ describe("createCodingAgentSession", () => {
     expect(init.modelId).toBe("canProduceReasoning");
     expect(init._traceRunId).toBeTruthy();
 
-    const send = state.sendParams[0] as {
+    const send = calls("sendPrompt")[0]!.params as {
       sessionId: string;
       prompt: string;
       modelId?: string;
@@ -137,7 +148,8 @@ describe("createCodingAgentSession", () => {
 
     // The request's stream is cancelled so the action returns immediately,
     // but the worker turn keeps running (detached); events stay in its log.
-    expect(state.streamCancelled).toBe(true);
+    await cancelTracker.whenCancelled;
+    expect(cancelTracker.cancelled).toBe(true);
   });
 
   it("labels the session with the first line of the prompt", async () => {
@@ -148,20 +160,18 @@ describe("createCodingAgentSession", () => {
   it("skips the worker entirely when no initial prompt is given", async () => {
     const result = await createCodingAgentSession("p");
     expect(result.sessionId).toBe("s1");
-    expect(state.initParams).toHaveLength(0);
-    expect(state.sendParams).toHaveLength(0);
+    expect(calls("initializeSession")).toHaveLength(0);
+    expect(calls("sendPrompt")).toHaveLength(0);
     expect(state.savedLabel).toBeNull();
   });
 
   it("deletes the session row when startInitialRun fails and rethrows", async () => {
-    state.sendRejects = true;
+    state.sendFails = true;
 
     await expect(
       createCodingAgentSession("p", "basicChat", "# Fail"),
     ).rejects.toThrow("Worker unreachable");
 
-    expect(state.deleteCalls).toEqual([
-      { userId: "user-1", sessionId: "s1" },
-    ]);
+    expect(state.deleteCalls).toEqual([{ userId: "user-1", sessionId: "s1" }]);
   });
 });

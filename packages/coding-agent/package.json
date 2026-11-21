@@ -23,6 +23,7 @@
     "./replay-compaction": "./src/agui/replay-compaction.ts",
     "./session-manager": "./src/session/session-manager.ts",
     "./subagent-collector": "./src/subagent/subagent-collector.ts",
+    "./testing": "./src/testing/index.ts",
     "./transports/http": "./src/transports/http.ts",
     "./turn-git-state": "./src/session/turn-git-state.ts",
     "./agui/event-log": "./src/agui/event-log.ts",
@@ -52,6 +53,7 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^0.85.1",
     "config": "workspace:*",
+    "msw": "^2.12.10",
     "nunjucks": "^3.2.4",
     "tracing": "workspace:*",
     "typebox": "1.1.38"
@@ -74,7 +76,6 @@
   "devDependencies": {
     "@ai-chatbot/model-gateway-testing": "workspace:*",
     "@types/nunjucks": "^3.2.6",
-    "msw": "^2.12.10",
     "vitest": "^4.0.18"
   }
 }

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { rpcStream } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
@@ -32,12 +34,10 @@ vi.mock("tracing", () => ({
 const mockState: {
   dbSession: { project: string; label?: string | null };
   labelCalls: unknown[];
-  sendPromptParams: unknown[];
-} = vi.hoisted(() => ({
+} = {
   dbSession: { project: "p", label: null },
   labelCalls: [],
-  sendPromptParams: [],
-}));
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(() => Promise.resolve(mockState.dbSession)),
@@ -48,23 +48,8 @@ vi.mock("@/lib/features/code/session-store", () => ({
   }),
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async initializeSession() {
-      return { sessionId: "s" };
-    }
-    async sendPrompt(params: unknown) {
-      mockState.sendPromptParams.push(params);
-      return new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    }
-  },
-}));
-
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { POST } from "@/app/(chat)/api/agent/code/route";
 import {
   promptTextFromContent,
@@ -73,11 +58,19 @@ import {
 } from "@/lib/features/code/run-request-messages";
 
 /**
- * The route reads the PUBLIC Model Gateway catalog (model validation and the
- * thinking-level default): a real Gateway HTTP call, answered in-process by MSW
- * with the consumer catalog. No gateway listens on `:4001`.
+ * Both seams the route touches are answered in-process by their providers'
+ * toolkits: the PUBLIC Model Gateway catalog through `setupGatewayHarness` and
+ * the worker RPC through `setupWorkerHarness` (ADR 0016). The route and the
+ * `WorkerClient` run for real; nothing listens on a port.
  */
 const gateway = setupGatewayHarness();
+const worker = setupWorkerHarness(gateway.server);
+
+let scenario: WorkerScenario;
+
+function sendPromptCalls() {
+  return scenario.calls.filter((call) => call.method === "sendPrompt");
+}
 
 function makeRequest(messages: RequestMessage[]) {
   return new Request("http://test/api/agent/code", {
@@ -99,7 +92,8 @@ beforeEach(async () => {
   await gateway.use();
   mockState.dbSession = { project: "p", label: null };
   mockState.labelCalls = [];
-  mockState.sendPromptParams = [];
+  // A run with no events: this suite is about what the route forwards.
+  scenario = worker.use({ responders: { sendPrompt: () => rpcStream([]) } });
 });
 
 describe("promptTextFromContent", () => {
@@ -182,8 +176,11 @@ describe("POST /api/agent/code with attachments", () => {
     expect(res.status).toBe(200);
     await res.text();
 
-    expect(mockState.sendPromptParams).toHaveLength(1);
-    const params = mockState.sendPromptParams[0] as { prompt: string; messages: RequestMessage[] };
+    expect(sendPromptCalls()).toHaveLength(1);
+    const params = sendPromptCalls()[0]!.params as {
+      prompt: string;
+      messages: RequestMessage[];
+    };
     expect(params.prompt).toBe("look at this");
     expect(params.messages[0]!.content).toEqual(messages[0]!.content);
   });
