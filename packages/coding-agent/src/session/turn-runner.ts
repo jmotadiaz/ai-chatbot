@@ -166,6 +166,9 @@ export class TurnRunner {
    * `resolve` runs inside the stream's start so setup failures (access
    * guard, cursor epoch mismatch) surface as stream errors, not JSON-RPC
    * errors; returning null closes the stream quietly (session not found).
+   * `summaryFields` rides along on the stream summary: the turn's structural
+   * diagnostics (counts, lengths, paths) are emitted once, with the stream they
+   * belong to, instead of in a separate `debug.*` event.
    */
   private createEventStream(
     label: string,
@@ -177,6 +180,7 @@ export class TurnRunner {
       prelude: LoggedAguiEvent[];
       events: LoggedAguiEvent[];
     } | null,
+    summaryFields?: Record<string, unknown>,
   ): ReadableStream<Uint8Array> {
     const log = getTraceLogger("worker");
     const encoder = new TextEncoder();
@@ -199,6 +203,7 @@ export class TurnRunner {
         enqueueErrorCount,
         eventCounts,
         eventLogLastSeq: eventLog?.lastSeq ?? 0,
+        ...summaryFields,
       });
     };
 
@@ -604,50 +609,39 @@ export class TurnRunner {
       }
     }
 
-    const s = entry.runtime.session as unknown as {
+    // Structural turn diagnostics only: the worker's trace vocabulary is counts,
+    // lengths and paths, never prompt text. The system prompt, the outgoing
+    // prompt and the appended system prompts are user content (a `.prompty`
+    // renders the caller's values into them), so only their sizes travel; the
+    // surviving fields ride on the turn's stream summary instead of a
+    // separate `debug.*` event. Provider composition details (Gateway base URL,
+    // provider compat flags) stay out of the trace for the same reason.
+    const session = entry.runtime.session as unknown as {
       thinkingLevel?: string;
       model?: {
         id?: string;
         api?: string;
         reasoning?: boolean;
         provider?: string;
-        baseUrl?: string;
-        compat?: unknown;
       };
+      systemPrompt?: string;
     };
-    log.info("debug.agent_state", {
-      sessionId,
-      thinkingLevel: s.thinkingLevel,
-      modelId: s.model?.id,
-      api: s.model?.api,
-      reasoning: s.model?.reasoning,
-      provider: s.model?.provider,
-      baseUrl: s.model?.baseUrl,
-      compat: s.model?.compat,
-    });
-
-    const loadedSkills = entry.runtime.services?.resourceLoader?.getSkills().skills ?? [];
-    log.info("debug.skills_state", {
-      sessionId,
-      skillCount: loadedSkills.length,
-      skillPaths: loadedSkills.map((skill) => skill.filePath),
-    });
-
-    {
-      const sysPrompt = entry.runtime.session.systemPrompt ?? "";
-      const rl = entry.runtime.services?.resourceLoader;
-      log.info("debug.prompt_bootstrap_before", {
-        sessionId,
-        runId,
-        systemPromptLengthBefore: sysPrompt.length,
-        systemPromptPreviewBefore: sysPrompt.slice(0, 300),
-        promptLength: prompt.length,
-        promptPreview: prompt.slice(0, 300),
-        skillCount: loadedSkills.length,
-        extensionCount: rl?.getExtensions().extensions.length ?? 0,
-        appendSystemPrompt: rl?.getAppendSystemPrompt() ?? [],
-      });
-    }
+    const resourceLoader = entry.runtime.services?.resourceLoader;
+    const skillPaths = (resourceLoader?.getSkills().skills ?? []).map(
+      (skill) => skill.filePath,
+    );
+    const turnDiagnostics = {
+      thinkingLevel: session.thinkingLevel,
+      modelId: session.model?.id,
+      api: session.model?.api,
+      reasoning: session.model?.reasoning,
+      provider: session.model?.provider,
+      systemPromptLengthBefore: session.systemPrompt?.length ?? 0,
+      promptLength: prompt.length,
+      skillCount: skillPaths.length,
+      skillPaths,
+      extensionCount: resourceLoader?.getExtensions().extensions.length ?? 0,
+    };
 
     if (options?.branchFromMessageId) {
       await this.rewindForMessageEdit(entry, sessionId, runId, options.branchFromMessageId);
@@ -665,6 +659,7 @@ export class TurnRunner {
       "session.prompt_stream.summary",
       afterSeq,
       () => ({ entry, eventLog, prelude: [], events: eventLog.readAfter(afterSeq) }),
+      turnDiagnostics,
     );
   }
 
