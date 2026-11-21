@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { rpcResult } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
@@ -13,30 +15,33 @@ vi.mock("@/lib/features/auth/with-auth/handler", () => ({
 const mockState: {
   dbSession: Record<string, unknown> | undefined;
   thinking: { level: string; levels: string[] } | null;
-  getParams: unknown[];
-} = vi.hoisted(() => ({
+} = {
   dbSession: undefined,
   thinking: null,
-  getParams: [] as unknown[],
-}));
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(async () => mockState.dbSession),
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async getSessionThinkingLevel(params: unknown) {
-      mockState.getParams.push(params);
-      return { thinking: mockState.thinking };
-    }
-  },
-}));
-
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { GET } from "@/app/(chat)/api/agent/code/sessions/[sessionId]/thinking-level/route";
+
+/**
+ * The worker is substituted at its HTTP seam (ADR 0016): MSW answers
+ * `POST <worker>/rpc` and the route, the `WorkerClient` and the session store
+ * run for real. The double is provider-owned (`coding-agent/testing`).
+ */
+const worker = setupWorkerHarness();
+
+let scenario: WorkerScenario;
 
 function makeGetRequest() {
   return new Request("http://test/api/agent/code/sessions/s1/thinking-level");
+}
+
+function thinkingLevelCall() {
+  return scenario.calls.find((call) => call.method === "getSessionThinkingLevel");
 }
 
 beforeEach(() => {
@@ -46,7 +51,11 @@ beforeEach(() => {
     modelId: "Deepseek v4 Pro",
   };
   mockState.thinking = null;
-  mockState.getParams = [];
+  scenario = worker.use({
+    responders: {
+      getSessionThinkingLevel: () => rpcResult({ thinking: mockState.thinking }),
+    },
+  });
 });
 
 describe("GET /api/agent/code/sessions/[sessionId]/thinking-level", () => {
@@ -59,7 +68,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/thinking-level", () => {
     expect(await res.json()).toEqual({
       thinking: { level: "high", levels: ["off", "high", "xhigh"] },
     });
-    expect(mockState.getParams[0]).toEqual({
+    expect(thinkingLevelCall()?.params).toEqual({
       sessionId: "s1",
       project: "p",
     });
@@ -78,5 +87,6 @@ describe("GET /api/agent/code/sessions/[sessionId]/thinking-level", () => {
     const res = await GET(makeGetRequest() as never);
 
     expect(res.status).toBe(404);
+    expect(scenario.calls).toHaveLength(0);
   });
 });

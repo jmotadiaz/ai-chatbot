@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { rpcErrorReply, rpcStream } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
@@ -31,11 +33,11 @@ vi.mock("tracing", () => ({
 
 const mockState: {
   dbSession: { project: string; label?: string | null };
-  sendPromptParams: Array<Record<string, unknown>>;
-} = vi.hoisted(() => ({
+  rejectPrompt: string | undefined;
+} = {
   dbSession: { project: "p", label: "first question" },
-  sendPromptParams: [],
-}));
+  rejectPrompt: undefined,
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(() => Promise.resolve(mockState.dbSession)),
@@ -43,26 +45,14 @@ vi.mock("@/lib/features/code/session-store", () => ({
   updateSessionLabel: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async initializeSession() {
-      return { sessionId: "s" };
-    }
-    async sendPrompt(params: Record<string, unknown>) {
-      mockState.sendPromptParams.push(params);
-      return new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close();
-        },
-      });
-    }
-  },
-}));
-
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { POST } from "@/app/(chat)/api/agent/code/route";
 
 const gateway = setupGatewayHarness();
+const worker = setupWorkerHarness(gateway.server);
+
+let scenario: WorkerScenario;
 
 function makeRequest(forwardedProps: Record<string, unknown>) {
   return new Request("http://test/api/agent/code", {
@@ -85,10 +75,29 @@ function makeRequest(forwardedProps: Record<string, unknown>) {
   });
 }
 
+function sendPromptCalls() {
+  return scenario.calls.filter((call) => call.method === "sendPrompt");
+}
+
+function sendPromptParams(index = 0) {
+  return sendPromptCalls()[index]!.params as {
+    prompt?: string;
+    branchFromMessageId?: string;
+  };
+}
+
 beforeEach(async () => {
   await gateway.use();
   mockState.dbSession = { project: "p", label: "first question" };
-  mockState.sendPromptParams = [];
+  mockState.rejectPrompt = undefined;
+  scenario = worker.use({
+    responders: {
+      sendPrompt: () =>
+        mockState.rejectPrompt
+          ? rpcErrorReply(409, mockState.rejectPrompt)
+          : rpcStream([]),
+    },
+  });
 });
 
 describe("POST /api/agent/code with a Message Edit", () => {
@@ -96,19 +105,18 @@ describe("POST /api/agent/code with a Message Edit", () => {
     const response = await POST(makeRequest({ branchFromMessageId: "u2" }));
 
     expect(response.status).toBe(200);
-    expect(mockState.sendPromptParams).toHaveLength(1);
-    const [params] = mockState.sendPromptParams;
+    expect(sendPromptCalls()).toHaveLength(1);
     // One atomic call: the rewind travels with the prompt, never as a
     // separate RPC (ADR 0015).
-    expect(params!.branchFromMessageId).toBe("u2");
+    expect(sendPromptParams().branchFromMessageId).toBe("u2");
     // The prompt is still the tail message's text, unchanged by the branch.
-    expect(params!.prompt).toBe("edited second question");
+    expect(sendPromptParams().prompt).toBe("edited second question");
   });
 
   it("forwards no branch when there is no Message Edit", async () => {
     await POST(makeRequest({}));
 
-    expect(mockState.sendPromptParams[0]!.branchFromMessageId).toBeUndefined();
+    expect(sendPromptParams().branchFromMessageId).toBeUndefined();
   });
 
   it("rejects a malformed branchFromMessageId instead of forwarding a silent no-op", async () => {
@@ -118,6 +126,20 @@ describe("POST /api/agent/code with a Message Edit", () => {
     const notString = await POST(makeRequest({ branchFromMessageId: 42 }));
     expect(notString.status).toBe(400);
 
-    expect(mockState.sendPromptParams).toHaveLength(0);
+    expect(sendPromptCalls()).toHaveLength(0);
+  });
+
+  it("answers a pre-stream rejection with the worker's own status and message", async () => {
+    // Editing a message while a turn is running: the worker rejects before the
+    // stream exists, so the route must not start an SSE run (ticket 06).
+    mockState.rejectPrompt = "Cannot edit a message while the agent is running";
+
+    const response = await POST(makeRequest({ branchFromMessageId: "u2" }));
+
+    expect(response.status).toBe(409);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(await response.json()).toEqual({
+      error: "Cannot edit a message while the agent is running",
+    });
   });
 });

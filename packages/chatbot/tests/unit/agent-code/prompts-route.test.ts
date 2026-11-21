@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { rpcErrorReply, rpcResult } from "coding-agent/testing";
+import type { WorkerScenario } from "coding-agent/testing";
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
@@ -10,13 +12,12 @@ vi.mock("@/lib/features/auth/with-auth/handler", () => ({
       ),
 }));
 
-const mockState = vi.hoisted(() => ({
+const mockState = {
   dbSession: undefined as Record<string, unknown> | undefined,
   sessions: [] as { sessionId: string; label: string | null }[],
   prompts: [] as unknown[],
-  rpcCalls: [] as unknown[],
-  workerError: undefined as Error | undefined,
-}));
+  workerError: undefined as string | undefined,
+};
 
 vi.mock("@/lib/features/code/session-store", () => ({
   getSession: vi.fn(async () => mockState.dbSession),
@@ -26,23 +27,24 @@ vi.mock("@/lib/features/code/session-store", () => ({
   })),
 }));
 
-vi.mock("coding-agent/client", () => ({
-  WorkerClient: class {
-    async initializeSession(params: unknown) {
-      mockState.rpcCalls.push(["initializeSession", params]);
-    }
-    async getSessionPrompts(params: unknown) {
-      mockState.rpcCalls.push(["getSessionPrompts", params]);
-      if (mockState.workerError) throw mockState.workerError;
-      return { prompts: mockState.prompts };
-    }
-  },
-}));
-
+import { setupWorkerHarness } from "../../helpers/worker-harness";
 import { GET } from "@/app/(chat)/api/agent/code/sessions/[sessionId]/prompts/route";
+
+/**
+ * The worker is substituted at its HTTP seam (ADR 0016): MSW answers
+ * `POST <worker>/rpc` and the route, the `WorkerClient` and the session store
+ * run for real.
+ */
+const worker = setupWorkerHarness();
+
+let scenario: WorkerScenario;
 
 function makeRequest() {
   return new Request("http://test/api/agent/code/sessions/s1/prompts");
+}
+
+function calls(method: string) {
+  return scenario.calls.filter((call) => call.method === method);
 }
 
 beforeEach(() => {
@@ -52,8 +54,15 @@ beforeEach(() => {
     { sessionId: "s2", label: "Session B" },
   ];
   mockState.prompts = [{ name: "code-review-session" }];
-  mockState.rpcCalls = [];
   mockState.workerError = undefined;
+  scenario = worker.use({
+    responders: {
+      getSessionPrompts: () =>
+        mockState.workerError
+          ? rpcErrorReply(-32603, mockState.workerError)
+          : rpcResult({ prompts: mockState.prompts }),
+    },
+  });
 });
 
 describe("GET /api/agent/code/sessions/[sessionId]/prompts", () => {
@@ -73,9 +82,14 @@ describe("GET /api/agent/code/sessions/[sessionId]/prompts", () => {
   it("initializes the worker session with the db project before listing prompts", async () => {
     await GET(makeRequest() as never);
 
-    expect(mockState.rpcCalls[0]).toEqual([
+    expect(calls("initializeSession")[0]?.params).toEqual({
+      userId: "user-1",
+      sessionId: "s1",
+      project: "p",
+    });
+    expect(scenario.calls.map((call) => call.method)).toEqual([
       "initializeSession",
-      { userId: "user-1", sessionId: "s1", project: "p" },
+      "getSessionPrompts",
     ]);
   });
 
@@ -86,14 +100,18 @@ describe("GET /api/agent/code/sessions/[sessionId]/prompts", () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ prompts: [], sessions: [] });
+    expect(scenario.calls).toHaveLength(0);
   });
 
   it("returns 400 with the worker error message when the worker call fails", async () => {
-    mockState.workerError = new Error("worker exploded");
+    mockState.workerError = "worker exploded";
 
     const res = await GET(makeRequest() as never);
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "worker exploded" });
+    const body = (await res.json()) as { error: string };
+    // The route forwards `err.message` verbatim; the client prefixes worker
+    // failures, so only the worker's own text is asserted here.
+    expect(body.error).toContain("worker exploded");
   });
 });

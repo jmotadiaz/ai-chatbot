@@ -190,3 +190,40 @@ condition a scenario cannot express — a responder is synchronous, so a respons
 slower than a feature's timeout needs an ad-hoc MSW handler. Persisted state uses `setupTestDb()` (PGlite
 in memory), so these tests need neither a PostgreSQL container nor a gateway
 listening on `:4001`.
+
+### Social unit tests at the worker seam
+
+The same shape covers the BFF→worker boundary. `tests/helpers/worker-harness.ts`
+(`setupWorkerHarness(server?)`) installs one worker scenario per test — the
+provider-owned toolkit `coding-agent/testing`, exported by the package that owns
+the `/rpc` protocol — then the test exercises the route or action through its
+public interface and audits `scenario.calls`:
+
+```ts
+const worker = setupWorkerHarness();
+
+it("forwards the level the prompt carries", async () => {
+  const scenario = worker.use({
+    responders: { sendPrompt: () => rpcStream(loggedFrames([...])) },
+  });
+  await POST(request);
+  expect(scenario.calls.find((c) => c.method === "sendPrompt")?.params).toMatchObject({
+    thinkingLevel: "low",
+  });
+});
+```
+
+The BFF route, the `WorkerClient` and the AG-UI relay all run for real; only the
+worker's answer is double. Never `vi.mock("coding-agent/client")`: a module mock
+replaces the client the seam is being tested through, so a framing defect in it
+(missing status, inverted `id`, a pre-stream failure rendered as a `200` stream)
+stays invisible. Error framing is asserted against the worker's own statuses
+(`coding-agent/protocol`'s `rpcErrorHttpStatus`), which the toolkit applies.
+
+- A test that needs both seams passes the gateway harness's server:
+  `setupWorkerHarness(gateway.server)`. One `setupServer` per file; two would
+  shadow each other.
+- `worker.server.use(http.post("*/rpc", () => HttpResponse.error()))` is the
+  escape hatch for a transport failure, which no scenario can express.
+- Detached turns (`startInitialRun` cancels the run stream) are asserted with
+  `createCancelTracker()` + `rpcStream(frames, { onCancel: tracker.onCancel })`.

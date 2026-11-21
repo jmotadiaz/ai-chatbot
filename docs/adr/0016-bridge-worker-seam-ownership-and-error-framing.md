@@ -170,7 +170,11 @@ nuance, because here the provider also ships the client:
   which are in-band — can only be asserted where both halves can be held at once: the real
   `startHttpTransport` on an ephemeral port against the real `WorkerClient`, inside this package.
   A consumer asserting that would be asserting the provider's implementation, not its own
-  behaviour, and could never be run by the provider.
+  behaviour, and could never be run by the provider. The scenarios are declared once as data
+  (`createWorkerScenario`, `WORKER_SCENARIOS`) and published as the `coding-agent/testing`
+  subpath, which renders them as MSW handlers for the consumer and (ticket 07) as a standalone
+  server; the conformance suite realizes each fixture by putting the real worker in the state
+  that produces it.
 - **Consumer journeys belong to the Chatbot.** What a `409` means for the user (reset the cursor,
   show the banner, keep the draft) is chatbot behaviour, asserted in the Chatbot's own suite
   against its own HTTP seam (MSW at the BFF's `fetch`, the real client and relay) and in its E2E
@@ -218,7 +222,8 @@ shared scenario *format* is not a shared scenario *registry*.
 - **The in-app worker stub now diverges more** (it answers `200` for unknown methods and knows no
   error paths); it is replaced by the provider's standalone scenario server in ticket 07.
 - **`coding-agent/protocol` joins the package's public surface** with `./client`, and both are in
-  scope of the export collapse of ticket 08.
+  scope of the export collapse of ticket 08. The test-only `coding-agent/testing` entry ships with
+  them and is the only place the scenario catalogue lives.
 
 ## Related
 

@@ -52,6 +52,45 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
     `tracing`, the filesystem sandbox (`createTestWorkerContext()`) and the
     worker's own HTTP transport. The Chatbot E2E suite keeps its Worker stub and
     does not cover the real chatbot↔Worker assembly.
+### Bridge RPC seam (`coding-agent/testing`)
+
+The `POST /rpc` contract between the Chatbot's BFF and this worker has one
+provider-owned toolkit, `src/testing/` (exported as the `coding-agent/testing`
+subpath), mirroring `@ai-chatbot/model-gateway-testing`:
+
+- **Scenarios are data, not transports.** `createWorkerScenario()` collects one
+  responder per RPC method and records what arrived (`calls`, `requests`);
+  `WORKER_SCENARIOS` holds the named contract fixtures (happy run with tools,
+  queue conflict → `409`, epoch mismatch → `409`, session not found → `404`,
+  Message Edit rejected → `409`). Each answer is a `WorkerScenarioReply`
+  (`rpcResult`/`rpcErrorReply`/`rpcStream`) and is rendered by `renderReply`.
+  The error status always comes from `rpcErrorHttpStatus`, never from the
+  scenario, so a fixture cannot disagree with the transport about a code.
+- **Only `src/testing/msw.ts` imports `msw`.** Consumers own
+  `setupServer(...)` lifecycle and install a scenario with
+  `server.use(...createWorkerHandlers(scenario.handle))`; the handlers are scoped
+  to `POST */rpc`,
+  so the Gateway's `/v1/*` is never captured. `renderMswResponse` is the escape
+  hatch for what a scenario deliberately cannot express (a transport failure).
+  The entry never imports `node:*`; the standalone server lands in ticket 07.
+- **Protocol conformance is proven here**, in
+  `tests/unit/conformance/rpc-conformance.test.ts`: per scenario, the REAL
+  `startHttpTransport` on an ephemeral port answers the REAL `WorkerClient` over
+  a real socket. Scenarios are produced by putting the runtime in the state that
+  causes them (armed queue, stale cursor epoch, running turn) — never by calling
+  `handleRpc` directly, which would bypass the status line the defects lived in.
+  When you add an RPC or an error code, extend the fixtures: the conformance
+  table is exhaustive over `WORKER_SCENARIO_NAMES` and will not compile without
+  a realization for the new scenario.
+- **The Chatbot consumes it** through `tests/helpers/worker-harness.ts`
+  (`setupWorkerHarness(server?)`), which replaces the old
+  `vi.mock("coding-agent/client")` doubles: the BFF route, `WorkerClient` and
+  the AG-UI relay all run for real, and the double answers from outside the
+  package. Pass the Gateway harness's `server` when a test needs both seams.
+  When a test must observe the consumer closing a stream without reading it
+  (a detached turn), pass `rpcStream(frames, { onCancel: tracker.onCancel })`
+  with a `createCancelTracker()`.
+
 - Worker tests all belong to the **self-contained default profile**
   (`pnpm --filter coding-agent test:unit`, part of the root `pnpm test:unit`):
   one unit category under `tests/unit/`, no external PostgreSQL and no canonical
