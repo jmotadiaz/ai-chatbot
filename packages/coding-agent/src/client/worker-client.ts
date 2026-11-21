@@ -12,7 +12,29 @@
  */
 import { getTraceLogger } from "tracing";
 import type { ThinkingLevel } from "config";
-import type { PendingQueues } from "../session/pending-queues";
+import {
+  readRpcErrorBody,
+  type Cursor,
+  type PendingQueues,
+  type RpcRequest,
+  type RpcResponse,
+} from "../protocol";
+
+/**
+ * The wire shapes are declared once, by the protocol module (ADR 0016); they
+ * are re-exported here so the client stays the single import a consumer needs.
+ */
+export type {
+  Cursor,
+  PendingQueues,
+  RpcErrorObject,
+  RpcRequest,
+  RpcResponse,
+} from "../protocol";
+
+/** Pre-`protocol` names, kept for existing importers. */
+export type JsonRpcRequest = RpcRequest;
+export type JsonRpcResponse<T = unknown> = RpcResponse<T>;
 
 export interface WorkerModel {
   providerId: string;
@@ -48,26 +70,16 @@ export interface SessionSummary {
   label: string | null;
 }
 
-export interface JsonRpcRequest {
-  jsonrpc: "2.0";
-  method: string;
-  params: unknown;
-  id: number;
-}
-
-export interface JsonRpcResponse<T = unknown> {
-  jsonrpc: "2.0";
-  result?: T;
-  error?: { code: number; message: string };
-  id: number;
-}
-
 /**
- * A worker-side JSON-RPC failure with its code preserved (409 = the
- * single-pending conflict from `followUp`/`steer`). Callers read the
- * code via `workerErrorDetails` to pick the matching HTTP status and
- * surface the worker's own message verbatim — never wrapped in a generic
- * status line (US8/US18).
+ * A worker-side JSON-RPC failure with its code preserved: an `RpcErrorCode`
+ * from the protocol (`409` = the single-pending conflict from
+ * `followUp`/`steer`, `404` = missing session, `-32602` = invalid params).
+ * Callers read the code via `workerErrorDetails` to pick the matching HTTP
+ * status and surface the worker's own message verbatim — never wrapped in a
+ * generic status line (US8/US18).
+ *
+ * `code` stays `number`: a failing worker may still be an older build whose
+ * code this client does not know.
  */
 export class WorkerRpcError extends Error {
   readonly code: number;
@@ -108,10 +120,8 @@ export interface WorkerSnapshotMessage {
   name?: string;
 }
 
-export interface WorkerSessionCursor {
-  epoch: string;
-  seq: number;
-}
+/** Pre-`protocol` name for the wire cursor, kept for existing importers. */
+export type WorkerSessionCursor = Cursor;
 
 export interface WorkerSessionSnapshot {
   messages: Array<{
@@ -121,7 +131,7 @@ export interface WorkerSessionSnapshot {
     toolCalls?: unknown;
     toolCallId?: string;
   }>;
-  cursor: WorkerSessionCursor | null;
+  cursor: Cursor | null;
   running: boolean;
   /** Mirrors the worker snapshot's pending queues (ticket 04); optional for old workers. */
   pending?: PendingQueues;
@@ -201,6 +211,13 @@ export class WorkerClient {
     if (!res.ok) {
       log.error("rpc.http_error", { method, params: traceParams, status: res.status, statusText: res.statusText });
       stop();
+      // Every worker error now carries a real HTTP status, so a non-2xx answer
+      // may still be a JSON-RPC error with the worker's own code and message.
+      // Re-throw that instead of a status line the caller cannot map.
+      const rpcError = await readRpcErrorBody(res);
+      if (rpcError) {
+        throw new WorkerRpcError(rpcError.message, rpcError.code);
+      }
       throw new Error(`Worker request failed: ${res.status} ${res.statusText}`);
     }
 
@@ -325,6 +342,14 @@ export class WorkerClient {
     if (!res.ok) {
       log.error("rpc.http_error", { method: "connectToSession", params: traceParams, status: res.status });
       stop();
+      // A pre-stream failure (a stale cursor epoch is answered `409` before the
+      // stream exists, ADR 0016) arrives as a JSON-RPC error body on a non-2xx
+      // status: keep its code so the caller branches on the code, never on the
+      // message text.
+      const rpcError = await readRpcErrorBody(res);
+      if (rpcError) {
+        throw new WorkerRpcError(rpcError.message, rpcError.code);
+      }
       throw new Error(`Worker request failed: ${res.status}`);
     }
     if (!res.body) {

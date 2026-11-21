@@ -2,39 +2,27 @@
 
 import type { BaseEvent } from "@ag-ui/client";
 import { isQueueUpdateCustom, type AguiEvent } from "coding-agent/agui/event";
-import type { PendingQueues } from "./types";
-
-export type { PendingQueues };
+import {
+  emptyPendingQueues,
+  pendingQueuesOf,
+  stringArrayOf,
+  type PendingQueues,
+} from "coding-agent/protocol";
 
 /**
  * Shared pending-queue helpers for the steering-mid-turn flow (chatbot
- * side). Mirrors the worker's `pending-queues.ts` over the same JSON shape:
- * the queue-update event and the snapshot are the sources of truth for the
- * raw queues, and every surface (chip, steering bubble) derives its own text
- * from that one value.
+ * side). The queue-update event and the snapshot are the sources of truth for
+ * the raw queues, and every surface (chip, steering bubble) derives its own
+ * text from that one value.
+ *
+ * The wire shape and its coercion helpers are the worker's own, imported from
+ * `coding-agent/protocol` (ADR 0016): this module is no longer a hand-kept
+ * mirror of the worker's `pending-queues.ts`, only the client-side predicates
+ * built on top of the shared value.
  */
 
-/** Defensive string-list read: non-strings dropped, non-arrays read as empty. */
-export function stringArrayOf(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : [];
-}
-
-/** A fresh, empty pair of queues: the "nothing armed" store value. */
-export function emptyPendingQueues(): PendingQueues {
-  return { steering: [], followUp: [] };
-}
-
-/** Coerce an unknown queue-shaped payload into owned `PendingQueues`. */
-export function pendingQueuesOf(value: unknown): PendingQueues {
-  if (!value || typeof value !== "object") return emptyPendingQueues();
-  const raw = value as { steering?: unknown; followUp?: unknown };
-  return {
-    steering: stringArrayOf(raw.steering),
-    followUp: stringArrayOf(raw.followUp),
-  };
-}
+export type { PendingQueues };
+export { emptyPendingQueues, pendingQueuesOf, stringArrayOf };
 
 /**
  * The first non-blank entry of a single raw queue, or null when that queue

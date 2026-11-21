@@ -7,6 +7,7 @@ import { getProjectPrompts, resolveProjectPrompt, type PromptSummary } from "../
 import { resolveProjectsRoot } from "../runtime/paths";
 import { sessionCwd } from "./session-entry";
 import type { SessionRegistry } from "./session-registry";
+import { SessionNotFoundError } from "../protocol";
 
 export interface CodingAgentSkill {
   name: string;
@@ -46,9 +47,9 @@ export class SessionQueries {
 
   private sessionProjectCwd(sessionId: string): string {
     const entry = this.registry.getRaw(sessionId);
-    if (!entry) throw new Error("Session not found");
+    if (!entry) throw new SessionNotFoundError();
     const cwd = sessionCwd(entry, resolveProjectsRoot(this.registry.runtimeConfig));
-    if (!cwd) throw new Error("Session not found");
+    if (!cwd) throw new SessionNotFoundError();
     return cwd;
   }
 
@@ -84,7 +85,7 @@ export class SessionQueries {
   getSessionSkills(sessionId: string): CodingAgentSkill[] {
     const entry = this.registry.getRaw(sessionId);
     if (!entry) {
-      throw new Error("Session not found");
+      throw new SessionNotFoundError();
     }
     return entry.runtime.session.resourceLoader
       .getSkills()
@@ -192,7 +193,7 @@ export class SessionQueries {
     const parent = this.registry.getRaw(parentSessionId);
     if (!parent) {
       log.info("subagent.lookup_parent_not_found", { parentSessionId, toolCallId });
-      throw new Error("Parent session not found");
+      throw new SessionNotFoundError("Parent session not found");
     }
 
     const registered = [...this.registry.entries()].find(
@@ -208,7 +209,7 @@ export class SessionQueries {
     const subSessionId = (toolResult as any)?.details?.subSessionId;
     if (typeof subSessionId !== "string" || !subSessionId) {
       log.info("subagent.lookup_not_found", { parentSessionId, toolCallId });
-      throw new Error("Subagent session not found for tool call");
+      throw new SessionNotFoundError("Subagent session not found for tool call");
     }
 
     const rehydrated = await this.registry.loadSessionFromDisk(
@@ -223,7 +224,7 @@ export class SessionQueries {
     );
     if (!rehydrated) {
       log.info("subagent.lookup_rehydrate_failed", { parentSessionId, toolCallId, subSessionId });
-      throw new Error("Subagent session not found for tool call");
+      throw new SessionNotFoundError("Subagent session not found for tool call");
     }
     return { subSessionId: rehydrated.sessionId };
   }

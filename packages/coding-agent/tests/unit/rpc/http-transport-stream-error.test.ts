@@ -67,61 +67,104 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-describe("HTTP transport stream error resilience", () => {
-  it("survives stream errors like cursor epoch mismatch without crashing the server", async () => {
-    // Seed a session in the registry
-    const log = new SessionEventLog();
+async function rpc(payload: unknown) {
+  return fetch(`${baseUrl}/rpc`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** The worker must stay healthy for every framing it can answer. */
+async function expectServerHealthy() {
+  const pingRes = await rpc({
+    jsonrpc: "2.0",
+    method: "getAvailableModels",
+    id: 99,
+  });
+  expect(pingRes.status).toBe(200);
+  const data = (await pingRes.json()) as { result?: { models: unknown[] } };
+  expect(data.result).toBeDefined();
+}
+
+/**
+ * Two framings of the same seam, and the boundary between them (ADR 0016):
+ *
+ * 1. A setup failure — validation, a missing session, a stale cursor epoch —
+ *    is answered **before** the stream exists: JSON-RPC error body over a real
+ *    HTTP status, on an intact socket.
+ * 2. A failure after the stream has started cannot change the status any more;
+ *    the transport ends the socket and the worker keeps serving.
+ */
+describe("HTTP transport error framing", () => {
+  it("answers a stale cursor epoch with a 409 JSON-RPC body instead of a destroyed socket", async () => {
     sessionRegistry.set("test-session-1", {
       sessionId: "test-session-1",
       project: "p",
       runtime: { session: {} } as never,
-      eventLog: log,
+      eventLog: new SessionEventLog(),
     });
 
-    // Send a connectToSession request with a mismatched epoch
     let fetchError: unknown;
+    let status = 0;
+    let body: { jsonrpc?: string; error?: { code: number; message: string } } = {};
     try {
-      const res = await fetch(`${baseUrl}/rpc`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "connectToSession",
-          params: {
-            sessionId: "test-session-1",
-            epoch: "mismatched-stale-epoch",
-            afterSeq: 0,
-          },
-          id: 1,
-        }),
+      const res = await rpc({
+        jsonrpc: "2.0",
+        method: "connectToSession",
+        params: {
+          sessionId: "test-session-1",
+          epoch: "mismatched-stale-epoch",
+          afterSeq: 0,
+        },
+        id: 1,
       });
-
-      const reader = res.body?.getReader();
-      if (reader) {
-        while (true) {
-          const { done } = await reader.read();
-          if (done) break;
-        }
-      }
+      status = res.status;
+      expect(res.headers.get("content-type")).toContain("application/json");
+      body = (await res.json()) as typeof body;
     } catch (err) {
       fetchError = err;
     }
 
-    // The client either saw fetch fail due to socket destroy or saw stream error
-    expect(fetchError).toBeDefined();
+    expect(fetchError).toBeUndefined();
+    expect(status).toBe(409);
+    expect(body.jsonrpc).toBe("2.0");
+    expect(body.error).toEqual({ code: 409, message: "Cursor epoch mismatch" });
 
-    // Verify the server is still healthy and responds to subsequent requests
-    const pingRes = await fetch(`${baseUrl}/rpc`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        method: "getAvailableModels",
-        id: 2,
-      }),
+    await expectServerHealthy();
+  });
+
+  it("answers a failure raised while the stream is being built as a JSON-RPC error, not a truncated 200", async () => {
+    // `start()` runs synchronously inside the ReadableStream constructor, so a
+    // failure there is still raised before any status line exists. The framing
+    // rule holds at this edge too: a JSON-RPC error with its real status.
+    const eventLog = new SessionEventLog();
+    sessionRegistry.set("test-session-2", {
+      sessionId: "test-session-2",
+      project: "p",
+      runtime: { session: { isStreaming: false } } as never,
+      eventLog: {
+        epoch: eventLog.epoch,
+        lastSeq: 0,
+        replayAfter: () => ({ prelude: [], events: [] }),
+        subscribe: () => {
+          throw new Error("subscribe exploded before the response was sent");
+        },
+      },
     });
-    expect(pingRes.status).toBe(200);
-    const data = (await pingRes.json()) as { result?: { models: unknown[] } };
-    expect(data.result).toBeDefined();
+
+    const res = await rpc({
+      jsonrpc: "2.0",
+      method: "connectToSession",
+      params: { sessionId: "test-session-2", epoch: eventLog.epoch, afterSeq: 0 },
+      id: 2,
+    });
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const body = (await res.json()) as { error?: { code: number } };
+    expect(body.error?.code).toBe(-32603);
+
+    await expectServerHealthy();
   });
 });

@@ -4,18 +4,16 @@ import type {
   SessionSummary,
   WorkerSkill,
 } from "coding-agent/client";
+import type { PendingQueues } from "coding-agent/protocol";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 
 /**
- * The worker's two queue lists in one value. Single pending message in
- * v1: at most one entry across both lists is ever armed. This is the only
- * spelling of the shape in the chatbot — snapshots, RPC results and the
- * hook all reuse it instead of repeating the literal.
+ * The worker's two queue lists in one value. Single pending message in v1: at
+ * most one entry across both lists is ever armed. The declaration is the wire
+ * protocol's (`coding-agent/protocol`, ADR 0016) — snapshots, RPC results and
+ * the hook all reuse it instead of repeating the literal.
  */
-export interface PendingQueues {
-  steering: string[];
-  followUp: string[];
-}
+export type { PendingQueues };
 
 /** Position in a session's AG-UI event log; seq is meaningful only per epoch. */
 export interface SessionCursor {

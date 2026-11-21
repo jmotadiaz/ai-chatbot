@@ -1,4 +1,5 @@
 import type { AguiEvent } from "./agui-event";
+import { CursorEpochMismatchError, type Cursor } from "../protocol";
 import { buildReconnectPrelude } from "./reconnect-prelude";
 import { compactReplayEvents } from "./replay-compaction";
 
@@ -11,12 +12,10 @@ export interface LoggedAguiEvent {
 /**
  * Read position in the log. Same shape as the `SessionCursor` the HTTP
  * border emits via `getSessionSnapshot`; seq values are meaningful only
- * within the epoch.
+ * within the epoch. Declared by the wire protocol (ADR 0016) and re-exported
+ * here so the log's callers keep importing it from the module that owns it.
  */
-export interface Cursor {
-  epoch: string;
-  seq: number;
-}
+export type { Cursor };
 
 type Subscriber = (entry: LoggedAguiEvent) => void;
 
@@ -68,13 +67,14 @@ export class SessionEventLog {
    *   past every compacted entry, so a later disconnect never replays
    *   content that was already sent merged.
    *
-   * Throws when `cursor.epoch` does not match this log's epoch. The
-   * caller must surface that error on the stream (not as a JSON-RPC
-   * error), preserving the current client-visible behavior.
+   * Throws a typed `CursorEpochMismatchError` when `cursor.epoch` does not
+   * match this log's epoch. The caller validates it **before** building the
+   * response stream, so the RPC answers a `409` with a JSON-RPC body instead
+   * of destroying the socket after a `200` (ADR 0016).
    */
   replayAfter(cursor: Cursor): { prelude: LoggedAguiEvent[]; events: LoggedAguiEvent[] } {
     if (cursor.epoch !== this.epoch) {
-      throw new Error("Cursor epoch mismatch");
+      throw new CursorEpochMismatchError();
     }
     const prefix = this.events.filter((entry) => entry.seq <= cursor.seq);
     const tail = this.events.filter((entry) => entry.seq > cursor.seq);

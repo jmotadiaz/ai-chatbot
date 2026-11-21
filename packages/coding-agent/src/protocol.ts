@@ -1,0 +1,297 @@
+/**
+ * The Bridge↔Worker wire protocol (ADR 0016).
+ *
+ * One module owns the JSON-RPC envelope, the payload shapes both halves of the
+ * seam exchange, and the error codes they agree on. The two halves live in this
+ * package — the `/rpc` handler (`src/transports/http.ts`) and the official
+ * client (`src/client/worker-client.ts`) — and the Chatbot's BFF imports the
+ * same declarations through the `coding-agent/protocol` subpath instead of
+ * keeping hand-maintained mirrors.
+ *
+ * The module is deliberately **isomorphic and dependency-free**: no `node:*`
+ * imports, no `config`, no `tracing`. The Chatbot imports it from modules that
+ * ship to the browser, so it stays a pure module of types, constants and tiny
+ * helpers over plain values.
+ *
+ * Types stop structural drift; they cannot stop behavioural drift. Protocol
+ * conformance is the provider's own test concern (ADR 0016 §Scenario
+ * ownership), not a consequence of importing this module.
+ */
+
+/* ------------------------------------------------------------------------- *
+ * Envelope
+ * ------------------------------------------------------------------------- */
+
+/** A JSON-RPC 2.0 request as it crosses the seam. */
+export interface RpcRequest {
+  jsonrpc: "2.0";
+  method: string;
+  params: unknown;
+  id: number;
+}
+
+/** The `error` member of a JSON-RPC 2.0 response. */
+export interface RpcErrorObject {
+  code: number;
+  message: string;
+}
+
+/**
+ * A JSON-RPC 2.0 response. `id` is `null` when the request id could not be
+ * determined from the request (its body did not parse), as the spec requires.
+ */
+export interface RpcResponse<T = unknown> {
+  jsonrpc: "2.0";
+  result?: T;
+  error?: RpcErrorObject;
+  id: number | null;
+}
+
+/* ------------------------------------------------------------------------- *
+ * Wire payloads
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Read position in a session's event log. Sequence numbers are meaningful only
+ * within the epoch they were stamped with: a worker restart creates a new log
+ * and therefore a new epoch.
+ */
+export interface Cursor {
+  epoch: string;
+  seq: number;
+}
+
+/**
+ * The worker's two queue lists in one value. Single pending message in v1: at
+ * most one entry across both lists is ever armed.
+ */
+export interface PendingQueues {
+  steering: string[];
+  followUp: string[];
+}
+
+export function emptyPendingQueues(): PendingQueues {
+  return { steering: [], followUp: [] };
+}
+
+/**
+ * Defensive string-list read of a wire payload. Non-string entries (malformed
+ * payloads, test doubles) are dropped; anything that is not an array reads as
+ * empty.
+ */
+export function stringArrayOf(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+/**
+ * Coerce an unknown `PendingQueues`-shaped payload (an RPC result, a snapshot
+ * field, a `queue_update` event value) into owned queues. Always returns fresh
+ * arrays, never aliases of the input.
+ */
+export function pendingQueuesOf(value: unknown): PendingQueues {
+  if (!value || typeof value !== "object") return emptyPendingQueues();
+  const raw = value as { steering?: unknown; followUp?: unknown };
+  return {
+    steering: stringArrayOf(raw.steering),
+    followUp: stringArrayOf(raw.followUp),
+  };
+}
+
+/* ------------------------------------------------------------------------- *
+ * Error codes
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The codes that can travel in a response's `error.code`.
+ *
+ * The space is deliberately mixed (ADR 0016 §Error framing):
+ *
+ * - **JSON-RPC 2.0 reserved** (`-32700`, `-32601`, `-32602`, `-32603`) keep the
+ *   values every JSON-RPC implementation already understands, so the worker
+ *   stays a conforming endpoint.
+ * - **Application codes** are the HTTP status the failing request must answer
+ *   with (`404`, `409`). This deviates from the spec's advice to keep
+ *   application errors inside `-32000..-32099`, and it predates this module:
+ *   `QueueConflictError` has always put `409` on the wire, and existing clients
+ *   branch on that number. The invariant is worth more than the range: an
+ *   application code and the status the client must answer with can never
+ *   disagree.
+ *
+ * `QUEUE_CONFLICT` and `CURSOR_EPOCH_MISMATCH` share `409`: both demand the same
+ * HTTP answer, and the method (`followUp`/`steer` vs `connectToSession`) plus
+ * the verbatim message already tell the two conditions apart.
+ */
+export const RpcErrorCode = {
+  /** The request body is not valid JSON, or not a JSON-RPC object. */
+  PARSE_ERROR: -32700,
+  /** The worker has no handler for `method`. */
+  METHOD_NOT_FOUND: -32601,
+  /** The parameters are missing or malformed (fail-fast validation). */
+  INVALID_PARAMS: -32602,
+  /** Anything else the worker did not classify. Never leaks a raw driver code. */
+  INTERNAL_ERROR: -32603,
+  /** The addressed session does not exist (or its message/message target). */
+  SESSION_NOT_FOUND: 404,
+  /** A turn-state or single-pending conflict: retry once the turn/queue clears. */
+  QUEUE_CONFLICT: 409,
+  /** The client's cursor belongs to another log epoch: reset and reconnect. */
+  CURSOR_EPOCH_MISMATCH: 409,
+} as const;
+
+export type RpcErrorCodeValue = (typeof RpcErrorCode)[keyof typeof RpcErrorCode];
+
+const KNOWN_RPC_ERROR_CODES: ReadonlySet<number> = new Set(
+  Object.values(RpcErrorCode),
+);
+
+/** Whether `code` is one of the codes this seam defines. */
+export function isRpcErrorCode(code: number): boolean {
+  return KNOWN_RPC_ERROR_CODES.has(code);
+}
+
+/**
+ * The single code→status table of the seam. `jsonResponse` applies it to every
+ * error response, so a failure that reaches the RPC border always carries a
+ * status the caller can act on instead of a blanket `200`.
+ *
+ * `-32700` is the client's fault (a malformed body); `-32601` and `-32603` stay
+ * `500` — an unknown method is a protocol mismatch, not a missing resource, and
+ * the pre-ADR seam answered it as a server error too.
+ */
+export function rpcErrorHttpStatus(code: number): number {
+  switch (code) {
+    case RpcErrorCode.PARSE_ERROR:
+    case RpcErrorCode.INVALID_PARAMS:
+      return 400;
+    case RpcErrorCode.SESSION_NOT_FOUND:
+      return 404;
+    // Covers CURSOR_EPOCH_MISMATCH too: both application codes are 409.
+    case RpcErrorCode.QUEUE_CONFLICT:
+      return 409;
+    default:
+      return 500;
+  }
+}
+
+/* ------------------------------------------------------------------------- *
+ * Typed errors
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Base class of the worker's own failures. Carrying the code on the error keeps
+ * the transport free of `instanceof` chains: `handleRpc`'s terminal catch asks
+ * for `error.code`, not for a class.
+ */
+export class RpcError extends Error {
+  readonly code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.name = "RpcError";
+    this.code = code;
+  }
+}
+
+/** Fail-fast validation of a request's parameters → `400`. */
+export class InvalidParamsError extends RpcError {
+  constructor(message: string) {
+    super(RpcErrorCode.INVALID_PARAMS, message);
+    this.name = "InvalidParamsError";
+  }
+}
+
+/** The addressed session (or message) does not exist → `404`. */
+export class SessionNotFoundError extends RpcError {
+  constructor(message = "Session not found") {
+    super(RpcErrorCode.SESSION_NOT_FOUND, message);
+    this.name = "SessionNotFoundError";
+  }
+}
+
+/**
+ * A turn-state conflict: the request is valid but the session is not in a state
+ * that can accept it (a turn is running, no turn is running, a queue is armed)
+ * → `409`.
+ */
+export class ConflictError extends RpcError {
+  constructor(message: string) {
+    super(RpcErrorCode.QUEUE_CONFLICT, message);
+    this.name = "ConflictError";
+  }
+}
+
+/**
+ * The client reconnected with a cursor from another log epoch (a worker restart)
+ * → `409`, so the client resets its cursor and reconnects instead of reading a
+ * truncated body (ADR 0007's guarantee, repaired by ADR 0016).
+ */
+export class CursorEpochMismatchError extends ConflictError {
+  constructor(message = "Cursor epoch mismatch") {
+    super(message);
+    this.name = "CursorEpochMismatchError";
+  }
+}
+
+/**
+ * Classify a failure into the code the wire carries.
+ *
+ * `RpcError` instances answer with their own code. A foreign error is trusted
+ * only when its numeric `code` is one this seam defines — the duck-typed branch
+ * exists because class identity can be lost across module graphs (jiti loads the
+ * extensions separately; see `src/subagent/subagent-bridge.ts`), and because
+ * `QueueConflictError` and completion/queue payloads keep their numeric codes on
+ * plain errors. Everything else is an internal error: a driver's private code
+ * never reaches the wire.
+ */
+export function rpcErrorCodeOf(err: unknown): number {
+  if (err instanceof RpcError) return err.code;
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "number" && isRpcErrorCode(code)
+    ? code
+    : RpcErrorCode.INTERNAL_ERROR;
+}
+
+/** The JSON-RPC `error` member for a failure, with its classified code. */
+export function rpcErrorDetails(err: unknown): RpcErrorObject {
+  return {
+    code: rpcErrorCodeOf(err),
+    message: err instanceof Error ? err.message : String(err),
+  };
+}
+
+/* ------------------------------------------------------------------------- *
+ * Client-side wire reading
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Read a JSON-RPC `error` out of a response that may be one.
+ *
+ * Used on the paths where a non-2xx status is expected to carry a JSON-RPC body
+ * (every error the worker answers now has a real status), so the caller can
+ * rethrow the worker's own code and message instead of a generic status line.
+ * Returns `null` for anything that is not a JSON-RPC error body.
+ */
+export async function readRpcErrorBody(
+  response: Response,
+): Promise<RpcErrorObject | null> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) return null;
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return null;
+  }
+  const error = (body as { error?: unknown } | null)?.error as
+    | { code?: unknown; message?: unknown }
+    | undefined;
+  if (
+    !error ||
+    typeof error.code !== "number" ||
+    typeof error.message !== "string"
+  ) {
+    return null;
+  }
+  return { code: error.code, message: error.message };
+}

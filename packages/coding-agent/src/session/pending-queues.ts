@@ -11,37 +11,21 @@
  * snapshot so both can never disagree.
  */
 
-export interface PendingQueues {
-  steering: string[];
-  followUp: string[];
-}
-
-export function emptyPendingQueues(): PendingQueues {
-  return { steering: [], followUp: [] };
-}
-
-/**
- * Defensive string-list read. Non-string entries (malformed payloads, test
- * doubles) are dropped; anything that is not an array reads as empty.
- */
-export function stringArrayOf(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : [];
-}
+import {
+  ConflictError,
+  RpcErrorCode,
+  emptyPendingQueues,
+  pendingQueuesOf,
+  stringArrayOf,
+  type PendingQueues,
+} from "../protocol";
 
 /**
- * Coerce an unknown clearQueue-shaped payload into owned `PendingQueues`.
- * Always returns fresh arrays, never aliases of the input.
+ * The wire shape lives in the protocol module (ADR 0016); re-exported here so
+ * the worker's queue readers keep importing it from the domain module.
  */
-export function pendingQueuesOf(value: unknown): PendingQueues {
-  if (!value || typeof value !== "object") return emptyPendingQueues();
-  const raw = value as { steering?: unknown; followUp?: unknown };
-  return {
-    steering: stringArrayOf(raw.steering),
-    followUp: stringArrayOf(raw.followUp),
-  };
-}
+export type { PendingQueues };
+export { emptyPendingQueues, pendingQueuesOf, stringArrayOf };
 
 /**
  * The armed chip text: the first follow-up entry, else the first steering
@@ -87,19 +71,18 @@ export function readPendingQueues(session: {
   };
 }
 
-export const QUEUE_CONFLICT_CODE = 409;
+export const QUEUE_CONFLICT_CODE = RpcErrorCode.QUEUE_CONFLICT;
 
 export const QUEUE_OCCUPIED_MESSAGE =
   "A message is already pending: discard, edit or promote it before queueing another";
 
 /**
  * Thrown by `followUp`/`steer` when a second message would stack on top of
- * the single armed one. The transport maps it to a 409 conflict (not the
- * generic internal error) so direct RPC callers get the same single-pending
- * enforcement as the locked composer.
+ * the single armed one. It is a `ConflictError`, so the transport answers the
+ * `409` recorded on the wire since before ADR 0016 — direct RPC callers get the
+ * same single-pending enforcement as the locked composer, with a real status.
  */
-export class QueueConflictError extends Error {
-  readonly code = QUEUE_CONFLICT_CODE;
+export class QueueConflictError extends ConflictError {
   constructor(message: string = QUEUE_OCCUPIED_MESSAGE) {
     super(message);
     this.name = "QueueConflictError";

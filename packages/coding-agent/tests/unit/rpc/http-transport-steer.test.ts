@@ -26,13 +26,16 @@ async function rpc(method: string, params: unknown) {
   const res = await handleRpc(
     JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),
   );
-  return (await res.json()) as {
-    result?: {
-      steered?: boolean;
-      cleared?: { steering: string[]; followUp: string[] };
-      pending?: { steering: string[]; followUp: string[] };
-    };
-    error?: { code: number; message: string };
+  return {
+    status: res.status,
+    body: (await res.json()) as {
+      result?: {
+        steered?: boolean;
+        cleared?: { steering: string[]; followUp: string[] };
+        pending?: { steering: string[]; followUp: string[] };
+      };
+      error?: { code: number; message: string };
+    },
   };
 }
 
@@ -92,7 +95,8 @@ function seedQueueSession(
 
 describe("clearQueue RPC", () => {
   it("rejects a request without a sessionId", async () => {
-    const body = await rpc("clearQueue", {});
+    const { status, body } = await rpc("clearQueue", {});
+    expect(status).toBe(400);
     expect(body.error).toEqual({
       code: -32602,
       message: "sessionId is required",
@@ -100,8 +104,9 @@ describe("clearQueue RPC", () => {
   });
 
   it("rejects an unknown session", async () => {
-    const body = await rpc("clearQueue", { sessionId: "nope" });
-    expect(body.error).toEqual({ code: -32603, message: "Session not found" });
+    const { status, body } = await rpc("clearQueue", { sessionId: "nope" });
+    expect(status).toBe(404);
+    expect(body.error).toEqual({ code: 404, message: "Session not found" });
   });
 
   it("discards both queues and reports what was removed", async () => {
@@ -109,7 +114,8 @@ describe("clearQueue RPC", () => {
       followUp: ["also fix the typo"],
       steering: ["steer me"],
     });
-    const body = await rpc("clearQueue", { sessionId: "s-clear" });
+    const { status, body } = await rpc("clearQueue", { sessionId: "s-clear" });
+    expect(status).toBe(200);
     expect(body.error).toBeUndefined();
     expect(session.clearQueue).toHaveBeenCalledTimes(1);
     expect(body.result).toEqual({
@@ -120,7 +126,8 @@ describe("clearQueue RPC", () => {
 
   it("succeeds idempotently on an empty queue", async () => {
     seedQueueSession("s-empty");
-    const body = await rpc("clearQueue", { sessionId: "s-empty" });
+    const { status, body } = await rpc("clearQueue", { sessionId: "s-empty" });
+    expect(status).toBe(200);
     expect(body.error).toBeUndefined();
     expect(body.result).toEqual({
       cleared: { steering: [], followUp: [] },
@@ -131,7 +138,8 @@ describe("clearQueue RPC", () => {
 
 describe("steer RPC (promotion)", () => {
   it("rejects a request without sessionId and text", async () => {
-    const body = await rpc("steer", {});
+    const { status, body } = await rpc("steer", {});
+    expect(status).toBe(400);
     expect(body.error).toEqual({
       code: -32602,
       message: "sessionId and text are required",
@@ -140,8 +148,9 @@ describe("steer RPC (promotion)", () => {
 
   it("rejects an empty steer without touching the session", async () => {
     const { session, callOrder } = seedQueueSession("s-steer-empty");
-    const body = await rpc("steer", { sessionId: "s-steer-empty", text: "   " });
-    expect(body.error?.code).toBe(-32603);
+    const { status, body } = await rpc("steer", { sessionId: "s-steer-empty", text: "   " });
+    expect(status).toBe(400);
+    expect(body.error?.code).toBe(-32602);
     expect(body.error?.message).toMatch("non-empty");
     expect(session.steer).not.toHaveBeenCalled();
     expect(callOrder).toEqual([]);
@@ -149,41 +158,46 @@ describe("steer RPC (promotion)", () => {
 
   it("rejects extension commands fail-fast", async () => {
     const { session } = seedQueueSession("s-steer-cmd");
-    const body = await rpc("steer", { sessionId: "s-steer-cmd", text: "/compact now" });
-    expect(body.error?.code).toBe(-32603);
+    const { status, body } = await rpc("steer", { sessionId: "s-steer-cmd", text: "/compact now" });
+    expect(status).toBe(400);
+    expect(body.error?.code).toBe(-32602);
     expect(session.steer).not.toHaveBeenCalled();
   });
 
   it("rejects skill commands fail-fast", async () => {
     const { session } = seedQueueSession("s-steer-skill");
-    const body = await rpc("steer", {
+    const { status, body } = await rpc("steer", {
       sessionId: "s-steer-skill",
       text: "/skill:code-review check this",
     });
-    expect(body.error?.code).toBe(-32603);
+    expect(status).toBe(400);
+    expect(body.error?.code).toBe(-32602);
     expect(session.steer).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown session", async () => {
-    const body = await rpc("steer", { sessionId: "nope", text: "hello" });
-    expect(body.error).toEqual({ code: -32603, message: "Session not found" });
+    const { status, body } = await rpc("steer", { sessionId: "nope", text: "hello" });
+    expect(status).toBe(404);
+    expect(body.error).toEqual({ code: 404, message: "Session not found" });
   });
 
   it("rejects steering while no turn is running", async () => {
     const { session } = seedQueueSession("s-steer-idle", { running: false });
-    const body = await rpc("steer", { sessionId: "s-steer-idle", text: "hello" });
-    expect(body.error?.code).toBe(-32603);
+    const { status, body } = await rpc("steer", { sessionId: "s-steer-idle", text: "hello" });
+    expect(status).toBe(409);
+    expect(body.error?.code).toBe(409);
     expect(body.error?.message).toMatch("no turn is running");
     expect(session.steer).not.toHaveBeenCalled();
   });
 
   it("rejects turn config travelling with the queue operation", async () => {
     const { session } = seedQueueSession("s-steer-config");
-    const body = await rpc("steer", {
+    const { status, body } = await rpc("steer", {
       sessionId: "s-steer-config",
       text: "hello",
       thinkingLevel: "high",
     });
+    expect(status).toBe(400);
     expect(body.error?.code).toBe(-32602);
     expect(session.steer).not.toHaveBeenCalled();
   });
@@ -191,10 +205,11 @@ describe("steer RPC (promotion)", () => {
   it("promotes clear-then-enqueue in that order, exactly once", async () => {
     const { session, steeringMessages, followUpMessages, callOrder } =
       seedQueueSession("s-promote", { followUp: ["also fix the typo"] });
-    const body = await rpc("steer", {
+    const { status, body } = await rpc("steer", {
       sessionId: "s-promote",
       text: "also fix the typo",
     });
+    expect(status).toBe(200);
     expect(body.error).toBeUndefined();
     // The regression trap: steer without clear would leave the follow-up
     // armed AND push a steering copy (double execution, double LLM cost).
@@ -216,10 +231,11 @@ describe("steer single pending (US7)", () => {
     const { session, callOrder } = seedQueueSession("s-steer-busy", {
       followUp: ["first instruction"],
     });
-    const body = await rpc("steer", {
+    const { status, body } = await rpc("steer", {
       sessionId: "s-steer-busy",
       text: "different instruction",
     });
+    expect(status).toBe(409);
     expect(body.result).toBeUndefined();
     expect(body.error?.code).toBe(409);
     expect(body.error?.message).toMatch(/already pending/);
@@ -233,10 +249,11 @@ describe("steer single pending (US7)", () => {
     const { session } = seedQueueSession("s-steer-busy-st", {
       steering: ["promoted instruction"],
     });
-    const body = await rpc("steer", {
+    const { status, body } = await rpc("steer", {
       sessionId: "s-steer-busy-st",
       text: "different instruction",
     });
+    expect(status).toBe(409);
     expect(body.error?.code).toBe(409);
     expect(session.steer).not.toHaveBeenCalled();
   });
@@ -246,10 +263,11 @@ describe("steer single pending (US7)", () => {
       seedQueueSession("s-steer-same", {
         followUp: ["also fix the typo"],
       });
-    const body = await rpc("steer", {
+    const { status, body } = await rpc("steer", {
       sessionId: "s-steer-same",
       text: "also fix the typo",
     });
+    expect(status).toBe(200);
     expect(body.error).toBeUndefined();
     expect(callOrder).toEqual(["clearQueue", "steer"]);
     expect(steeringMessages).toEqual(["also fix the typo"]);

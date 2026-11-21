@@ -27,9 +27,9 @@ beforeEach(() => {
  * the id of the request that caused it, or answers `id: null` when the id
  * cannot be determined (the body never parsed).
  *
- * These tests pin the framing only. They do not assert status codes or error
- * codes beyond what identifies the path under test; both are framing concerns
- * owned by other tickets.
+ * These tests pin the id contract only; the status each code implies is pinned
+ * where the framing is owned (ADR 0016): `400` for a client-side validation
+ * error, `500` for an unknown method.
  */
 type JsonRpcBody = {
   jsonrpc: string;
@@ -38,9 +38,9 @@ type JsonRpcBody = {
   error?: { code: number; message: string };
 };
 
-async function rpc(request: unknown) {
+async function rpc(request: unknown, expectedStatus = 200) {
   const res = await handleRpc(JSON.stringify(request));
-  expect(res.status).toBe(200);
+  expect(res.status).toBe(expectedStatus);
   return (await res.json()) as JsonRpcBody;
 }
 
@@ -55,7 +55,7 @@ describe("handleRpc response ids", () => {
         branchFromMessageId: 42,
       },
       id: 77,
-    });
+    }, 400);
     expect(body.error?.code).toBe(-32602);
     expect(body.id).toBe(77);
     expect(body.result).toBeUndefined();
@@ -67,7 +67,7 @@ describe("handleRpc response ids", () => {
       method: "connectToSession",
       params: { sessionId: "s1" },
       id: 12,
-    });
+    }, 400);
     expect(body.error?.code).toBe(-32602);
     expect(body.id).toBe(12);
   });
@@ -78,7 +78,7 @@ describe("handleRpc response ids", () => {
       method: "doesNotExist",
       params: {},
       id: 34,
-    });
+    }, 500);
     expect(body.error?.code).toBe(-32601);
     expect(body.id).toBe(34);
   });

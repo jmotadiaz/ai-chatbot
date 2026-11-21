@@ -37,7 +37,8 @@ import {
   resolvePrompt,
 } from "../session/session-manager";
 import { setSubagentRunner } from "../subagent/subagent-bridge";
-import { QueueConflictError, type PendingQueues } from "../session/pending-queues";
+import { RpcErrorCode, rpcErrorDetails, rpcErrorHttpStatus } from "../protocol";
+import type { PendingQueues } from "../session/pending-queues";
 
 export interface HttpTransportOptions {
   port: number;
@@ -242,7 +243,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
     log.warn("rpc.parse_error", { bytes: requestBody.length });
     // JSON-RPC 2.0: the id is null when it cannot be determined from the request.
     return jsonResponse(null, null, {
-      code: -32700,
+      code: RpcErrorCode.PARSE_ERROR,
       message: "Parse error: body is not valid JSON",
     });
   }
@@ -250,7 +251,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
     log.warn("rpc.invalid_request", { type: typeof parsed });
     // JSON-RPC 2.0: the id is null when it cannot be determined from the request.
     return jsonResponse(null, null, {
-      code: -32700,
+      code: RpcErrorCode.PARSE_ERROR,
       message: "Parse error: JSON-RPC body must be an object",
     });
   }
@@ -305,7 +306,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
           result = null;
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "sendPrompt branchFromMessageId must be a string",
           });
         }
@@ -359,7 +360,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
         if (typeof afterSeq !== "number" || typeof epoch !== "string") {
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "afterSeq and epoch are required",
           });
         }
@@ -386,14 +387,14 @@ export async function handleRpc(requestBody: string): Promise<Response> {
         if (modelId !== undefined || thinkingLevel !== undefined) {
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "followUp does not accept modelId or thinkingLevel; they travel with the next prompt",
           });
         }
         if (typeof sessionId !== "string" || typeof text !== "string") {
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "sessionId and text are required",
           });
         }
@@ -405,7 +406,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
         if (typeof sessionId !== "string") {
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "sessionId is required",
           });
         }
@@ -423,14 +424,14 @@ export async function handleRpc(requestBody: string): Promise<Response> {
         if (modelId !== undefined || thinkingLevel !== undefined) {
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "steer does not accept modelId or thinkingLevel; they travel with the next prompt",
           });
         }
         if (typeof sessionId !== "string" || typeof text !== "string") {
           stop();
           return jsonResponse(null, id, {
-            code: -32602,
+            code: RpcErrorCode.INVALID_PARAMS,
             message: "sessionId and text are required",
           });
         }
@@ -499,7 +500,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
         log.warn("rpc.unknown_method", { method });
         stop();
         return jsonResponse(null, id, {
-          code: -32601,
+          code: RpcErrorCode.METHOD_NOT_FOUND,
           message: `Method not found: ${method}`,
         });
       }
@@ -509,14 +510,20 @@ export async function handleRpc(requestBody: string): Promise<Response> {
     log.info("rpc.response", { method, result: summarizeRpcResult(method, result) });
     return jsonResponse(result, id);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    // Single-pending conflicts keep their 409 instead of collapsing into
-    // the generic internal error, so direct RPC callers see the same
-    // enforcement as the locked composer.
-    const code = err instanceof QueueConflictError ? err.code : -32603;
-    log.error("rpc.error", { method, message, stack: err instanceof Error ? err.stack : undefined });
+    // The failure keeps the code it was thrown with (ADR 0016): a typed
+    // `InvalidParamsError`/`SessionNotFoundError`/`ConflictError` or a typed
+    // `QueueConflictError`; anything unclassified becomes the internal error.
+    // The pre-stream validations of `sendPrompt`/`connectToSession` land here,
+    // which is why the failure can carry a real HTTP status instead of a `200`.
+    const error = rpcErrorDetails(err);
+    log.error("rpc.error", {
+      method,
+      code: error.code,
+      message: error.message,
+      stack: err instanceof Error ? err.stack : undefined,
+    });
     stop();
-    return jsonResponse(null, id, { code, message });
+    return jsonResponse(null, id, error);
   }
 }
 
@@ -732,7 +739,12 @@ function jsonResponse(
   } else {
     body.result = result;
   }
+  // The status is derived from the error code, never passed in: the seam keeps
+  // one code→status table (`rpcErrorHttpStatus`), so an error response can
+  // never come back as a `200` that a client mistakes for a stream body.
+  const status = error ? rpcErrorHttpStatus(error.code) : 200;
   return new Response(JSON.stringify(body), {
+    status,
     headers: { "Content-Type": "application/json" },
   });
 }
