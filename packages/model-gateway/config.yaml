@@ -65,7 +65,7 @@ router_settings:
       hidden: true
 
 model_list:
-  # ---------- 23 user_invocable: true models (model selector) --------------
+  # ---------- 21 user_invocable: true models (model selector) --------------
   #
   # `context_window` is the EFFECTIVE budget our clients get, not the window the
   # provider advertises. Consumers (Pi in the coding-agent, the chatbot
@@ -86,9 +86,9 @@ model_list:
   #   100_000 — Claude Haiku: derived, not hand-set — its override at > 100k
   #             multiplies the rate ×5, so that tier is the cap. Compaction then
   #             fires at 83_616 (Pi) / 90_000 (chatbot), before the premium tier.
-  #   200_000 — the floor: Hy3 (256k) and Iceman Contributor Free (262k) have
-  #             small windows, where half would shrink a session below what a
-  #             coding turn needs.
+  #   200_000 — the floor: no current entry needs it, but half of a small
+  #             provider window would shrink a session below what a coding
+  #             turn needs. Keep it as the lower bound of the rule.
   #   400_000 — the cap: half of a 1M/1.05M window, bounded so per-turn prefill,
   #             the compaction transcript and the allowance burn stay sane. Free
   #             tiers take the same cap (they cost nothing) — they are the ones
@@ -403,35 +403,10 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  - model_name: Hy3
-    litellm_params:
-      model: openai/hy3
-      api_base: https://opencode.ai/zen/go/v1
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: tencent
-      context_window: 200000
-      max_output_tokens: 128000
-      input_cost_per_token: 1.4e-7
-      output_cost_per_token: 5.8e-7
-      cache_read_input_token_cost: 3.5e-8
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: ["off", "low", "high"]
-      default_thinking_level: "high"
-      supported_files: []
-      supported_output: [text]
-      zero_data_retention: true
-      default_temperature: null
-      default_top_p: null
-      default_top_k: null
-
-  # Hy4 — Tencent's successor to Hy3 on OpenCode Go, through the
-  # OpenAI-compatible endpoint. Multimodal (text + image) with a 1M provider
-  # window, and the provider advertises exactly two reasoning efforts: "none"
-  # (our "off") and "high" — there is no minimal/low/medium rung to expose.
+  # Hy4 — Tencent's model on OpenCode Go, through the OpenAI-compatible
+  # endpoint. Multimodal (text + image) with a 1M provider window, and the
+  # provider advertises exactly two reasoning efforts: "none" (our "off") and
+  # "high" — there is no minimal/low/medium rung to expose.
   # Privacy (Go table): "Not used" / 0 days → zero-retention, like DeepSeek and
   # MiniMax M3.1 Flash.
   - model_name: Hy4
@@ -485,33 +460,6 @@ model_list:
       supported_files: [img]
       supported_output: [text]
       zero_data_retention: true
-      default_temperature: null
-      default_top_p: null
-      default_top_k: null
-
-  # Iceman Contributor Free — stealth free model on OpenCode Go (262k provider
-  # window, so the 200k floor applies instead of the 50% ratio).
-  - model_name: Iceman Contributor Free
-    litellm_params:
-      model: openai/iceman-contributor-free
-      api_base: https://opencode.ai/zen/go/v1
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: opencode
-      context_window: 200000
-      max_output_tokens: 131072
-      input_cost_per_token: 0
-      output_cost_per_token: 0
-      cache_read_input_token_cost: 0
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: []
-      default_thinking_level: null
-      supported_files: []
-      supported_output: [text]
-      zero_data_retention: false
       default_temperature: null
       default_top_p: null
       default_top_k: null

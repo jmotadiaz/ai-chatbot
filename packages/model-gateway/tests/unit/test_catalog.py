@@ -34,10 +34,8 @@ INVOCABLE_IDS = [
     "GLM 5.3",
     "GLM 5.3 Flash",
     "HungerG Free",
-    "Hy3",
     "Hy4",
     "Hy4 flash Free",
-    "Iceman Contributor Free",
     "Kimi K3.1 Pro",
     "MiMo V2.6 Flash",
     "MiMo V2.6 Pro",
@@ -105,7 +103,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_23_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_21_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -183,7 +181,6 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
     # drift in the picker (the block comment in AGENTS.md has the mapping).
     expected = {
         "GLM 5.3 Flash": {"input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0},
-        "Hy3": {"input": 0.14, "output": 0.58, "cacheRead": 0.035, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
         "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
@@ -198,11 +195,11 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     # retention" per model): `0 days` is zero-retention, `30 days` and `Not
     # ZDR` are not. Free tiers are in both groups — never infer this from cost.
     retained = {
-        "Beam Free", "Claude Haiku", "Iceman Contributor Free", "Muse Spark 1.3",
+        "Beam Free", "Claude Haiku", "Muse Spark 1.3",
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash",
-        "Hy3", "Hy4", "Hy4 flash Free", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
+        "Hy4", "Hy4 flash Free", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
         "MiMo V2.6 Pro", "MiniMax M3", "MiniMax M3.1 Flash", "Qwen 3.8 Flash",
         "Qwen4 Max", "Step 5 Preview",
     }
@@ -236,7 +233,7 @@ def test_beam_free_is_free(catalog):
 def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "HungerG Free")
     # Stealth model without a public vendor: it is disclosed as `opencode`,
-    # like Iceman Contributor Free.
+    # like the other vendorless entries.
     assert model["company"] == "opencode"
     assert model["isDefault"] is False
     # Free tier on OpenCode Go: the same 400k cap as Beam Free (half of the 1M
@@ -253,7 +250,7 @@ def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
     assert model["supportedOutput"] == ["text"]
     # Go docs ("No data training") and the models endpoint (`zdr: true`).
     assert model["zeroDataRetention"] is True
-    # Free for a limited time, like Beam Free and Iceman Contributor Free.
+    # Free for a limited time, like Beam Free.
     assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
     # The model does not declare temperature/top_p/top_k: no sampling default.
     assert model["temperature"] is None
@@ -297,7 +294,7 @@ def test_hy4_flash_free_is_free_multimodal_and_zdr(catalog):
     assert model["supportedOutput"] == ["text"]
     # Go privacy table: 0 days → zero-retention, like Hy4.
     assert model["zeroDataRetention"] is True
-    # Free for a limited time, like Beam Free and Iceman Contributor Free.
+    # Free for a limited time, like Beam Free.
     assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
 
 
@@ -312,7 +309,7 @@ def test_effective_windows_follow_the_budget_policy(config):
     # by any upstream price tier. Only these entries may deviate from the 400k
     # cap, and a new model with a small window must be added here deliberately
     # rather than inheriting a neighbour's number.
-    floor_cases = {"Hy3", "Iceman Contributor Free"}  # 256k / 262k windows
+    floor_cases = set()  # no current entry has a window below 800k
     tier_cases = {"Claude Haiku": 100_000}  # price override above 100k
     for model in config["model_list"]:
         info = model.get("model_info") or {}
@@ -369,8 +366,8 @@ def test_gemini_4_carbon_is_a_user_invocable_ai_studio_model(catalog):
 
 
 def test_thinking_levels_derived_and_defaults_supported(catalog):
-    hy3 = next(m for m in catalog["models"] if m["id"] == "Hy3")
-    assert hy3["thinkingLevels"] == ["off", "low", "high"]
+    hy4 = next(m for m in catalog["models"] if m["id"] == "Hy4")
+    assert hy4["thinkingLevels"] == ["off", "high"]
     gemini = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Argon")
     assert gemini["thinkingLevels"] == ["low", "medium", "high"]
     for model in catalog["models"]:
