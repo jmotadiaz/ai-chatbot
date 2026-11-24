@@ -33,12 +33,12 @@ INVOCABLE_IDS = [
     "Gemini 4 Hydrogen",
     "GLM 5.3",
     "GLM 5.3 Flash",
+    "HungerG Free",
     "Hy3",
     "Hy4",
     "Hy4 flash Free",
     "Iceman Contributor Free",
     "Kimi K3.1 Pro",
-    "LongCat 2.5 Free",
     "MiMo V2.6 Flash",
     "MiMo V2.6 Pro",
     "MiniMax M3",
@@ -187,6 +187,34 @@ def test_beam_free_is_free(catalog):
     assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
 
 
+def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "HungerG Free")
+    # Stealth model without a public vendor: it is disclosed as `opencode`,
+    # like Iceman Contributor Free.
+    assert model["company"] == "opencode"
+    assert model["isDefault"] is False
+    # Free tier on OpenCode Go: the same 400k cap as Beam Free (half of the 1M
+    # window, see the budget policy in `config.yaml`).
+    assert model["contextWindow"] == 400000
+    assert model["maxTokens"] == 65536
+    assert model["reasoning"] is True
+    # No effort ladder and no toggle in the provider metadata: there is no value
+    # to send as `reasoning_effort`, so no level is exposed.
+    assert model["thinkingLevels"] == []
+    assert model["defaultThinkingLevel"] is None
+    # Text + image + video input upstream; the schema only carries img/pdf.
+    assert model["supportedFiles"] == ["img"]
+    assert model["supportedOutput"] == ["text"]
+    # Go docs ("No data training") and the models endpoint (`zdr: true`).
+    assert model["zeroDataRetention"] is True
+    # Free for a limited time, like Beam Free and Iceman Contributor Free.
+    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+    # The model does not declare temperature/top_p/top_k: no sampling default.
+    assert model["temperature"] is None
+    assert model["topP"] is None
+    assert model["topK"] is None
+
+
 def test_hy4_is_multimodal_and_exposes_the_two_provider_efforts(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "Hy4")
     assert model["company"] == "tencent"
@@ -211,9 +239,9 @@ def test_hy4_flash_free_is_free_multimodal_and_non_zdr(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "Hy4 flash Free")
     assert model["company"] == "tencent"
     assert model["isDefault"] is False
-    # Free tier on OpenCode Go: the same 160k effective budget as Beam Free and
-    # LongCat 2.5 Free (2M input TPM / 12 req/min).
-    assert model["contextWindow"] == 160000
+    # Free tier on OpenCode Go: the same 400k cap as Beam Free (half of the 1M
+    # window, see the budget policy in `config.yaml`).
+    assert model["contextWindow"] == 400000
     assert model["maxTokens"] == 65536
     assert model["reasoning"] is True
     # Same two provider efforts as Hy4 ("none"/"high" → "off"/"high").
@@ -227,40 +255,40 @@ def test_hy4_flash_free_is_free_multimodal_and_non_zdr(catalog):
     assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
 
 
-def test_longcat_25_free_is_multimodal_and_toggle_only(catalog):
-    model = next(m for m in catalog["models"] if m["id"] == "LongCat 2.5 Free")
-    assert model["company"] == "meituan"
-    assert model["isDefault"] is False
-    # Free tier on OpenCode Go: the same 160k effective budget as Beam Free and
-    # Iceman Contributor Free (2M input TPM / 12 req/min).
-    assert model["contextWindow"] == 160000
-    assert model["maxTokens"] == 262144
-    assert model["reasoning"] is True
-    # The provider advertises a reasoning toggle (on/off) and no effort ladder:
-    # there is no value to send as `reasoning_effort`, so no level is exposed.
-    assert model["thinkingLevels"] == []
-    assert model["defaultThinkingLevel"] is None
-    assert model["supportedFiles"] == ["img"]
-    assert model["supportedOutput"] == ["text"]
-    # Go privacy table: "Not used" / 0 days.
-    assert model["zeroDataRetention"] is True
-    # Free for a limited time, like Beam Free and Iceman Contributor Free.
-    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
-    # The model does not support temperature: no sampling default to impose.
-    assert model["temperature"] is None
-
-
 def test_step_5_preview_is_no_longer_free(catalog):
     # OpenCode Go rates: $1.00 input / $2.70 output / $0.10 cache read.
     model = next(m for m in catalog["models"] if m["id"] == "Step 5 Preview")
     assert model["cost"] == {"input": 1, "output": 2.7, "cacheRead": 0.1, "cacheWrite": 0}
 
 
+def test_effective_windows_follow_the_budget_policy(config):
+    # OpenCode Go: effective = clamp(real_context / 2, 200_000, 400_000), capped
+    # by any upstream price tier. Only these entries may deviate from the 400k
+    # cap, and a new model with a small window must be added here deliberately
+    # rather than inheriting a neighbour's number.
+    floor_cases = {"Hy3", "Iceman Contributor Free"}  # 256k / 262k windows
+    tier_cases = {"Claude Haiku": 100_000}  # price override above 100k
+    for model in config["model_list"]:
+        info = model.get("model_info") or {}
+        if info.get("user_invocable") is not True:
+            continue
+        name = model["model_name"]
+        upstream = str(model["litellm_params"].get("model") or "")
+        if str(model["litellm_params"].get("api_base") or "").find("opencode") >= 0:
+            expected = tier_cases.get(name, 200_000 if name in floor_cases else 400_000)
+        elif upstream.startswith("gemini/"):
+            # Google AI Studio: the 160k budget is its real Tier 1 TPM, not the ratio.
+            expected = 160_000
+        else:
+            continue
+        assert info.get("context_window") == expected, name
+
+
 def test_qwen4_max_matches_opencode_go_metadata(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "Qwen4 Max")
     assert model["company"] == "alibaba"
     assert model["isDefault"] is False
-    assert model["contextWindow"] == 200000
+    assert model["contextWindow"] == 400000
     assert model["maxTokens"] == 262144
     assert model["reasoning"] is True
     assert model["thinkingLevels"] == ["low", "high", "xhigh"]
@@ -345,10 +373,10 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["Muse Spark 1.3"] == "openai/responses/muse-spark-1.3-contributor"
     # Hy4 is served as a plain OpenAI-compatible chat/completions model.
     assert params["Hy4"] == "openai/hy4"
+    # HungerG Free keeps its OpenCode Go slug as-is.
+    assert params["HungerG Free"] == "openai/hungerg-free"
     # Hy4 flash Free keeps its OpenCode Go slug as-is.
     assert params["Hy4 flash Free"] == "openai/hy4-flash-free"
-    # LongCat 2.5 Free keeps the OpenCode Go slug as-is.
-    assert params["LongCat 2.5 Free"] == "openai/longcat-2.5-free"
 
 
 def test_free_default_contract_is_beam_free_on_opencode_go(config):

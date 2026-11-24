@@ -73,25 +73,32 @@ model_list:
   # `context_window - 16_384`, the chatbot at `context_window - min(16_384, 10%)` —
   # and overflow detection uses the same number. Declaring the provider's 1M
   # makes that threshold unreachable in practice: every turn re-sends the whole
-  # context, so a tool loop of ~6 requests/minute at 350k tokens already blows a
-  # 2M input-tokens-per-minute plan long before the window fills.
+  # context, so the prefill, the compaction transcript and the metered allowance
+  # grow with it while the session gets nothing back.
   #
-  # Rule: effective = the tighter of
-  #   - plan_input_TPM / sustained_requests_per_minute, and
-  #   - the cheapest upstream price tier we want to stay in.
-  #   100_000 — Claude Haiku: the upstream price tier steps up above 100k, so
-  #             we cap there to stay on the base rate. Compaction then fires at
-  #             83_616 (Pi) / 90_000 (chatbot), i.e. before the premium tier.
-  #   160_000 — Google AI Studio (Tier 1: 2M input TPM; the Gemini models share
-  #             the key) and the free tiers (Beam Free, Iceman Contributor Free,
-  #             LongCat 2.5 Free): 2_000_000 / 12 req/min.
-  #   200_000 — the rest (OpenCode Go limits are capacity-based, not a per-minute
-  #             token quota): a wide margin over what a session actually needs,
-  #             far below the provider window, and it keeps compaction and
-  #             per-turn cost bounded.
+  # Rule (OpenCode Go — capacity/allowance-metered, no published per-minute token
+  # quota):
   #
-  # When a model's real window grows or its plan changes, adjust this number:
-  # it is the only knob that decides when sessions compact.
+  #   effective = clamp(real_context / 2, 200_000, 400_000)
+  #   capped by any upstream price tier:
+  #   min(…, cost.text.input.overrides[].when.context.gt)
+  #
+  #   100_000 — Claude Haiku: derived, not hand-set — its override at > 100k
+  #             multiplies the rate ×5, so that tier is the cap. Compaction then
+  #             fires at 83_616 (Pi) / 90_000 (chatbot), before the premium tier.
+  #   200_000 — the floor: Hy3 (256k) and Iceman Contributor Free (262k) have
+  #             small windows, where half would shrink a session below what a
+  #             coding turn needs.
+  #   400_000 — the cap: half of a 1M/1.05M window, bounded so per-turn prefill,
+  #             the compaction transcript and the allowance burn stay sane. Free
+  #             tiers take the same cap (they cost nothing) — they are the ones
+  #             most exposed to unpublished capacity limits: watch the 429s.
+  #   160_000 — Google AI Studio only: its Tier 1 quota IS a real per-minute
+  #             token limit (2M input TPM, one key shared by the Gemini models),
+  #             so the ratio does not apply there.
+  #
+  # When a provider changes a window or a price tier, recompute from its catalog
+  # (AGENTS.md). This number is the only knob that decides when sessions compact.
   #
   # `max_output_tokens` is NOT derived from it: it is the provider's declared
   # output cap, and Pi uses it to decide whether a `length` stop was self-
@@ -112,7 +119,7 @@ model_list:
       user_invocable: true
       is_default: true
       company: deepseek
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 384000
       input_cost_per_token: 1.5e-7
       output_cost_per_token: 6.0e-7
@@ -140,7 +147,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: reflection
-      context_window: 160000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 0
       output_cost_per_token: 0
@@ -318,7 +325,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: zai
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 128000
       input_cost_per_token: 1.4e-6
       output_cost_per_token: 4.4e-6
@@ -343,7 +350,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: zai
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 7.5e-8
       output_cost_per_token: 2.5e-7
@@ -357,6 +364,43 @@ model_list:
       zero_data_retention: false
       default_temperature: 0.6
       default_top_p: 0.95
+      default_top_k: null
+
+  # HungerG Free — stealth reasoning model on OpenCode Go, free for a limited
+  # time (1M provider window). Multimodal: the provider declares text, image
+  # and video input; the catalog schema only understands `img`/`pdf`, so video
+  # is not represented and the entry publishes `[img]`. The provider declares
+  # reasoning support with neither an effort ladder nor a toggle, so there is
+  # no value to send as `reasoning_effort`: `thinking_levels` stays empty and
+  # the model runs at its provider default. It does not declare temperature,
+  # top_p nor top_k either, so no sampling default is imposed.
+  # Free tier, so half of its 1M window is the cap: 400k, like Beam Free.
+  # Privacy (Go docs + models endpoint): "Free for a limited
+  # time. No data training: your prompts and completions are not used to train
+  # models" and `zdr: true` → zero-retention.
+  - model_name: HungerG Free
+    litellm_params:
+      model: openai/hungerg-free
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: opencode
+      context_window: 400000
+      max_output_tokens: 65536
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+      cache_read_input_token_cost: 0
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: []
+      default_thinking_level: null
+      supported_files: [img]
+      supported_output: [text]
+      zero_data_retention: true
+      default_temperature: null
+      default_top_p: null
       default_top_k: null
 
   - model_name: Hy3
@@ -399,7 +443,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: tencent
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 65536
       input_cost_per_token: 8.34e-7
       output_cost_per_token: 2.501e-6
@@ -418,9 +462,8 @@ model_list:
   # Hy4 flash Free — Tencent's lower-cost Hy4 tier on OpenCode Go, free for a
   # limited time (1M provider window, text + image). Same two reasoning efforts
   # as Hy4 ("none"/"high" → "off"/"high"), so it exposes the same ladder.
-  # Free tier, so it inherits the 160k effective budget (2M input TPM /
-  # 12 req/min) like Beam Free and LongCat 2.5 Free. No zero-retention listing
-  # for this slug in the Go privacy table, so it stays non-ZDR until confirmed.
+  # No zero-retention listing for this slug in the Go privacy table, so it stays
+  # non-ZDR until confirmed.
   - model_name: Hy4 flash Free
     litellm_params:
       model: openai/hy4-flash-free
@@ -430,7 +473,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: tencent
-      context_window: 160000
+      context_window: 400000
       max_output_tokens: 65536
       input_cost_per_token: 0
       output_cost_per_token: 0
@@ -446,7 +489,8 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  # Iceman Contributor Free — stealth free model on OpenCode Go.
+  # Iceman Contributor Free — stealth free model on OpenCode Go (262k provider
+  # window, so the 200k floor applies instead of the 50% ratio).
   - model_name: Iceman Contributor Free
     litellm_params:
       model: openai/iceman-contributor-free
@@ -456,7 +500,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: opencode
-      context_window: 160000
+      context_window: 200000
       max_output_tokens: 131072
       input_cost_per_token: 0
       output_cost_per_token: 0
@@ -481,7 +525,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: moonshotai
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 2.0e-6
       output_cost_per_token: 1.0e-5
@@ -499,38 +543,6 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  # LongCat 2.5 Free — Meituan's multimodal reasoning model, free for a limited
-  # time on OpenCode Go (1M provider window, text + image). The provider
-  # advertises a reasoning TOGGLE and no effort ladder, so there is no level to
-  # map to `reasoning_effort`: `thinking_levels` stays empty and the model runs
-  # at its provider default. Temperature is not supported by the model, so the
-  # sampling default stays null.
-  # Privacy (Go table): "Not used" / 0 days → zero-retention.
-  - model_name: LongCat 2.5 Free
-    litellm_params:
-      model: openai/longcat-2.5-free
-      api_base: https://opencode.ai/zen/go/v1
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: meituan
-      context_window: 160000
-      max_output_tokens: 262144
-      input_cost_per_token: 0
-      output_cost_per_token: 0
-      cache_read_input_token_cost: 0
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: []
-      default_thinking_level: null
-      supported_files: [img]
-      supported_output: [text]
-      zero_data_retention: true
-      default_temperature: null
-      default_top_p: null
-      default_top_k: null
-
   - model_name: MiMo V2.6 Flash
     litellm_params:
       model: openai/mimo-v2.6-flash
@@ -540,7 +552,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: xiaomi
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 1.4e-7
       output_cost_per_token: 2.8e-7
@@ -565,7 +577,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: xiaomi
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 4.35e-7
       output_cost_per_token: 8.7e-7
@@ -591,7 +603,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: minimax
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 3.0e-7
       output_cost_per_token: 1.2e-6
@@ -621,7 +633,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: minimax
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 512000
       input_cost_per_token: 1.5e-7
       output_cost_per_token: 6.0e-7
@@ -657,7 +669,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: meta
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 131072
       input_cost_per_token: 1.0e-7
       output_cost_per_token: 2.0e-7
@@ -682,7 +694,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: alibaba
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 65536
       input_cost_per_token: 4.0e-7
       output_cost_per_token: 1.6e-6
@@ -707,7 +719,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: alibaba
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 262144
       input_cost_per_token: 1.5e-6
       output_cost_per_token: 4.5e-6
@@ -735,7 +747,7 @@ model_list:
       user_invocable: true
       is_default: false
       company: stepfun
-      context_window: 200000
+      context_window: 400000
       max_output_tokens: 65536
       input_cost_per_token: 1.0e-6
       output_cost_per_token: 2.7e-6
