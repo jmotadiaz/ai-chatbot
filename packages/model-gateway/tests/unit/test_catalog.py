@@ -169,11 +169,57 @@ def test_entry_types(catalog):
 
 def test_cost_schema_and_units_per_million(catalog):
     kimi = next(m for m in catalog["models"] if m["id"] == "Kimi K3.1 Pro")
-    # OpenCode Go rates: $2.00 input / $10.00 output / $0.20 cache read.
-    assert kimi["cost"] == {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 0}
+    # OpenCode Go rates: $2.00 input / $10.00 output / $0.20 cache read /
+    # $2.00 cache write per million.
+    assert kimi["cost"] == {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2}
     for model in catalog["models"]:
         assert set(model["cost"]) == {"input", "output", "cacheRead", "cacheWrite"}
         assert all(isinstance(v, (int, float)) and v >= 0 for v in model["cost"].values())
+
+
+def test_costs_match_the_opencode_go_price_sheet(catalog):
+    # Snapshot of `GET /v1/models` -> cost.text, in USD per million. A provider
+    # price change must be an explicit edit here and in config.yaml, not silent
+    # drift in the picker (the block comment in AGENTS.md has the mapping).
+    expected = {
+        "GLM 5.3 Flash": {"input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0},
+        "Hy3": {"input": 0.14, "output": 0.58, "cacheRead": 0.035, "cacheWrite": 0},
+        "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
+        "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
+        "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
+    }
+    costs = {m["id"]: m["cost"] for m in catalog["models"]}
+    for name, cost in expected.items():
+        assert costs[name] == cost, name
+
+
+def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
+    # Snapshot of the Go privacy table (docs/console/go#privacy, "Data
+    # retention" per model): `0 days` is zero-retention, `30 days` and `Not
+    # ZDR` are not. Free tiers are in both groups — never infer this from cost.
+    retained = {
+        "Beam Free", "Claude Haiku", "Iceman Contributor Free", "Muse Spark 1.3",
+    }
+    zdr = {
+        "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash",
+        "Hy3", "Hy4", "Hy4 flash Free", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
+        "MiMo V2.6 Pro", "MiniMax M3", "MiniMax M3.1 Flash", "Qwen 3.8 Flash",
+        "Qwen4 Max", "Step 5 Preview",
+    }
+    go_ids = {
+        m["model_name"] for m in config["model_list"]
+        if (m.get("model_info") or {}).get("user_invocable") is True
+        and "opencode" in str((m["litellm_params"].get("api_base") or ""))
+    }
+    assert go_ids == retained | zdr | {"HungerG Free"}
+    entries = {m["id"]: m for m in catalog["models"]}
+    for name in retained:
+        assert entries[name]["zeroDataRetention"] is False, name
+    for name in zdr:
+        assert entries[name]["zeroDataRetention"] is True, name
+    # HungerG Free is not in the retention table yet: the Go free-tier notice
+    # ("No data training") and `go.zdr: true` are its source for now.
+    assert entries["HungerG Free"]["zeroDataRetention"] is True
 
 
 def test_minimax_m31_flash_is_no_longer_free(catalog):
@@ -235,7 +281,7 @@ def test_hy4_is_multimodal_and_exposes_the_two_provider_efforts(catalog):
     }
 
 
-def test_hy4_flash_free_is_free_multimodal_and_non_zdr(catalog):
+def test_hy4_flash_free_is_free_multimodal_and_zdr(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "Hy4 flash Free")
     assert model["company"] == "tencent"
     assert model["isDefault"] is False
@@ -249,8 +295,8 @@ def test_hy4_flash_free_is_free_multimodal_and_non_zdr(catalog):
     assert model["defaultThinkingLevel"] == "high"
     assert model["supportedFiles"] == ["img"]
     assert model["supportedOutput"] == ["text"]
-    # No zero-retention listing for this slug: stays non-ZDR until confirmed.
-    assert model["zeroDataRetention"] is False
+    # Go privacy table: 0 days → zero-retention, like Hy4.
+    assert model["zeroDataRetention"] is True
     # Free for a limited time, like Beam Free and Iceman Contributor Free.
     assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
 
