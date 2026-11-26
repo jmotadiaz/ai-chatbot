@@ -27,8 +27,6 @@ INVOCABLE_IDS = [
     "Deepseek v4.1 Flash",
     "Beam Free",
     "Claude Haiku",
-    "Gemini 3.8 Flash",
-    "Gemini 4 Argon",
     "Gemini 4 Carbon",
     "Gemini 4 Hydrogen",
     "GLM 5.3",
@@ -103,7 +101,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_21_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_19_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -368,7 +366,7 @@ def test_gemini_4_carbon_is_a_user_invocable_ai_studio_model(catalog):
 def test_thinking_levels_derived_and_defaults_supported(catalog):
     hy4 = next(m for m in catalog["models"] if m["id"] == "Hy4")
     assert hy4["thinkingLevels"] == ["off", "high"]
-    gemini = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Argon")
+    gemini = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Carbon")
     assert gemini["thinkingLevels"] == ["low", "medium", "high"]
     for model in catalog["models"]:
         if model["defaultThinkingLevel"] is not None:
@@ -454,20 +452,6 @@ def test_free_default_entry_matches_its_upstream_metadata(config):
     assert entry["zeroDataRetention"] is False
 
 
-def test_gemini_38_flash_is_selectable_and_keeps_the_default_contract_hidden(config):
-    catalog = build_catalog(copy.deepcopy(config))
-    flash = next(m for m in catalog["models"] if m["id"] == "Gemini 3.8 Flash")
-    assert flash["company"] == "google"
-    assert flash["isDefault"] is False
-    assert flash["reasoning"] is True
-    assert "img" in flash["supportedFiles"] and "pdf" in flash["supportedFiles"]
-    assert flash["supportedOutput"] == ["text"]
-    # Google AI Studio is not zero-retention: the picker must disclose it, as
-    # it does for the other two AI Studio entries (Argon, flash-default).
-    assert flash["zeroDataRetention"] is False
-    # The contract itself stays out of the user catalog.
-    assert "flash-default" not in {m["id"] for m in catalog["models"]}
-
 
 def test_fast_default_routes_through_openrouter_with_zdr(config):
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
@@ -503,28 +487,20 @@ def test_openrouter_zdr_claims_are_enforced_in_the_request(config):
 
 def test_gemini_models_route_through_the_expected_provider(config):
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
-    # Gemini 4 Argon moved to Google AI Studio: the `gemini/` provider with the
-    # Google Generative AI key and no custom api_base, so `gemini-4-argon` is
-    # resolved by the Generative Language API (not OpenCode's contributor slug).
-    argon = params["Gemini 4 Argon"]
-    assert argon["model"] == "gemini/gemini-4-argon"
-    assert argon["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
-    assert "api_base" not in argon
     # image-default: Gemini 3.1 Flash Lite Image via Google Generative AI API:
     image = params["image-default"]
     assert image["model"] == "gemini/gemini-3.1-flash-lite-image"
     assert image["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
     assert "api_base" not in image
-    # The picker entry Gemini 3.8 Flash also goes to Google AI Studio:
-    picker = params["Gemini 3.8 Flash"]
-    assert picker["model"] == "gemini/gemini-3.8-flash"
-    assert picker["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
-    assert "api_base" not in picker
-    # Gemini 4 Hydrogen goes to Google AI Studio with the same provider setup.
-    hydrogen = params["Gemini 4 Hydrogen"]
-    assert hydrogen["model"] == "gemini/gemini-4-hydrogen"
-    assert hydrogen["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
-    assert "api_base" not in hydrogen
+    # Gemini 4 Carbon and Hydrogen go to Google AI Studio: the `gemini/`
+    # provider with the Google Generative AI key and no custom api_base, so
+    # the slugs resolve through the Generative Language API directly.
+    for name, slug in (("Gemini 4 Carbon", "gemini-4-carbon"),
+                       ("Gemini 4 Hydrogen", "gemini-4-hydrogen")):
+        model = params[name]
+        assert model["model"] == f"gemini/{slug}"
+        assert model["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
+        assert "api_base" not in model
 
 
 def test_flash_default_routes_to_deepseek_flash_with_minimum_reasoning(config):
