@@ -33,7 +33,7 @@ INVOCABLE_IDS = [
     "GLM 5.3 Flash",
     "HungerG Free",
     "Hy4",
-    "Hy4 flash Free",
+    "Hy4 flash",
     "Kimi K3.1 Pro",
     "MiMo V2.6 Flash",
     "MiMo V2.6 Pro",
@@ -42,7 +42,7 @@ INVOCABLE_IDS = [
     "Muse Spark 1.3",
     "Qwen 3.8 Flash",
     "Qwen4 Max",
-    "Step 5 Preview",
+    "Step 5",
 ]
 
 DEFAULT_CONTRACTS = [
@@ -179,6 +179,7 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
     # drift in the picker (the block comment in AGENTS.md has the mapping).
     expected = {
         "GLM 5.3 Flash": {"input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0},
+        "Hy4 flash": {"input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
         "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
@@ -197,9 +198,9 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash",
-        "Hy4", "Hy4 flash Free", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
+        "Hy4", "Hy4 flash", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
         "MiMo V2.6 Pro", "MiniMax M3", "MiniMax M3.1 Flash", "Qwen 3.8 Flash",
-        "Qwen4 Max", "Step 5 Preview",
+        "Qwen4 Max", "Step 5",
     }
     go_ids = {
         m["model_name"] for m in config["model_list"]
@@ -276,12 +277,12 @@ def test_hy4_is_multimodal_and_exposes_the_two_provider_efforts(catalog):
     }
 
 
-def test_hy4_flash_free_is_free_multimodal_and_zdr(catalog):
-    model = next(m for m in catalog["models"] if m["id"] == "Hy4 flash Free")
+def test_hy4_flash_is_no_longer_free(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "Hy4 flash")
     assert model["company"] == "tencent"
     assert model["isDefault"] is False
-    # Free tier on OpenCode Go: the same 400k cap as Beam Free (half of the 1M
-    # window, see the budget policy in `config.yaml`).
+    # OpenCode Go: the same 400k effective budget as Hy4 (half of the 1M
+    # provider window, see the budget policy in `config.yaml`).
     assert model["contextWindow"] == 400000
     assert model["maxTokens"] == 65536
     assert model["reasoning"] is True
@@ -290,15 +291,20 @@ def test_hy4_flash_free_is_free_multimodal_and_zdr(catalog):
     assert model["defaultThinkingLevel"] == "high"
     assert model["supportedFiles"] == ["img"]
     assert model["supportedOutput"] == ["text"]
-    # Go privacy table: 0 days → zero-retention, like Hy4.
+    # Go privacy table: "Hy4 flash" 0 days → zero-retention, like Hy4.
     assert model["zeroDataRetention"] is True
-    # Free for a limited time, like Beam Free.
-    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+    # OpenCode Go rates: $0.07 input / $0.281 output / $0.003 cache read.
+    assert model["cost"] == {
+        "input": 0.07,
+        "output": 0.281,
+        "cacheRead": 0.003,
+        "cacheWrite": 0,
+    }
 
 
-def test_step_5_preview_is_no_longer_free(catalog):
+def test_step_5_matches_opencode_go_metadata(catalog):
     # OpenCode Go rates: $1.00 input / $2.70 output / $0.10 cache read.
-    model = next(m for m in catalog["models"] if m["id"] == "Step 5 Preview")
+    model = next(m for m in catalog["models"] if m["id"] == "Step 5")
     assert model["cost"] == {"input": 1, "output": 2.7, "cacheRead": 0.1, "cacheWrite": 0}
 
 
@@ -416,8 +422,10 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["Hy4"] == "openai/hy4"
     # HungerG Free keeps its OpenCode Go slug as-is.
     assert params["HungerG Free"] == "openai/hungerg-free"
-    # Hy4 flash Free keeps its OpenCode Go slug as-is.
-    assert params["Hy4 flash Free"] == "openai/hy4-flash-free"
+    # Hy4 flash is no longer free: the `-free` slug disappeared.
+    assert params["Hy4 flash"] == "openai/hy4-flash"
+    # Step 5 dropped the preview suffix upstream.
+    assert params["Step 5"] == "openai/step-5"
 
 
 def test_free_default_contract_is_beam_free_on_opencode_go(config):

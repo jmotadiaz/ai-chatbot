@@ -377,14 +377,14 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  # Hy4 flash Free — Tencent's lower-cost Hy4 tier on OpenCode Go, free for a
-  # limited time (1M provider window, text + image). Same two reasoning efforts
-  # as Hy4 ("none"/"high" → "off"/"high"), so it exposes the same ladder.
-  # Go privacy table: 0 days → zero-retention, like Hy4. The slug was not
-  # listed when this entry was added; the current table lists it explicitly.
-  - model_name: Hy4 flash Free
+  # Hy4 flash — Tencent's lower-cost Hy4 tier on OpenCode Go (1M provider
+  # window, text + image). The free promo ended: Go serves it as `hy4-flash`
+  # (the `-free` slug no longer exists) at $0.07 / $0.281 / $0.003 per million.
+  # Same two reasoning efforts as Hy4 ("none"/"high" → "off"/"high").
+  # Go privacy table: "Hy4 flash" 0 days → zero-retention, like Hy4.
+  - model_name: Hy4 flash
     litellm_params:
-      model: openai/hy4-flash-free
+      model: openai/hy4-flash
       api_base: https://opencode.ai/zen/go/v1
       api_key: os.environ/OPENCODE_API_KEY
     model_info:
@@ -393,9 +393,9 @@ model_list:
       company: tencent
       context_window: 400000
       max_output_tokens: 65536
-      input_cost_per_token: 0
-      output_cost_per_token: 0
-      cache_read_input_token_cost: 0
+      input_cost_per_token: 7.0e-8
+      output_cost_per_token: 2.81e-7
+      cache_read_input_token_cost: 3.0e-9
       cache_creation_input_token_cost: 0
       reasoning: true
       thinking_levels: ["off", "high"]
@@ -627,11 +627,13 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  # Step 5 Preview — no longer free: Go serves it as `step-5-preview`
-  # (the `-free` slug no longer exists) at $1.00 / $2.70 / $0.10 per million.
-  - model_name: Step 5 Preview
+  # Step 5 — Go dropped the preview suffix: the model is served as `step-5`
+  # (the `-preview` slug no longer exists) at $1.00 / $2.70 / $0.10 per million.
+  # Text + image + video input upstream; the schema only carries img/pdf.
+  # Go privacy table: "Step 5" 0 days → zero-retention.
+  - model_name: Step 5
     litellm_params:
-      model: openai/step-5-preview
+      model: openai/step-5
       api_base: https://opencode.ai/zen/go/v1
       api_key: os.environ/OPENCODE_API_KEY
     model_info:
