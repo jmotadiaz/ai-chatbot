@@ -340,6 +340,30 @@ B`);
     );
   });
 
+  it("renders a kind: model input as the raw catalog id", () => {
+    const modelRoot = join(tmpRoot, "model-project");
+    const promptsDir = join(modelRoot, ".agents", "prompts");
+    mkdirSync(promptsDir, { recursive: true });
+    writeFileSync(join(promptsDir, "dispatch.prompty"), `---
+name: dispatch
+description: Dispatch to a model
+inputs:
+  - name: implementer
+    kind: model
+    description: Implementer model
+    required: true
+---
+
+model: "model-gateway/{{ implementer }}"
+`);
+
+    loadPrompts(modelRoot);
+    const result = resolveProjectPrompt(modelRoot, "dispatch", {
+      implementer: "Hy4 flash",
+    });
+    expect(result.text).toBe('model: "model-gateway/Hy4 flash"');
+  });
+
   it("renders the builtin code-review-session prompt with conditionals", () => {
     const builtinRoot = join(tmpRoot, "builtin-project");
     mkdirSync(builtinRoot, { recursive: true });

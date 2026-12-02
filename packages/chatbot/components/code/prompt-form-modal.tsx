@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { PromptSummary, PromptInput, SessionSummary } from "coding-agent/client";
+import { useModelCatalog } from "@/lib/features/foundation-model/model-catalog-context";
 
 interface PromptFormModalProps {
   prompt: PromptSummary;
@@ -14,13 +15,44 @@ interface PromptFormModalProps {
   onInsert: (text: string) => void;
 }
 
-export const PromptFormModal: React.FC<PromptFormModalProps> = ({
+/**
+ * `kind: model` inputs need the live Gateway catalog hydrated by
+ * `(chat)/layout.tsx`. The hook lives in a wrapper mounted only for those
+ * prompts, so prompts without model inputs still render in any tree (including
+ * unit tests that do not provide a ModelCatalogProvider).
+ */
+export const PromptFormModal: React.FC<PromptFormModalProps> = (props) => {
+  if (!props.prompt.inputs.some((input) => input.kind === "model")) {
+    return <PromptFormModalView {...props} modelIds={[]} defaultModelId="" />;
+  }
+  return <CatalogBackedPromptFormModal {...props} />;
+};
+
+const CatalogBackedPromptFormModal: React.FC<PromptFormModalProps> = (props) => {
+  const catalog = useModelCatalog();
+  return (
+    <PromptFormModalView
+      {...props}
+      modelIds={catalog.map((entry) => entry.id)}
+      defaultModelId={catalog.find((entry) => entry.isDefault)?.id ?? ""}
+    />
+  );
+};
+
+interface PromptFormModalViewProps extends PromptFormModalProps {
+  modelIds: string[];
+  defaultModelId: string;
+}
+
+const PromptFormModalView: React.FC<PromptFormModalViewProps> = ({
   prompt,
   sessionId,
   sessions,
   open,
   onClose,
   onInsert,
+  modelIds,
+  defaultModelId,
 }) => {
   const [values, setValues] = useState<Record<string, string>>({});
   const [isResolving, setIsResolving] = useState(false);
@@ -31,11 +63,16 @@ export const PromptFormModal: React.FC<PromptFormModalProps> = ({
       const defaults: Record<string, string> = {};
       for (const input of prompt.inputs) {
         if (input.default) defaults[input.name] = input.default;
+        else if (input.kind === "model" && defaultModelId) {
+          // Preselect the catalog's default instead of a pinned id in the
+          // .prompty, so a retune of the Gateway cannot leave a stale value.
+          defaults[input.name] = defaultModelId;
+        }
       }
       setValues(defaults);
       setError(null);
     }
-  }, [open, prompt.inputs]);
+  }, [open, prompt.inputs, defaultModelId]);
 
   if (!open) return null;
 
@@ -94,6 +131,7 @@ export const PromptFormModal: React.FC<PromptFormModalProps> = ({
               input={input}
               value={values[input.name] ?? ""}
               sessions={sessions}
+              modelIds={modelIds}
               onChange={(v) => handleChange(input.name, v)}
             />
           ))}
@@ -120,10 +158,11 @@ interface PromptFormFieldProps {
   input: PromptInput;
   value: string;
   sessions: SessionSummary[];
+  modelIds: string[];
   onChange: (value: string) => void;
 }
 
-const PromptFormField: React.FC<PromptFormFieldProps> = ({ input, value, sessions, onChange }) => {
+const PromptFormField: React.FC<PromptFormFieldProps> = ({ input, value, sessions, modelIds, onChange }) => {
   if (input.kind === "string" && input.enumValues && input.enumValues.length > 0) {
     return (
       <label className="block">
@@ -136,6 +175,24 @@ const PromptFormField: React.FC<PromptFormFieldProps> = ({ input, value, session
           <option value="">Select…</option>
           {input.enumValues.map((v) => (
             <option key={v} value={v}>{v}</option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+
+  if (input.kind === "model" && modelIds.length > 0) {
+    return (
+      <label className="block">
+        <span className="text-sm font-medium">
+          {input.description}
+          {input.required && <span className="text-red-500 ml-0.5">*</span>}
+        </span>
+        <select value={value} onChange={(e) => onChange(e.target.value)} required={input.required}
+          className="mt-1 block w-full rounded-lg border px-3 py-2 text-sm dark:bg-zinc-800">
+          <option value="">Select…</option>
+          {modelIds.map((id) => (
+            <option key={id} value={id}>{id}</option>
           ))}
         </select>
       </label>

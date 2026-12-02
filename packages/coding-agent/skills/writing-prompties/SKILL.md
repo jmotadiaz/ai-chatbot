@@ -99,7 +99,7 @@ Each item in `inputs` defines one parameter:
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `name` | string | Required | Variable name used in the template body (e.g. `{{target_session}}`). |
-| `kind` | string | `"string"` | Type of input: `"string"`, `"session"`, or `"prompt"`. |
+| `kind` | string | `"string"` | Type of input: `"string"`, `"model"`, `"session"`, or `"prompt"`. |
 | `description` | string | `""` | Label displayed for the form field in the UI. |
 | `required` | boolean | `false` | When `true`, rendering fails if no value is provided. |
 | `default` | string | `undefined` | Default value used when input is omitted. |
@@ -112,6 +112,10 @@ Each item in `inputs` defines one parameter:
 - **`kind: string`**:
   - Standard text input or select dropdown (if `enumValues` is provided).
   - Interpolated directly as the string value.
+- **`kind: model`**:
+  - Selects a Model Gateway catalog id. The chat UI populates the dropdown from the live catalog (`useModelCatalog`, hydrated by `(chat)/layout.tsx`) and preselects the catalog's `isDefault` entry. Never declare `enumValues` or a pinned `default` for these inputs: both would drift when the Gateway catalog changes.
+  - The worker renders the value verbatim, so the body can use `model-gateway/{{ implementer }}`. Falls back to a free-text input when the catalog is unavailable.
+  - Only usable in the chatbot chat tree: a prompt with `kind: model` inputs rendered outside `<ModelCatalogProvider>` fails loudly instead of showing an empty dropdown.
 - **`kind: session`**:
   - Represents a coding agent session ID.
   - `render` options:
@@ -223,3 +227,4 @@ Requirements:
 | Missing required input at render time | Throws error `Missing required inputs for prompt ...` | Provide the value or set `required: false` |
 | Nunjucks syntax error (e.g. unclosed `{% if %}`) | Throws template error with line number | Ensure all `{% if %}` have matching `{% endif %}` |
 | Expecting HTML escaping | Raw text is rendered | Nunjucks `autoescape` is disabled by design for markdown/code safety |
+| Pinning model ids in `enumValues` or `default` | The dropdown silently offers retired models after a Gateway retune | Use `kind: model`; the UI derives the options and the preselection from the live catalog |

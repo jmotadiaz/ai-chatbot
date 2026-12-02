@@ -1,6 +1,6 @@
 ---
-# enumValues reflejan el catálogo del Model Gateway (GET /v1/models/catalog,
-# entradas user_invocable); actualízalos cuando cambie el catálogo.
+# `kind: model` inputs are populated from the live Gateway catalog by the chat
+# UI; never pin model ids here (see writing-prompties/SKILL.md).
 name: implement-spec
 description: Implementa una spec en una rama feat nueva, delegando la implementación y la revisión a subagentes con los modelos elegidos
 inputs:
@@ -15,48 +15,15 @@ inputs:
     required: false
     placeholder: feat/<spec-slug>
   - name: implementer
-    kind: string
+    kind: model
     description: Modelo para los subagentes implementadores
     required: true
-    default: Deepseek v4.1 Flash
-    enumValues:
-      - Deepseek v4.1 Flash
-      - Beam Free
-      - Claude Haiku
-      - Gemini 4 Argon
-      - GLM 5.3
-      - GLM 5.3 Flash
-      - Hy3
-      - Kimi K3.1 Pro
-      - MiMo V2.6 Flash
-      - MiMo V2.6 Pro
-      - MiniMax M3
-      - MiniMax M3.1 Flash
-      - Muse Spark 1.3
-      - Qwen 3.8 Flash
-      - Qwen 3.8 Max
-      - Step 5 Preview
+    placeholder: Model id from /v1/models/catalog
   - name: reviewer
-    kind: string
+    kind: model
     description: Modelo para los subagentes de revisión
     required: true
-    enumValues:
-      - Deepseek v4.1 Flash
-      - Beam Free
-      - Claude Haiku
-      - Gemini 4 Argon
-      - GLM 5.3
-      - GLM 5.3 Flash
-      - Hy3
-      - Kimi K3.1 Pro
-      - MiMo V2.6 Flash
-      - MiMo V2.6 Pro
-      - MiniMax M3
-      - MiniMax M3.1 Flash
-      - Muse Spark 1.3
-      - Qwen 3.8 Flash
-      - Qwen 3.8 Max
-      - Step 5 Preview
+    placeholder: Model id from /v1/models/catalog
 ---
 
 /skill:implement-spec
