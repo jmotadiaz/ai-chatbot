@@ -10,6 +10,14 @@ Blocked by: (none — autónoma del código de 01–03)
 > hotfix**: la copia y la verificación preceden al cambio de código, y el
 > deploy queda en manos del operador.
 
+> Nota posterior (orquestador, 2026-12-04): la copia ya se ejecutó con la
+> aprobación registrada arriba — 23 sesiones (recuento vivo; la spec decía 26),
+> `cp -p` por scope dir, sha256 verificada contra el origen, y `findSessionFile`
+> las resuelve desde el `agentDir` de prod (script `/tmp/verify-session-copy.ts`,
+> 5/5 casos OK). Pendiente para el operador: spot-check en la UI de prod tras el
+> deploy. El implementador de este ticket ya NO copia nada: solo código, tests y
+> ADR-0002.
+
 Fuente: `.scratch/coding-agent-workspace/spec.md` — §Problem Statement 4,
 §Solution punto 4, §Alineación de dominio (ADR-0002).
 
