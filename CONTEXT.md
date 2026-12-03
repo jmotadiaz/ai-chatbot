@@ -101,8 +101,8 @@ Inference operation that resolves one or more choice questions with a closed set
 _Avoid_: routing decision, classification (a consumer's domain results, not this operation)
 
 **Mock Model Gateway**:
-HTTP server of the Test Environment that stands in for the Model Gateway through environment configuration, serving a Model Catalog defined directly by test capabilities and deterministic responses.
-_Avoid_: mock registry, test mode flag, in-memory mock
+Test double of the Model Gateway in the Test Environment, co-located with the Model Gateway package, that fails fast on unconfigured requests and serves only the catalog entries and inference behaviours explicitly declared by each test.
+_Avoid_: mock registry, test mode flag, AI port, implicit default mock
 
 ### Knowledge (RAG)
 
@@ -273,7 +273,7 @@ Isolated combination of database, Runtime Pi and structural configuration that a
 _Avoid_: env, environment, stage, target
 
 **Test Environment**:
-Ephemeral Environment used exclusively for e2e tests, with its own database and an ephemeral Runtime Pi.
+Ephemeral Environment used for all automated test suites (unit, component, integration, contract and e2e), pointing inference traffic at the Mock Model Gateway and using isolated databases and an ephemeral Runtime Pi.
 _Avoid_: test env, e2e env
 
 **Development Environment**:
