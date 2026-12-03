@@ -1,23 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  setTraceSessionId: () => {},
-  runWithTraceContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
 
 const registerExtension = (await import("../../../extensions/artifacts/index")).default;
 const { setWorkerRuntimeConfig, resetWorkerRuntimeConfigForTests } = await import(

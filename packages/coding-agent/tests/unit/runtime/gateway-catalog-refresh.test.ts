@@ -1,21 +1,6 @@
 import { readFileSync, existsSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setupWorkerGatewayHarness } from "../../helpers/gateway-harness";
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  setTraceSessionId: () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
 
 const { getAvailableModels } = await import("../../../src/session/session-manager");
 const { resetModelRuntimeForTests } = await import("../../../src/runtime/model-runtime");

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import {
   setSubagentRunner,
   type SubagentRunner,
@@ -17,17 +17,6 @@ type ToolExecute = (
   details: Record<string, unknown>;
   isError?: boolean;
 }>;
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {}, warn: () => {}, error: () => {}, debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
 
 const { buildSubagentToolDescription } = await import(
   "../../../extensions/subagent/description"

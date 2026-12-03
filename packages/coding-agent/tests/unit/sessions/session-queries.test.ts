@@ -6,20 +6,6 @@ import { SessionEventLog } from "../../../src/agui/event-log";
 import { SessionRegistry } from "../../../src/session/session-registry";
 import { SessionQueries } from "../../../src/session/session-queries";
 
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
-
 function makeSession(skills: Array<{ name: string; description: string; filePath?: string; baseDir?: string }> = []) {
   return {
     messages: [],

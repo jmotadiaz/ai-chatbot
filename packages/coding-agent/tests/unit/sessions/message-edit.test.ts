@@ -10,20 +10,6 @@ import { resolveUserMessageEntry } from "../../../src/session/message-edit-targe
 import { TurnRunner } from "../../../src/session/turn-runner";
 import type { SessionEntry } from "../../../src/session/session-entry";
 
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
-
 type Message = { role: string; content: unknown; timestamp: number; clientMessageId?: string };
 
 const assistantMessage = (timestamp: number): Message => ({

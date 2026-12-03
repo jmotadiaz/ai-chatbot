@@ -2,20 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SessionEventLog } from "../../../src/agui/event-log";
 import { SessionRegistry } from "../../../src/session/session-registry";
 
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
-
 function makeSession(overrides: Record<string, unknown> = {}) {
   return {
     messages: [],

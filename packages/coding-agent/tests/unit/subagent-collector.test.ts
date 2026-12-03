@@ -1,15 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {}, warn: () => {}, error: () => {}, debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
+import { describe, it, expect } from "vitest";
 
 const { startSubagentCollector } = await import("../../src/subagent/subagent-collector");
 const { SessionEventLog } = await import("../../src/agui/event-log");

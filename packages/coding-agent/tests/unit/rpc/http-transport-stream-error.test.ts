@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { createGatewayScenario } from "@ai-chatbot/model-gateway-testing";
@@ -7,22 +7,6 @@ import type { GatewayServer } from "@ai-chatbot/model-gateway-testing/server";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  setTraceSessionId: () => {},
-  runWithTraceContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
 
 const { startHttpTransport } = await import("../../../src/transports/http");
 const { sessionRegistry } = await import("../../../src/session/session-registry");

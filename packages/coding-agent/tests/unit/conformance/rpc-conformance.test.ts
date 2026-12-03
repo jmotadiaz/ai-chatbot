@@ -5,22 +5,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  setTraceSessionId: () => {},
-  runWithTraceContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
-
 const { startHttpTransport } = await import("../../../src/transports/http");
 const { WorkerClient, WorkerRpcError, workerErrorDetails } = await import(
   "../../../src/client/worker-client"
