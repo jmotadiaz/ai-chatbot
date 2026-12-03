@@ -1,7 +1,15 @@
 import { readdir } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { resolveCodingAgentDir } from "../runtime/paths";
+
+/**
+ * Session transcript paths inside the active Environment's `agentDir`.
+ *
+ * The `agentDir` is the only root this module resolves against: transcripts are
+ * never sought in host-level Pi directories. Production history was moved into
+ * `.pi-prod/agent/sessions`, which made the host fallback unnecessary (ADR 0002,
+ * Amendment 2026-12-04).
+ */
 
 /**
  * Directory where Pi stores the transcripts keyed by `scopePath`.
@@ -61,6 +69,10 @@ async function listSessionFileNames(dir: string): Promise<string[] | undefined> 
  * Absolute path of a session transcript, or undefined when it is not on disk.
  * `scopePath` is the sessions directory (or `<sessions dir>/subagents`) the
  * worker also hands to `SessionManager.create()`/`list()` as their `cwd`.
+ *
+ * The lookup is confined to the `agentDir` of the active Environment and fails
+ * closed on a miss; it does not consult `~/.pi/agent` or
+ * `~/coding-agent/sessions` on the host.
  */
 export async function findSessionFile(
   scopePath: string,
@@ -72,37 +84,6 @@ export async function findSessionFile(
   if (fileNames) {
     const name = findSessionFileName(fileNames, sessionId);
     if (name !== undefined) return path.join(dir, name);
-  }
-
-  // Fallback: if the configured agentDir is isolated (.pi-prod or .pi-dev),
-  // look in the canonical global agentDir (~/.pi/agent) to preserve
-  // compatibility with historical sessions (ADR 0002).
-  const globalAgentDir = path.join(os.homedir(), ".pi", "agent");
-  const effectiveAgentDir = agentDir ?? resolveCodingAgentDir();
-  if (path.resolve(effectiveAgentDir) !== globalAgentDir) {
-    // 1. Try the same scopePath in the global agentDir
-    const globalDir = resolveSessionDir(scopePath, globalAgentDir);
-    const globalFiles = await listSessionFileNames(globalDir);
-    if (globalFiles) {
-      const name = findSessionFileName(globalFiles, sessionId);
-      if (name !== undefined) return path.join(globalDir, name);
-    }
-
-    // 2. Try the historical prod scope (/home/javier/coding-agent/sessions)
-    // especially useful for dev when the scopePath is .pi-dev/sessions but the
-    // sessions come from the prod history
-    const isSubagent = scopePath.endsWith("subagents");
-    const legacyProdScope = isSubagent
-      ? path.join(os.homedir(), "coding-agent", "sessions", "subagents")
-      : path.join(os.homedir(), "coding-agent", "sessions");
-    const legacyProdDir = resolveSessionDir(legacyProdScope, globalAgentDir);
-    if (legacyProdDir !== globalDir) {
-      const legacyProdFiles = await listSessionFileNames(legacyProdDir);
-      if (legacyProdFiles) {
-        const name = findSessionFileName(legacyProdFiles, sessionId);
-        if (name !== undefined) return path.join(legacyProdDir, name);
-      }
-    }
   }
 
   return undefined;

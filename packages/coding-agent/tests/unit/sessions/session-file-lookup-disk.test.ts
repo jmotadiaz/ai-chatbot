@@ -74,18 +74,79 @@ describe("findSessionFile", () => {
     await expect(findSessionFile(scopePath, "s1", agentDir)).resolves.toBeUndefined();
   });
 
-  it("falls back to global ~/.pi/agent sessions directory when not in isolated agentDir", async () => {
+  it("fails closed when the transcript only exists in the host global agentDir", async () => {
     const fakeHome = path.join(root, "fake-home");
-    const fakeGlobalAgent = path.join(fakeHome, ".pi", "agent");
-    const dir = resolveSessionDir(scopePath, fakeGlobalAgent);
-    mkdirSync(dir, { recursive: true });
-    const name = "2026-01-02T03-04-05-678Z_legacy-s1.jsonl";
-    writeFileSync(path.join(dir, name), "");
+    const hostAgentDir = path.join(fakeHome, ".pi", "agent");
+    const hostDir = resolveSessionDir(scopePath, hostAgentDir);
+    mkdirSync(hostDir, { recursive: true });
+    writeFileSync(path.join(hostDir, "2026-01-02T03-04-05-678Z_legacy-s1.jsonl"), "");
+
+    // The fake home recreates the conditions where the removed fallback would
+    // have found this transcript; a directory-scoped lookup must not see it.
+    const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
+    try {
+      await expect(findSessionFile(scopePath, "legacy-s1", agentDir)).resolves.toBeUndefined();
+      expect(homedirSpy).not.toHaveBeenCalled();
+    } finally {
+      homedirSpy.mockRestore();
+    }
+  });
+
+  it("fails closed when the transcript only exists in the host historical prod scope", async () => {
+    const fakeHome = path.join(root, "fake-home");
+    const hostAgentDir = path.join(fakeHome, ".pi", "agent");
+    const legacyProdScope = path.join(fakeHome, "coding-agent", "sessions");
+    const hostDir = resolveSessionDir(legacyProdScope, hostAgentDir);
+    mkdirSync(hostDir, { recursive: true });
+    writeFileSync(path.join(hostDir, "2026-01-02T03-04-05-678Z_legacy-s2.jsonl"), "");
 
     const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
     try {
-      const result = await findSessionFile(scopePath, "legacy-s1", agentDir);
-      expect(result).toBe(path.join(dir, name));
+      await expect(findSessionFile(scopePath, "legacy-s2", agentDir)).resolves.toBeUndefined();
+      expect(homedirSpy).not.toHaveBeenCalled();
+    } finally {
+      homedirSpy.mockRestore();
+    }
+  });
+
+  it("fails closed for subagent transcripts that only exist in the host history", async () => {
+    const fakeHome = path.join(root, "fake-home");
+    const hostAgentDir = path.join(fakeHome, ".pi", "agent");
+    const legacyProdSubagents = path.join(fakeHome, "coding-agent", "sessions", "subagents");
+    const hostDir = resolveSessionDir(legacyProdSubagents, hostAgentDir);
+    mkdirSync(hostDir, { recursive: true });
+    writeFileSync(path.join(hostDir, "2026-01-02T03-04-05-678Z_legacy-sub.jsonl"), "");
+
+    const subagentsScope = path.join(scopePath, "subagents");
+    const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
+    try {
+      await expect(
+        findSessionFile(subagentsScope, "legacy-sub", agentDir),
+      ).resolves.toBeUndefined();
+      expect(homedirSpy).not.toHaveBeenCalled();
+    } finally {
+      homedirSpy.mockRestore();
+    }
+  });
+
+  it("resolves only the copy inside the active agentDir when the host also has one", async () => {
+    const fakeHome = path.join(root, "fake-home");
+    const hostAgentDir = path.join(fakeHome, ".pi", "agent");
+    const hostDir = resolveSessionDir(scopePath, hostAgentDir);
+    mkdirSync(hostDir, { recursive: true });
+    writeFileSync(path.join(hostDir, "2026-01-02T03-04-05-678Z_shared.jsonl"), "");
+
+    const localDir = resolveSessionDir(scopePath, agentDir);
+    mkdirSync(localDir, { recursive: true });
+    const localName = "2026-01-02T03-04-05-678Z_shared.jsonl";
+    writeFileSync(path.join(localDir, localName), "");
+
+    const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
+    try {
+      await expect(findSessionFile(scopePath, "shared", agentDir)).resolves.toBe(
+        path.join(localDir, localName),
+      );
+      expect(homedirSpy).not.toHaveBeenCalled();
     } finally {
       homedirSpy.mockRestore();
     }
