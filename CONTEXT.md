@@ -258,10 +258,6 @@ _Avoid_: project (reserved), repo path
 Child Coding Agent Session, dispatched for a bounded task.
 _Avoid_: child session, generic worker
 
-**Subagent Bridge**:
-Mechanism of the Coding Agent Worker that connects a Coding Agent Session with its Subagents.
-_Avoid_: bridge (bare), collector
-
 **Skill**:
 Capability or set of instructions the Coding Agent can load, invocable by the user.
 _Avoid_: extension, plugin
