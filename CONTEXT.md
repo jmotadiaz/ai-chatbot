@@ -40,7 +40,7 @@ _Avoid_: model settings
 
 **Project**:
 Container of shared configuration: system prompt, model defaults and Documents.
-_Avoid_: workspace, repo (reserved for Repository)
+_Avoid_: repo (reserved for Repository), workspace (reserved for Coding Agent Workspace)
 
 **Model Catalog**:
 Single catalog of user-selectable Models, with their company, context window, costs, multimodal capabilities and thinking levels, exposed dynamically by the Model Gateway.
@@ -181,6 +181,10 @@ _Avoid_: code agent, Pi
 **Coding Agent Worker**:
 HTTP process that manages Coding Agent Sessions: it wraps the SDK runtime, exposes /rpc and speaks the AG-UI protocol.
 _Avoid_: backend, service, worker (bare)
+
+**Coding Agent Workspace**:
+Boot-time instance that owns the Coding Agent Worker's state: its frozen resolved configuration, Gateway model catalog, ModelRuntime, session registry and Subagent dispatch (ADR 0017). It is NOT the Repository on which the Coding Agent works: "workspace" names the worker's runtime state, never a checkout or a Project directory.
+_Avoid_: repo, project, sandbox, environment
 
 **Coding Agent Client**:
 Chatbot code that connects the UI with the Coding Agent Worker. It is made up of the Coding Agent UI and the Coding Agent Bridge.

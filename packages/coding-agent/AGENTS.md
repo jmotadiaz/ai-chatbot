@@ -8,6 +8,22 @@ HTTP worker that wraps `@earendil-works/pi-coding-agent`. Manages coding agent s
 > (`pnpm --filter coding-agent build:verify` → `dist/verify` + `.pi-verify`);
 > **never `build`** — it overwrites prod's `dist`/`.pi-prod` under pm2.
 
+## One boot-time workspace (ADR 0017)
+
+Worker state belongs to a single `CodingAgentWorkspace` instance, created once by
+the composition root (`startHttpTransport`) through
+`createCodingAgentWorkspace(config)` in `src/workspace/`. Its resolved
+`WorkerRuntimeConfig` is frozen; it owns the Gateway catalog (cold-start sync on
+first use and a refresh on every models read, ADR 0010), the shared
+`ModelRuntime`, the private session registry with its `TurnRunner`/`SessionQueries`,
+and `runSubagent` with its helpers. The RPC table is bound to that instance —
+same method names and payloads, only the internal destination changed. There is
+no process-wide config override bus and no test reset hook: config travels
+explicitly downstream, and tests build their own workspace and inject it into
+`startHttpTransport({ workspace })`. A scoped `no-restricted-syntax` rule in the
+root `eslint.config.mjs` forbids `new CodingAgentWorkspace` in `src/` outside the
+factory file; `tests/**` is outside the rule.
+
 ## Environments and scripts
 
 Configuration does NOT use `.env.*` files or environment-variable selectors (ADR
@@ -26,7 +42,8 @@ in the runners). See "config — Typed per-Environment configuration" in the roo
 - Mutating `process.env.CODING_AGENT_*` / `process.env.MODEL_GATEWAY_*` in
   `tests/**` is forbidden: config is injected as a parameter (`GatewayRuntimeConfig` /
   `WorkerRuntimeConfig` in `src/runtime/runtime-config.ts`). The composition root
-  (`src/transports/http.ts`) is the only one that uses `packages/config` defaults.
+  (`src/transports/http.ts`) resolves the Environment defaults through
+  `createCodingAgentWorkspace()` and freezes them into the workspace (ADR 0017).
 - Use `createTestWorkerContext()` (`tests/helpers/test-context.ts`): it creates a
   `mkdtempSync` sandbox with `projectsRoot`, `sessionsDir`, `modelsJsonPath`, `authJsonPath`,
   `agentDir`, `piPackagesDir`, `artifactsDir`, and `cleanup()` for `afterEach`.
@@ -117,7 +134,8 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | File | Responsibility |
 | --- | --- |
 | `src/index.ts` | Internal type definitions shared by the worker's own modules (imported relatively; **not** a public entry point) |
-| `src/session-manager.ts` | Session lifecycle facade: create, run, reconnect, dispose |
+| `src/workspace/coding-agent-workspace.ts` | Boot-time instance: frozen config, catalog, ModelRuntime, private session registry, RPC handlers and Subagent dispatch (ADR 0017) |
+| `src/workspace/create-coding-agent-workspace.ts` | The only place that constructs the workspace |
 | `src/turn-runner.ts` | Turn orchestration: prompt runs, live/reconnect event streaming, cancel |
 | `src/pi-to-agui-translator.ts` | Pi events → AG-UI protocol events |
 | `src/event-log.ts` | In-memory event log with pub/sub; `replayAfter(cursor)` is the reconnect seam (prelude + compaction) |
@@ -173,13 +191,14 @@ TypeScript covers the other direction on its own: the Chatbot resolves `exports`
 ## Model Catalog (runtime)
 
 The worker's model catalog is synchronised against the Model Gateway (ADR 0010):
-`src/runtime/gateway-catalog.ts` issues `GET /v1/models/catalog`, rewrites the
-Environment's `models.json`/`auth.json` and updates the in-memory snapshot;
-`src/runtime/model-runtime.ts` owns the `ModelRuntime` singleton and the
-`refreshGatewayCatalog()` function (in-flight deduplication) invoked on **every
-`getAvailableModels`** — a model added in the Gateway shows up in the code-chat
-picker without restarting the worker. If the Gateway goes down during a refresh,
-the last good catalog is kept (warning in the log). An unknown `modelId` never
+`src/runtime/gateway-catalog.ts` issues `GET /v1/models/catalog` and rewrites the
+Environment's `models.json`/`auth.json`; the `GatewayCatalog` snapshot and the
+shared `ModelRuntime` (`src/runtime/model-runtime.ts`) are owned by the
+`CodingAgentWorkspace` instance (ADR 0017). `getAvailableModels()` refreshes the
+catalog on **every** read (in-flight deduplication), so a model added in the
+Gateway shows up in the code-chat picker without restarting the worker. If the
+Gateway goes down during a refresh, the last good catalog is kept (warning in the
+log). An unknown `modelId` never
 fails silently: session creation (`initializeSession`) returns an RPC error and
 the turn fails out of band with `RUN_ERROR`, both carrying the `modelId` in the
 message.
@@ -198,7 +217,7 @@ First-party Pi extension (`extensions/subagent/`) that registers a `subagent` to
 
 - **Loading:** `getExtensionPaths()` in `src/pi-packages.ts` appends first-party `extensions/<name>/index.ts` **files** to `additionalExtensionPaths`. Passing the directory instead silently skips the extension: pi's `resolveLocalExtensionSource` treats a directory containing `skills/` as a package and registers only its resources, never the entrypoint — so no hook (`resources_discover`, `context`, …) runs. `additionalSkillPaths` currently carries only the built-in `skills/` directory; `getFirstPartySkillPaths()` exists for a future first-party extension that ships its own `skills/` but currently returns none.
 - **Anti-recursion:** `makeCreateRuntime(modelId, { includeSubagentExtension: false })` excludes the `subagent` extension; `runSubagent` creates every child runtime that way, so a child never gets the `subagent` tool (max depth 1 by construction) and executes one specific task from a self-contained brief.
-- **Dispatch:** the tool's `execute` resolves the parent Pi session id from `ctx.sessionManager.getSessionId()` and delegates to `runSubagent()` in `src/session-manager.ts`, which validates `cwd` (must resolve to an existing directory inside the project root, e.g. a worktree) and `model` (strict match; errors carry the full available-models list), then creates the child session.
+- **Dispatch:** the tool's `execute` resolves the parent Pi session id from `ctx.sessionManager.getSessionId()` and delegates to `runSubagent()` on the Coding Agent Workspace, which validates `cwd` (must resolve to an existing directory inside the project root, e.g. a worktree) and `model` (strict match; errors carry the full available-models list), then creates the child session.
 - **Persistence:** child sessions live under `<CODING_AGENT_SESSIONS_DIR>/subagents/`; `loadSessionFromDisk` resolves each transcript by file name (`<timestamp>_<sessionId>.jsonl`) in that scope's Pi sessions folder and opens it directly (never `SessionManager.list()`, which parses every transcript). The separate subdir is what keeps children out of top-level reloads. They never get a row in the chatbot's `codingAgentSessions` table, so they cannot appear in the sidebar.
 - **Events:** `startSubagentCollector` (`src/subagent-collector.ts`) translates child Pi events into the child's own `SessionEventLog` — no files-changed diff, no MESSAGES_SNAPSHOT. The entry stays in the `sessions` Map after the run so the dedicated UI view can snapshot/stream it; `disposeSession(parent)` reaps registered children.
 - **Access guard:** entries carry `parentSessionId`; `getSessionSnapshot`/`getSessionMessages`/`getSessionStatus`/`connectToSession` require the matching `parentSessionId` param for subagent sessions and ignore it for normal ones. A presented `parentSessionId` on the cold path also makes `getSessionMessages` rehydrate from the `subagents/` subdir.

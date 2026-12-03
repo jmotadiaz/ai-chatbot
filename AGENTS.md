@@ -172,6 +172,15 @@ translates Pi events into AG-UI events and exposes `/rpc` to the chatbot. First-
 extensions live under `packages/coding-agent/extensions/` and are passed to the SDK as
 `additionalExtensionPaths`; see `packages/coding-agent/AGENTS.md`.
 
+One boot-time `CodingAgentWorkspace` owns the worker's state (ADR 0017): the frozen
+resolved config, the Gateway catalog (hot reload on every models read), the shared
+`ModelRuntime`, the private session registry and Subagent dispatch. It is constructed
+only through `createCodingAgentWorkspace()`, called by the composition root
+`startHttpTransport`; a scoped ESLint rule forbids any other `new` in `src/`. RPC
+methods are bound to that instance with the same names and payloads as before;
+config is passed explicitly downstream, so there is no process-wide override bus or
+test reset hook. Tests build their own workspace and inject it into the transport.
+
 ### `tracing` — Shared Library
 
 Observability middleware for LLM calls, writing prompts, responses, tool calls and token
