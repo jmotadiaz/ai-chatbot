@@ -28,7 +28,7 @@ change between model versions (`router_settings.model_group_alias`; see
 | :--- | :--- |
 | `deepseek-flash` | `Deepseek v4.1 Flash` |
 | `glm-flash` | `GLM 5.3 Flash` |
-| `glm-pro` | `GLM 5.3` |
+| `glm-pro` | `GLM 5.4` |
 | `mimo-flash` | `MiMo V2.6 Flash` |
 | `mimo-pro` | `MiMo V2.6 Pro` |
 | `meta-muse-spark` | `Muse Spark 1.3` |

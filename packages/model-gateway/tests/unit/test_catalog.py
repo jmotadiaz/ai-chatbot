@@ -31,6 +31,7 @@ INVOCABLE_IDS = [
     "Gemini 4 Hydrogen",
     "GLM 5.3",
     "GLM 5.3 Flash",
+    "GLM 5.4",
     "HungerG Free",
     "Hy4",
     "Hy4 flash",
@@ -62,7 +63,7 @@ DEFAULT_CONTRACTS = [
 MODEL_ALIASES = {
     "deepseek-flash": "Deepseek v4.1 Flash",
     "glm-flash": "GLM 5.3 Flash",
-    "glm-pro": "GLM 5.3",
+    "glm-pro": "GLM 5.4",
     "mimo-flash": "MiMo V2.6 Flash",
     "mimo-pro": "MiMo V2.6 Pro",
     "meta-muse-spark": "Muse Spark 1.3",
@@ -101,7 +102,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_19_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_20_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -179,6 +180,7 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
     # drift in the picker (the block comment in AGENTS.md has the mapping).
     expected = {
         "GLM 5.3 Flash": {"input": 0.15, "output": 0.5, "cacheRead": 0.03, "cacheWrite": 0},
+        "GLM 5.4": {"input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0},
         "Hy4 flash": {"input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
         "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
@@ -197,7 +199,7 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
         "Beam Free", "Claude Haiku", "Muse Spark 1.3",
     }
     zdr = {
-        "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash",
+        "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash", "GLM 5.4",
         "Hy4", "Hy4 flash", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
         "MiMo V2.6 Pro", "MiniMax M3", "MiniMax M3.1 Flash", "Qwen 3.8 Flash",
         "Qwen4 Max", "Step 5",
@@ -298,6 +300,33 @@ def test_hy4_flash_is_no_longer_free(catalog):
         "input": 0.07,
         "output": 0.281,
         "cacheRead": 0.003,
+        "cacheWrite": 0,
+    }
+
+
+def test_glm_54_is_the_multimodal_glm_flagship(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "GLM 5.4")
+    assert model["company"] == "zai"
+    assert model["isDefault"] is False
+    # OpenCode Go: the same 400k effective budget as the rest of the family
+    # (half of the 1M provider window, see the budget policy in `config.yaml`).
+    assert model["contextWindow"] == 400000
+    assert model["maxTokens"] == 131072
+    assert model["reasoning"] is True
+    # Provider efforts low/high/max: the top rung is published as Pi's `xhigh`
+    # and rewritten to `max` before the request leaves the gateway.
+    assert model["thinkingLevels"] == ["low", "high", "xhigh"]
+    assert model["defaultThinkingLevel"] == "high"
+    # Text + image + PDF input: the PDF rung GLM 5.3 does not declare.
+    assert model["supportedFiles"] == ["img", "pdf"]
+    assert model["supportedOutput"] == ["text"]
+    # Go privacy table: 0 days → zero-retention, like GLM 5.3.
+    assert model["zeroDataRetention"] is True
+    # OpenCode Go rates: $1.40 input / $4.40 output / $0.26 cache read.
+    assert model["cost"] == {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
         "cacheWrite": 0,
     }
 
@@ -426,6 +455,8 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["Hy4 flash"] == "openai/hy4-flash"
     # Step 5 dropped the preview suffix upstream.
     assert params["Step 5"] == "openai/step-5"
+    # GLM 5.4 is served on the same OpenAI-compatible endpoint as GLM 5.3.
+    assert params["GLM 5.4"] == "openai/glm-5.4"
 
 
 def test_free_default_contract_is_beam_free_on_opencode_go(config):
@@ -680,6 +711,31 @@ def test_prepare_opencode_deployment_kwargs_injects_headers_and_adapts_deepseek(
     assert res["messages"][2]["reasoning_content"] == ""
     assert res["messages"][3]["reasoning_content"] == "thought"
     assert "reasoning" not in res["messages"][3]
+
+
+def test_prepare_opencode_deployment_kwargs_rewrites_glm_xhigh_to_max():
+    # The GLM entries that publish `xhigh` in the catalog hit a provider that
+    # only accepts low/high/max: the gateway translates the top rung on the way
+    # out. A rung the provider does know passes through untouched.
+    for slug in ("glm-5.3-flash", "glm-5.4"):
+        rewritten = prepare_opencode_deployment_kwargs(
+            {
+                "model": f"openai/{slug}",
+                "api_base": "https://opencode.ai/zen/go/v1",
+                "reasoning_effort": "xhigh",
+            },
+            "sess-123",
+        )
+        assert rewritten["reasoning_effort"] == "max", slug
+        untouched = prepare_opencode_deployment_kwargs(
+            {
+                "model": f"openai/{slug}",
+                "api_base": "https://opencode.ai/zen/go/v1",
+                "reasoning_effort": "high",
+            },
+            "sess-123",
+        )
+        assert untouched["reasoning_effort"] == "high", slug
 
 
 def test_prepare_opencode_deployment_kwargs_leaves_non_opencode_untouched():

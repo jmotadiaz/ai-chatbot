@@ -155,6 +155,10 @@ def authorize(header: str | None, expected_api_key: str | None) -> bool:
 OPENCODE_HOST = "opencode.ai"
 OPENCODE_USER_AGENT = "ai-chatbot/1.0"
 
+# Upstream slugs whose reasoning ladder spells the top rung `max` while the
+# catalog exposes Pi's `xhigh` (see the `thinking_levels` rule in AGENTS.md).
+XHIGH_AS_MAX_SLUGS = ("glm-5.3-flash", "glm-5.4")
+
 
 def prepare_opencode_deployment_kwargs(
     kwargs: dict[str, Any],
@@ -170,6 +174,8 @@ def prepare_opencode_deployment_kwargs(
     - `deepseek-v4.1-flash` exposes the `xhigh` level in the catalog but its
       upstream expects `reasoning_effort: "max"`, and it requires `reasoning_content` in
       every `assistant` message of the history (e.g. after tool calls).
+    - The GLM models that publish `xhigh` (`glm-5.3-flash`, `glm-5.4`) use the
+      same `max` vocabulary upstream (see `XHIGH_AS_MAX_SLUGS`).
     """
     api_base = str(kwargs.get("api_base") or "")
     if OPENCODE_HOST not in api_base:
@@ -197,7 +203,8 @@ def prepare_opencode_deployment_kwargs(
     model = str(kwargs.get("model") or "").lower()
     is_deepseek = "deepseek" in model
 
-    if (is_deepseek or "glm-5.3-flash" in model) and kwargs.get("reasoning_effort") == "xhigh":
+    spells_xhigh_as_max = is_deepseek or any(slug in model for slug in XHIGH_AS_MAX_SLUGS)
+    if spells_xhigh_as_max and kwargs.get("reasoning_effort") == "xhigh":
         kwargs["reasoning_effort"] = "max"
 
     messages = kwargs.get("messages")

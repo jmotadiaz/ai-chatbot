@@ -95,7 +95,7 @@ They are accepted as `model` in the LiteLLM routes and are re-pointed in
 | :--- | :--- |
 | `deepseek-flash` | `Deepseek v4.1 Flash` |
 | `glm-flash` | `GLM 5.3 Flash` |
-| `glm-pro` | `GLM 5.3` |
+| `glm-pro` | `GLM 5.4` |
 | `mimo-flash` | `MiMo V2.6 Flash` |
 | `mimo-pro` | `MiMo V2.6 Pro` |
 | `meta-muse-spark` | `Muse Spark 1.3` |
