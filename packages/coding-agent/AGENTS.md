@@ -283,9 +283,11 @@ view path the user follows in the browser.
 
 ### CodeGraph (`extensions/codegraph/`)
 
-First-party Pi extension (`extensions/codegraph/index.ts`) aligned with the official CodeGraph v1.4.1 MCP default surface (`codegraph_explore` alone + compact `SERVER_INSTRUCTIONS`).
+First-party Pi extension (`extensions/codegraph/index.ts`) aligned with the official CodeGraph MCP default surface (`codegraph_explore` alone + compact `SERVER_INSTRUCTIONS`). CodeGraph is an optional host-level CLI tool (`~/.local/bin/codegraph`), not a `package.json` dependency.
 
-- **Opt-in by index:** checks for `.codegraph/` in `ctx.cwd` on `session_start` and `before_agent_start`, stripping `codegraph_explore` via `pi.setActiveTools()` and skipping prompt instructions when absent (manual initialization by the user).
+- **Version gates:** requires `codegraph >= 1.4.0` to register (`codegraph explore`), and gates linked worktree seeding to `>= 1.6.4` (shared semver helper in `src/extensions/semver.ts`, also used by `rtk`).
+- **Opt-in by index:** checks for `.codegraph/codegraph.db` in `ctx.cwd` on `session_start` and `before_agent_start`, stripping `codegraph_explore` via `pi.setActiveTools()` and skipping prompt instructions when absent (manual initialization by the user).
+- **Linked git worktree seeding:** when `session_start` runs in a linked git worktree without `.codegraph/codegraph.db` and the main checkout has one (and `codegraph >= 1.6.4`), `seedWorktreeCodegraphIndex()` clones a consistent SQLite snapshot via `VACUUM INTO` (capturing WAL state without copying daemon/lock files) so the worktree gets its own index immediately; the first `codegraph_explore` call then runs `codegraph sync -q` to reconcile branch diffs.
 - **Auto-sync:** runs `codegraph sync -q` lazily after `edit`/`write` calls and uses CodeGraph's adaptive output budget unless `maxFiles` is specified.
 - **Tests:** `tests/unit/extensions/codegraph.test.ts`.
 

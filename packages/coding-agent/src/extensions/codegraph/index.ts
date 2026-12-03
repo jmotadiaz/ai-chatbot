@@ -3,9 +3,22 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { formatSemver, isSemverAtLeast, parseSemver, type Semver } from "../semver";
+import {
+  CODEGRAPH_DB_RELATIVE_PATH,
+  resolveMainWorktreeRoot,
+  seedWorktreeCodegraphIndex,
+} from "./worktree-seed";
+
+export { CODEGRAPH_DB_RELATIVE_PATH, resolveMainWorktreeRoot, seedWorktreeCodegraphIndex };
 
 const CODEGRAPH_TIMEOUT_MS = 10_000;
 const SYNC_TIMEOUT_MS = 15_000;
+
+/** Minimum CodeGraph CLI version exposing `codegraph explore`. */
+export const MIN_CODEGRAPH_VERSION: Semver = [1, 4, 0];
+/** Minimum CodeGraph CLI version where worktree seeding is enabled (auto-exiting daemons + fast incremental sync). */
+export const MIN_WORKTREE_SEED_VERSION: Semver = [1, 6, 4];
 
 export const CODEGRAPH_TOOL_NAMES = new Set(["codegraph_explore"]);
 
@@ -29,7 +42,7 @@ export function hasCodegraphIndex(
   cwd: string,
   pathExists: (candidate: string) => boolean = existsSync,
 ): boolean {
-  return pathExists(path.join(cwd, ".codegraph"));
+  return pathExists(path.join(cwd, CODEGRAPH_DB_RELATIVE_PATH));
 }
 
 const ExploreParams = Type.Object({
@@ -73,21 +86,23 @@ function formatExecOutput(
 /**
  * First-party CodeGraph extension for `@earendil-works/pi-coding-agent`.
  *
- * Aligns with the official CodeGraph v1.4.1 MCP surface: exposes
- * `codegraph_explore` alone and injects compact `SERVER_INSTRUCTIONS` via
- * `before_agent_start` only when `.codegraph/` exists in `ctx.cwd` (manual
- * initialization by the user).
+ * Aligns with the official CodeGraph MCP surface: exposes `codegraph_explore`
+ * alone and injects compact `SERVER_INSTRUCTIONS` via `before_agent_start`
+ * only when `.codegraph/codegraph.db` exists in `ctx.cwd` (or can be seeded
+ * from the main checkout's index for a linked git worktree).
  */
 export default async function registerCodegraphExtension(
   pi: ExtensionAPI,
   codegraphBin: string = resolveCodegraphBinary(),
   indexChecker: (cwd: string) => boolean = hasCodegraphIndex,
+  worktreeSeeder: (cwd: string) => Promise<boolean> = seedWorktreeCodegraphIndex,
 ): Promise<void> {
+  let versionResult: Awaited<ReturnType<ExtensionAPI["exec"]>>;
   try {
-    const ver = await pi.exec(codegraphBin, ["--version"], {
+    versionResult = await pi.exec(codegraphBin, ["--version"], {
       timeout: 2_000,
     });
-    if (ver.code !== 0) {
+    if (versionResult.code !== 0) {
       console.warn("[codegraph] binary failed --version; extension disabled");
       return;
     }
@@ -96,7 +111,25 @@ export default async function registerCodegraphExtension(
     return;
   }
 
+  const parsedVersion = parseSemver(versionResult.stdout);
+  if (parsedVersion && !isSemverAtLeast(parsedVersion, MIN_CODEGRAPH_VERSION)) {
+    console.warn(
+      `[codegraph] codegraph ${formatSemver(parsedVersion)} is too old (need >= ${formatSemver(MIN_CODEGRAPH_VERSION)}); extension disabled`,
+    );
+    return;
+  }
+
+  const canSeedWorktree =
+    parsedVersion !== null && isSemverAtLeast(parsedVersion, MIN_WORKTREE_SEED_VERSION);
+  if (parsedVersion && !canSeedWorktree) {
+    console.warn(
+      `[codegraph] codegraph ${formatSemver(parsedVersion)} < ${formatSemver(MIN_WORKTREE_SEED_VERSION)}; worktree index seeding disabled`,
+    );
+  }
+
   let needsSync = true;
+  const seededCwds = new Set<string>();
+  const isIndexed = (cwd: string): boolean => seededCwds.has(cwd) || indexChecker(cwd);
 
   const ensureSynced = async (cwd: string, signal?: AbortSignal) => {
     if (!needsSync) return;
@@ -113,7 +146,12 @@ export default async function registerCodegraphExtension(
 
   pi.on("session_start", async (_event, ctx) => {
     const cwd = ctx?.cwd;
-    if (!cwd || !indexChecker(cwd)) {
+    if (cwd && !isIndexed(cwd) && canSeedWorktree) {
+      if (await worktreeSeeder(cwd)) {
+        seededCwds.add(cwd);
+      }
+    }
+    if (!cwd || !isIndexed(cwd)) {
       const active = pi.getActiveTools();
       const filtered = active.filter((name) => !CODEGRAPH_TOOL_NAMES.has(name));
       if (filtered.length !== active.length) {
@@ -126,7 +164,7 @@ export default async function registerCodegraphExtension(
 
   pi.on("before_agent_start", async (event, ctx) => {
     const cwd = ctx?.cwd;
-    if (!cwd || !indexChecker(cwd)) return;
+    if (!cwd || !isIndexed(cwd)) return;
 
     const basePrompt = event.systemPrompt ?? "";
     const systemPrompt = basePrompt

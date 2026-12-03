@@ -8,9 +8,10 @@ import type {
   ToolCallEvent,
   ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
+import { formatSemver, isSemverAtLeast, parseSemver, type Semver } from "../semver";
 
 const RTK_TIMEOUT_MS = 2_000;
-const MIN_SUPPORTED_RTK_MINOR = 23;
+const MIN_SUPPORTED_RTK_VERSION: Semver = [0, 23, 0];
 const PIPE_MIN_CHARS = 1_500;
 const READ_OUTLINE_MIN_LINES = 350;
 const LOCKFILE_MIN_LINES = 100;
@@ -49,16 +50,6 @@ const CODE_EXTENSIONS = new Set([
  */
 function isBashToolCallEvent(event: ToolCallEvent): event is BashToolCallEvent {
   return event.toolName === "bash";
-}
-
-function parseSemver(raw: string): [number, number, number] | null {
-  const match = raw.trim().match(/(\d+)\.(\d+)\.(\d+)/);
-  if (!match) return null;
-  return [
-    Number.parseInt(match[1], 10),
-    Number.parseInt(match[2], 10),
-    Number.parseInt(match[3], 10),
-  ];
 }
 
 export function resolveRtkBinary(
@@ -219,14 +210,11 @@ export default async function registerRtkExtension(
   }
 
   const parsed = parseSemver(versionResult.stdout.replace(/^rtk\s+/, ""));
-  if (parsed) {
-    const [major, minor] = parsed;
-    if (major === 0 && minor < MIN_SUPPORTED_RTK_MINOR) {
-      console.warn(
-        `[rtk] rtk ${parsed.join(".")} is too old (need >= 0.23.0); extension disabled`,
-      );
-      return;
-    }
+  if (parsed && !isSemverAtLeast(parsed, MIN_SUPPORTED_RTK_VERSION)) {
+    console.warn(
+      `[rtk] rtk ${formatSemver(parsed)} is too old (need >= ${formatSemver(MIN_SUPPORTED_RTK_VERSION)}); extension disabled`,
+    );
+    return;
   }
 
   pi.on("tool_call", async (event, ctx) => {
