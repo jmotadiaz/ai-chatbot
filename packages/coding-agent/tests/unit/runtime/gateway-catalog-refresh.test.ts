@@ -2,13 +2,10 @@ import { readFileSync, existsSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setupWorkerGatewayHarness } from "../../helpers/gateway-harness";
 
-const { getAvailableModels } = await import("../../../src/session/session-manager");
-const { resetModelRuntimeForTests } = await import("../../../src/runtime/model-runtime");
-const { resetGatewayCatalogForTests, buildPiModelsJson } = await import(
-  "../../../src/runtime/gateway-catalog"
-);
+const { buildPiModelsJson } = await import("../../../src/runtime/gateway-catalog");
 import type { GatewayModelEntry } from "../../../src/runtime/gateway-catalog";
 import { createTestWorkerContext } from "../../helpers/test-context";
+import { createCodingAgentWorkspace } from "../../../src/workspace/create-coding-agent-workspace";
 
 const GATEWAY_URL = "http://127.0.0.1:4098";
 const GATEWAY_KEY = "gw-secret-refresh";
@@ -51,6 +48,7 @@ const gatewayHarness = setupWorkerGatewayHarness();
 
 describe("getAvailableModels refreshes the Model Catalog", () => {
   let ctx: ReturnType<typeof createTestWorkerContext>;
+  let workspace: ReturnType<typeof createCodingAgentWorkspace>;
   let modelsPath: string;
   let gateway: {
     gatewayUrl: string;
@@ -60,8 +58,6 @@ describe("getAvailableModels refreshes the Model Catalog", () => {
   };
 
   beforeEach(() => {
-    resetModelRuntimeForTests();
-    resetGatewayCatalogForTests();
     // DI through parameters (ADR 0011 §6): temporary sandbox, no process.env.
     ctx = createTestWorkerContext({ gatewayUrl: GATEWAY_URL, apiKey: GATEWAY_KEY });
     modelsPath = ctx.modelsJsonPath;
@@ -71,24 +67,26 @@ describe("getAvailableModels refreshes the Model Catalog", () => {
       modelsJsonPath: ctx.modelsJsonPath,
       authJsonPath: ctx.authJsonPath,
     };
+    // One workspace per test owns the catalog snapshot, the ModelRuntime and
+    // the in-flight refresh dedupe — no module-level reset hooks (ADR 0017).
+    workspace = createCodingAgentWorkspace(gateway);
   });
 
   afterEach(() => {
     ctx.cleanup();
-    resetGatewayCatalogForTests();
   });
 
   it("surfaces a newly added model without a worker restart", async () => {
     const phaseA = gatewayHarness.use({ catalog: { public: CATALOG_A } });
 
-    const before = await getAvailableModels(gateway);
+    const before = await workspace.getAvailableModels();
     expect(before.map((m) => m.modelId)).toEqual(["Alpha 1"]);
     expect(phaseA.requests.map((r) => r.path)).toEqual(["/v1/models/catalog"]);
 
     // The Gateway publishes a new model: the next getAvailableModels must
     // pick it up with no restart.
     const phaseB = gatewayHarness.use({ catalog: { public: CATALOG_B } });
-    const after = await getAvailableModels(gateway);
+    const after = await workspace.getAvailableModels();
     expect(after.map((m) => m.modelId)).toEqual(["Alpha 1", "Bravo 2"]);
     expect(phaseB.requests.map((r) => r.path)).toEqual(["/v1/models/catalog"]);
 
@@ -100,24 +98,24 @@ describe("getAvailableModels refreshes the Model Catalog", () => {
 
   it("drops a model removed from the Gateway on the next getAvailableModels", async () => {
     gatewayHarness.use({ catalog: { public: CATALOG_B } });
-    const before = await getAvailableModels(gateway);
+    const before = await workspace.getAvailableModels();
     expect(before.map((m) => m.modelId)).toEqual(["Alpha 1", "Bravo 2"]);
 
     gatewayHarness.use({ catalog: { public: CATALOG_A } });
-    const after = await getAvailableModels(gateway);
+    const after = await workspace.getAvailableModels();
     expect(after.map((m) => m.modelId)).toEqual(["Alpha 1"]);
   });
 
   it("keeps the last good catalog when the Gateway is down during a refresh", async () => {
     gatewayHarness.use({ catalog: { public: CATALOG_A } });
-    const before = await getAvailableModels(gateway);
+    const before = await workspace.getAvailableModels();
     expect(before.map((m) => m.modelId)).toEqual(["Alpha 1"]);
     const modelsJsonBefore = readFileSync(modelsPath, "utf8");
 
     // Gateway down mid-life: refresh keeps the last good catalog instead of
     // failing getAvailableModels.
     gatewayHarness.failTransport();
-    const after = await getAvailableModels(gateway);
+    const after = await workspace.getAvailableModels();
     expect(after.map((m) => m.modelId)).toEqual(["Alpha 1"]);
     expect(readFileSync(modelsPath, "utf8")).toBe(modelsJsonBefore);
   });
@@ -125,21 +123,21 @@ describe("getAvailableModels refreshes the Model Catalog", () => {
   it("still fails fast when the Gateway is down on the initial load", async () => {
     gatewayHarness.failTransport();
 
-    await expect(getAvailableModels(gateway)).rejects.toThrow(/Model Gateway/);
+    await expect(workspace.getAvailableModels()).rejects.toThrow(/Model Gateway/);
   });
 
   it("shares a single Gateway fetch between concurrent refreshes", async () => {
     // Warm up: cold start performs the initial ensure (one fetch).
     gatewayHarness.use({ catalog: { public: CATALOG_A } });
-    await getAvailableModels(gateway);
+    await workspace.getAvailableModels();
 
     // New phase: the refresh under test can only be answered by this scenario,
     // so its recorded requests are the exact request count of the deduplicated
     // refresh.
     const phase = gatewayHarness.use({ catalog: { public: CATALOG_B } });
     const [first, second] = await Promise.all([
-      getAvailableModels(gateway),
-      getAvailableModels(gateway),
+      workspace.getAvailableModels(),
+      workspace.getAvailableModels(),
     ]);
     expect(phase.requests).toHaveLength(1);
     expect(first.map((m) => m.modelId)).toEqual(["Alpha 1", "Bravo 2"]);
@@ -149,15 +147,15 @@ describe("getAvailableModels refreshes the Model Catalog", () => {
   it("never reuses a stale refresh: consecutive calls re-sync", async () => {
     const phase = gatewayHarness.use({ catalog: { public: CATALOG_A } });
 
-    await getAvailableModels(gateway);
-    await getAvailableModels(gateway);
+    await workspace.getAvailableModels();
+    await workspace.getAvailableModels();
     // cold ensure (1 fetch) + one refresh per call (sequential → 2 fetches).
     expect(phase.requests).toHaveLength(2);
   });
 
   it("writes models.json on the cold path even when auth.json pre-exists", async () => {
     gatewayHarness.use({ catalog: { public: CATALOG_A } });
-    await getAvailableModels(gateway);
+    await workspace.getAvailableModels();
     expect(existsSync(modelsPath)).toBe(true);
     expect(JSON.parse(readFileSync(modelsPath, "utf8")).providers["model-gateway"].models).toEqual(
       buildPiModelsJson(CATALOG_A, GATEWAY_URL).providers["model-gateway"].models,

@@ -2,7 +2,6 @@ import path from "node:path";
 import { existsSync, readdirSync } from "node:fs";
 import { config } from "config";
 import { PACKAGE_ROOT, pickOverride, resolveOverride } from "./paths";
-import { getWorkerRuntimeConfig } from "./runtime-overrides";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 
 /**
@@ -32,17 +31,13 @@ export function resolvePiPackagesDir(
   cfg?: Pick<WorkerRuntimeConfig, "piPackagesDir">,
 ): string {
   return resolveOverride(
-    pickOverride(
-      cfg?.piPackagesDir,
-      getWorkerRuntimeConfig().piPackagesDir,
-      config.codingAgentPiPackagesDir(),
-    ),
+    pickOverride(cfg?.piPackagesDir, config.codingAgentPiPackagesDir()),
     path.join(PACKAGE_ROOT, ".pi", "packages"),
   );
 }
 
 export function getPiPackagesDir(): string {
-  return resolvePiPackagesDir(getWorkerRuntimeConfig());
+  return resolvePiPackagesDir();
 }
 
 export function getPiPackagePath(

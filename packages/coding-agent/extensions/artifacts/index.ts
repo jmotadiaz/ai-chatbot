@@ -6,6 +6,7 @@ import {
   type ArtifactRef,
 } from "../../src/artifacts/artifacts";
 import { getArtifactsDir } from "../../src/runtime/paths";
+import type { WorkerRuntimeConfig } from "../../src/runtime/runtime-config";
 
 /**
  * First-party `publish_artifact` tool and `/artifacts` command. Loaded via
@@ -32,7 +33,17 @@ const PublishArtifactParams = Type.Object({
   }),
 });
 
-export default function registerArtifactsExtension(pi: ExtensionAPI): void {
+/**
+ * Explicit artifacts root, injected by in-process callers (tests, and later the
+ * workspace) instead of the ambient config bus deleted by ADR 0017. Pi calls
+ * the default export with `pi` only, so the Environment bundle stays the
+ * fallback through `getArtifactsDir()`.
+ */
+export default function registerArtifactsExtension(
+  pi: ExtensionAPI,
+  config: Pick<WorkerRuntimeConfig, "artifactsDir"> = {},
+): void {
+  const artifactsDir = (): string => config.artifactsDir ?? getArtifactsDir();
   pi.registerTool({
     name: "publish_artifact",
     label: "Publish artifact",
@@ -48,7 +59,7 @@ export default function registerArtifactsExtension(pi: ExtensionAPI): void {
     parameters: PublishArtifactParams,
 
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const artifact = await publishOrError(params.path, params.name, ctx);
+      const artifact = await publishOrError(params.path, params.name, ctx, artifactsDir());
       if ("error" in artifact) {
         return {
           content: [{ type: "text" as const, text: artifact.error }],
@@ -67,7 +78,7 @@ export default function registerArtifactsExtension(pi: ExtensionAPI): void {
     description: "List published artifacts with their Chatbot view paths",
     async handler(_args, ctx) {
       const artifacts = await listArtifacts({
-        rootDir: getArtifactsDir(),
+        rootDir: artifactsDir(),
         sessionId: ctx.sessionManager.getSessionId(),
       });
       if (artifacts.length === 0) {
@@ -94,6 +105,7 @@ async function publishOrError(
   sourcePath: string,
   name: string,
   ctx: { cwd: string; sessionManager: { getSessionId(): string } },
+  rootDir: string,
 ): Promise<ArtifactRef | { error: string }> {
   try {
     return await publishArtifact({
@@ -101,7 +113,7 @@ async function publishOrError(
       name,
       cwd: ctx.cwd,
       sessionId: ctx.sessionManager.getSessionId(),
-      rootDir: getArtifactsDir(),
+      rootDir,
     });
   } catch (error) {
     return {

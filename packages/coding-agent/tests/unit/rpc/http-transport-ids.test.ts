@@ -1,10 +1,14 @@
 import { describe, it, expect, beforeEach } from "vitest";
 
-const { handleRpc } = await import("../../../src/transports/http");
-import { sessionRegistry } from "../../../src/session/session-registry";
+const { handleRpc: dispatchRpc } = await import("../../../src/transports/http");
+import { createTestWorkspace } from "../../helpers/workspace";
+
+// One workspace per suite; the dispatcher is bound to its RPC table (ADR 0017).
+const { workspace, methods } = createTestWorkspace();
+const handleRpc = (body: string) => dispatchRpc(body, methods);
 
 beforeEach(() => {
-  sessionRegistry.clear();
+  workspace.getSessionRegistry().clear();
 });
 
 /**

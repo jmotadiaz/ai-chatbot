@@ -8,17 +8,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { createCodingAgentWorkspace } from "../../../src/workspace/create-coding-agent-workspace";
+
 const { startHttpTransport } = await import("../../../src/transports/http");
-const { sessionRegistry } = await import("../../../src/session/session-registry");
 const { SessionEventLog } = await import("../../../src/agui/event-log");
 const { createTestWorkerContext } = await import("../../helpers/test-context");
-const { resetWorkerRuntimeConfigForTests } = await import(
-  "../../../src/runtime/runtime-overrides"
-);
 
 let tmp: string;
 let baseUrl: string;
 let ctx: ReturnType<typeof createTestWorkerContext>;
+let workspace: ReturnType<typeof createCodingAgentWorkspace>;
 let server: ReturnType<typeof startHttpTransport>;
 let gateway: GatewayServer;
 
@@ -39,14 +38,16 @@ beforeAll(async () => {
     apiKey: "test-gateway-key",
     artifactsDir: path.join(tmp, "artifacts"),
   });
-  server = startHttpTransport({ port, host: "127.0.0.1", runtimeConfig: ctx.workerConfig });
+  // Explicit workspace injection: the sandbox config lives in the instance,
+  // not in a process-wide override (ADR 0017).
+  workspace = createCodingAgentWorkspace(ctx.workerConfig);
+  server = startHttpTransport({ port, host: "127.0.0.1", workspace });
   await new Promise<void>((resolve) => server.once("listening", resolve));
 });
 
 afterAll(async () => {
   server?.close();
   await gateway?.close();
-  resetWorkerRuntimeConfigForTests();
   ctx?.cleanup();
   await rm(tmp, { recursive: true, force: true });
 });
@@ -82,7 +83,7 @@ async function expectServerHealthy() {
  */
 describe("HTTP transport error framing", () => {
   it("answers a stale cursor epoch with a 409 JSON-RPC body instead of a destroyed socket", async () => {
-    sessionRegistry.set("test-session-1", {
+    workspace.getSessionRegistry().set("test-session-1", {
       sessionId: "test-session-1",
       project: "p",
       runtime: { session: {} } as never,
@@ -123,7 +124,7 @@ describe("HTTP transport error framing", () => {
     // failure there is still raised before any status line exists. The framing
     // rule holds at this edge too: a JSON-RPC error with its real status.
     const eventLog = new SessionEventLog();
-    sessionRegistry.set("test-session-2", {
+    workspace.getSessionRegistry().set("test-session-2", {
       sessionId: "test-session-2",
       project: "p",
       runtime: { session: { isStreaming: false } } as never,

@@ -5,8 +5,12 @@ import {
   type RpcMethod,
 } from "../../../src/protocol";
 import { summarizeRpcParams, summarizeRpcResult } from "../../../src/rpc-trace";
-import { RPC_METHODS } from "../../../src/transports/rpc-methods";
+import { createTestWorkspace } from "../../helpers/workspace";
 import { summarizeWorkerRpcParams } from "../../../src/client/worker-client";
+
+// The table is bound to one boot-time workspace (ADR 0017); the wire contract
+// it declares is unchanged.
+const { methods: RPC_METHODS } = createTestWorkspace();
 
 /**
  * The declarative RPC table (ticket 05, ADR 0016).
