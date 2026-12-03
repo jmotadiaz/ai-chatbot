@@ -4,7 +4,7 @@ import registerCodegraphExtension, {
   CODEGRAPH_SERVER_INSTRUCTIONS,
   CODEGRAPH_TOOL_NAMES,
   resolveCodegraphBinary,
-} from "../../../extensions/codegraph/index";
+} from "../../../src/extensions/codegraph/index";
 
 type Handler = (event: any, ctx: any) => Promise<any>;
 

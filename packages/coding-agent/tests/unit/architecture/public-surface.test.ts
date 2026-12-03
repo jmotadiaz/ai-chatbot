@@ -163,9 +163,9 @@ describe("coding-agent public surface", () => {
   });
 
   it("imports itself relatively, never by subpath (the trees tsc and ESLint cannot see)", () => {
-    // `extensions/` is loaded by jiti and `tests/`/`scripts/` sit outside the
-    // package's `tsconfig.json` program: a subpath import there would compile
-    // nowhere and fail only when Pi loads it at runtime.
+    // The `extensions/` compatibility entrypoints and `tests/`/`scripts/` sit
+    // outside the package's `tsconfig.json` root files: a subpath import there
+    // would compile nowhere and fail only when Pi loads it at runtime.
     const violations = collectSpecifiers()
       .filter((hit) => hit.file.startsWith("packages/coding-agent/"))
       .map((hit) => `${hit.file}:${hit.line} — use a relative import, not "coding-agent${hit.subpath}"`);

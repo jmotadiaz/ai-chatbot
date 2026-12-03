@@ -3,6 +3,7 @@ import {
   createAgentSessionServices,
   SettingsManager,
   type CreateAgentSessionRuntimeFactory,
+  type InlineExtension,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { GATEWAY_PROVIDER_ID } from "./gateway-catalog";
@@ -11,12 +12,13 @@ import { applyProviderRetryDefaults } from "./provider-retry-defaults";
 import { getTraceLogger } from "tracing";
 import {
   getBuiltinSkillPaths,
-  getExtensionPaths,
   getFirstPartySkillPaths,
+  getPiPackageExtensionPaths,
 } from "./pi-packages";
 import { resolveCodingAgentDir } from "./paths";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { FILE_REFERENCE_PROMPT } from "./file-reference-prompt";
+import { selectExtensionFactories } from "../workspace/extension-factories";
 
 /**
  * Split a `provider/model-id` reference. Bare catalog ids (no slash, as sent by
@@ -67,6 +69,12 @@ export function makeCreateRuntime(
      * standalone registries (tests) get a cold-start runtime instead.
      */
     getModelRuntime?: () => Promise<ModelRuntime>;
+    /**
+     * Named in-process factories for the five first-party extensions, built at
+     * boot by the workspace. `makeCreateRuntime` selects the per-session subset
+     * from this list (ADR 0017, ticket 02).
+     */
+    extensionFactories?: readonly InlineExtension[];
   },
 ): CreateAgentSessionRuntimeFactory {
   return async ({ cwd: runtimeCwd, sessionManager, sessionStartEvent }) => {
@@ -93,18 +101,21 @@ export function makeCreateRuntime(
         // FILE_REFERENCE_PROMPT is harness-owned and appended to the system
         // prompt. Extensions do not inject anything here.
         appendSystemPrompt: [FILE_REFERENCE_PROMPT],
-        additionalExtensionPaths: getExtensionPaths(
-          {
-            includeSubagentExtension: options?.includeSubagentExtension ?? true,
-          },
-          cfg,
+        // External Pi packages alone keep the path-based (jiti) route. The
+        // first-party extensions are NOT paths: they are the in-process
+        // factories below, so each extension loads exactly once.
+        additionalExtensionPaths: getPiPackageExtensionPaths(cfg),
+        // A fresh loader is built for every session, so the factory list is
+        // assembled here: child (Subagent) sessions drop the delegation tool.
+        extensionFactories: selectExtensionFactories(
+          options?.extensionFactories ?? [],
+          { includeSubagentExtension: options?.includeSubagentExtension ?? true },
         ),
         // Skills are discovered from `additionalExtensionPaths` only when the
         // path is a skill package (directory with `skills/`) — and in that
         // case the directory is NOT registered as an extension, so its hooks
-        // never run. First-party extensions are therefore passed as files
-        // (`index.ts`) and their skills provided explicitly here.
-        // Standalone built-in skills from `skills/` are also passed here.
+        // never run. First-party extensions register in-process and their
+        // skills are provided explicitly here, alongside the built-in ones.
         additionalSkillPaths: [...getBuiltinSkillPaths(), ...getFirstPartySkillPaths()],
       },
     });

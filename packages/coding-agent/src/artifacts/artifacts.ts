@@ -14,9 +14,9 @@ import path from "node:path";
  * URL stays stable. The Chatbot serves the file through its own authenticated
  * route; the worker serves nothing over HTTP.
  *
- * Stateless by design: the Pi extension reaches this module through jiti, which
- * loads a second module instance. Nothing here caches anything in module scope,
- * so both copies behave identically.
+ * Stateless by design: the in-process artifacts extension calls these pure
+ * functions with the root injected by the workspace factory. Nothing here
+ * caches anything in module scope.
  */
 
 /** The only file a published artifact contains. */

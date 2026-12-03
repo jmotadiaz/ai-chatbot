@@ -5,12 +5,18 @@ import { PACKAGE_ROOT, pickOverride, resolveOverride } from "./paths";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 
 /**
- * Pi packages the worker loads from pinned, worker-owned checkouts.
+ * External Pi packages the worker loads from pinned, worker-owned checkouts.
  *
  * The Pi SDK resolves their entrypoints through
  * `resourceLoaderOptions.additionalExtensionPaths`, the programmatic equivalent
  * of `pi -e <file>`. Checkouts are kept inside `.pi/packages/` instead of being
  * installed with `pi install`, which would change machine-wide Pi settings.
+ *
+ * External packages deliberately keep this path-based (jiti) route: their code
+ * is isolated from the worker's module graph. The five first-party extensions
+ * under `extensions/` are instead registered as named in-process
+ * `extensionFactories` (ADR 0017, ticket 02), so no first-party path belongs
+ * in `additionalExtensionPaths`.
  */
 export interface PiPackage {
   name: string;
@@ -67,12 +73,8 @@ export function getPiPackageExtensionPaths(
   ).filter((entrypoint) => existsSync(entrypoint));
 }
 
-/**
- * First-party extensions live inside the package (`extensions/<name>/index.ts`)
- * instead of `PI_PACKAGES`, which is reserved for pinned third-party git
- * checkouts.
- */
-const FIRST_PARTY_EXTENSIONS_DIR = path.join(PACKAGE_ROOT, "extensions");
+/** In-process first-party extensions (their `skills/` subdirs, if any). */
+const FIRST_PARTY_EXTENSIONS_DIR = path.join(PACKAGE_ROOT, "src", "extensions");
 
 /**
  * Built-in skills directory (`skills/`).
@@ -86,20 +88,7 @@ export function getBuiltinSkillPaths(): string[] {
   return [BUILTIN_SKILLS_DIR];
 }
 
-/** First-party extension entrypoints (each `extensions/<name>/index.ts`), e.g. extensions/artifacts, extensions/subagent. */
-export function getFirstPartyExtensionPaths(): string[] {
-  if (!existsSync(FIRST_PARTY_EXTENSIONS_DIR)) return [];
-  return readdirSync(FIRST_PARTY_EXTENSIONS_DIR, { withFileTypes: true })
-    .filter(
-      (d) =>
-        d.isDirectory() &&
-        existsSync(path.join(FIRST_PARTY_EXTENSIONS_DIR, d.name, "index.ts")),
-    )
-    .map((d) => path.join(FIRST_PARTY_EXTENSIONS_DIR, d.name, "index.ts"))
-    .sort();
-}
-
-/** First-party skill dirs for `additionalSkillPaths` (needed when extensions are passed as files). */
+/** First-party skill dirs for `additionalSkillPaths` (extensions register in-process). */
 export function getFirstPartySkillPaths(): string[] {
   if (!existsSync(FIRST_PARTY_EXTENSIONS_DIR)) return [];
   return readdirSync(FIRST_PARTY_EXTENSIONS_DIR, { withFileTypes: true })
@@ -110,27 +99,4 @@ export function getFirstPartySkillPaths(): string[] {
     )
     .map((d) => path.join(FIRST_PARTY_EXTENSIONS_DIR, d.name, "skills"))
     .sort();
-}
-
-/**
- * All extension paths handed to the Pi resource loader.
- *
- * `includeSubagentExtension: false` excludes the subagent tool — child
- * sessions must not get it (structural anti-recursion, spec §4.2). A subagent
- * executes one specific task from a self-contained brief, so the orchestrator
- * keeps the delegation tool to itself.
- */
-export function getExtensionPaths(
-  options?: {
-    includeSubagentExtension?: boolean;
-  },
-  cfg?: Pick<WorkerRuntimeConfig, "piPackagesDir">,
-): string[] {
-  const firstParty = getFirstPartyExtensionPaths().filter((p) => {
-    const name = path.basename(path.dirname(p));
-    if (options?.includeSubagentExtension === false && name === "subagent")
-      return false;
-    return true;
-  });
-  return [...getPiPackageExtensionPaths(cfg), ...firstParty];
 }

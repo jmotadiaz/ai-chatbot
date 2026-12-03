@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import {
   createAgentSessionRuntime,
   SessionManager,
+  type InlineExtension,
 } from "@earendil-works/pi-coding-agent";
 import { getTraceLogger } from "tracing";
 import {
@@ -27,7 +28,7 @@ import type {
   SubagentRunParams,
   SubagentDetails,
   SubagentRunResult,
-} from "../subagent/subagent-bridge";
+} from "../subagent/subagent-types";
 import { SessionRegistry } from "../session/session-registry";
 import { TurnRunner } from "../session/turn-runner";
 import { SessionQueries } from "../session/session-queries";
@@ -35,6 +36,7 @@ import type { PromptSummary } from "../runtime/prompts";
 import { resolveProjectPath } from "../session/session-entry";
 import { resolveSessionDir } from "../session/session-file-lookup";
 import { makeCreateRuntime } from "../runtime/runtime-factory";
+import { createExtensionFactories } from "./extension-factories";
 
 /**
  * The one boot-time instance that owns the Coding Agent Worker's state (ADR 0017).
@@ -55,7 +57,10 @@ export class CodingAgentWorkspace {
   readonly catalog: GatewayCatalog;
   /** The single `ModelRuntime` shared by every session, parent and child. */
   readonly models: WorkerModelRuntime;
+  /** Named in-process factories capturing this instance, built once at boot. */
+  readonly extensionFactories: readonly InlineExtension[];
 
+  private readonly createRuntime: typeof makeCreateRuntime;
   private readonly sessionRegistry: SessionRegistry;
   private readonly turnRunner: TurnRunner;
   private readonly queries: SessionQueries;
@@ -70,16 +75,21 @@ export class CodingAgentWorkspace {
     };
     this.catalog = new GatewayCatalog(gatewayConfig);
     this.models = new WorkerModelRuntime(gatewayConfig, this.catalog);
+    // Boot-time closures: the five first-party extensions capture this instance
+    // and receive its paths, synced catalog and Subagent runner by injection.
+    this.extensionFactories = createExtensionFactories(this);
 
-    // Every session runtime built through this registry shares the workspace's
-    // frozen config and its one ModelRuntime instance.
-    const createRuntime: typeof makeCreateRuntime = (modelId, options) =>
+    // The one runtime-factory seam shared by the registry and runSubagent, so
+    // parents, disk reloads and child sessions all assemble their per-session
+    // factory list from this workspace.
+    this.createRuntime = (modelId, options) =>
       makeCreateRuntime(modelId, {
         ...options,
         runtimeConfig: this.config,
         getModelRuntime: () => this.models.get(),
+        extensionFactories: this.extensionFactories,
       });
-    this.sessionRegistry = new SessionRegistry(createRuntime, this.config);
+    this.sessionRegistry = new SessionRegistry(this.createRuntime, this.config);
     this.turnRunner = new TurnRunner(this.sessionRegistry);
     this.queries = new SessionQueries(this.sessionRegistry);
   }
@@ -360,10 +370,8 @@ export class CodingAgentWorkspace {
       resolveSessionDir(subagentDir, resolveCodingAgentDir(cfg)),
       { id: subSessionId },
     );
-    const createRuntime = makeCreateRuntime(modelResult.modelId, {
+    const createRuntime = this.createRuntime(modelResult.modelId, {
       includeSubagentExtension: false,
-      runtimeConfig: cfg,
-      getModelRuntime: () => this.models.get(),
     });
 
     const stop = log.startTimer("subagent.runtime_create");

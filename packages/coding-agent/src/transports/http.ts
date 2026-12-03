@@ -14,7 +14,6 @@ import {
 } from "../runtime/runtime-config";
 import { createCodingAgentWorkspace } from "../workspace/create-coding-agent-workspace";
 import type { CodingAgentWorkspace } from "../workspace/coding-agent-workspace";
-import { setSubagentRunner } from "../subagent/subagent-bridge";
 import {
   RpcErrorCode,
   isRpcMethod,
@@ -63,10 +62,6 @@ export function startHttpTransport(options: HttpTransportOptions) {
   const workspace =
     options.workspace ?? createCodingAgentWorkspace(options.runtimeConfig);
   const methods = createRpcMethods(workspace);
-  // Must happen before any session exists: Pi loads the subagent extension
-  // when it builds a session runtime, and the extension resolves the runner
-  // off globalThis rather than importing it (see subagent-bridge).
-  setSubagentRunner(workspace.runSubagent.bind(workspace));
 
   const server = createServer((req, res) => {
     handleHttpRequest(req, res, methods).catch((err) => {
