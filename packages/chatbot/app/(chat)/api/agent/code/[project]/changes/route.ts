@@ -52,7 +52,13 @@ export const GET = withAuth(async (_user, req: Request) => {
     return NextResponse.json(result);
   }
 
-  const statusOutput = await git(projectPath, ["status", "--porcelain=v1"]);
+  // `-uall` lists every untracked file individually instead of collapsing an
+  // untracked directory into a single `dir/` record, which cannot be opened.
+  const statusOutput = await git(projectPath, [
+    "status",
+    "--porcelain=v1",
+    "-uall",
+  ]);
   let diffOutput: string;
   try {
     // HEAD covers staged + unstaged changes; fails on a repo with no commits.

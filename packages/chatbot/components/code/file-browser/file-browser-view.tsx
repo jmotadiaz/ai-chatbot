@@ -97,6 +97,19 @@ export const FileBrowserView: React.FC = () => {
     [changes],
   );
 
+  // Statuses are per file (`-uall`), so folders no longer carry their own
+  // record. Keep the "new" badge on folders that hold untracked files, as
+  // they did when git collapsed them into a single directory record.
+  const untrackedDirs = useMemo(() => {
+    const dirs = new Set<string>();
+    for (const file of changes?.files ?? []) {
+      if (file.status !== "untracked") continue;
+      const idx = file.path.lastIndexOf("/");
+      if (idx > 0) dirs.add(file.path.slice(0, idx));
+    }
+    return dirs;
+  }, [changes]);
+
   const commentCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const comment of state.pendingComments) {
@@ -142,7 +155,12 @@ export const FileBrowserView: React.FC = () => {
               key={entry.path}
               title={entry.name}
               isDir={entry.kind === "dir"}
-              badge={changesByPath.get(entry.path)?.status}
+              badge={
+                changesByPath.get(entry.path)?.status ??
+                (entry.kind === "dir" && untrackedDirs.has(entry.path)
+                  ? "untracked"
+                  : undefined)
+              }
               commentCount={commentCounts.get(entry.path) ?? 0}
               onSelect={() =>
                 entry.kind === "dir"

@@ -26,8 +26,10 @@ function statusFromPorcelainCode(x: string, y: string): GitChangeStatus {
 }
 
 /**
- * Parses `git status --porcelain=v1` output into per-file statuses.
- * For renames the reported path is the new one.
+ * Parses `git status --porcelain=v1 -uall` output into per-file statuses.
+ * For renames the reported path is the new one. Directory records (a
+ * trailing `/`, emitted only without `-uall`) are dropped: the uncommitted
+ * list holds files, never folders.
  */
 export function parsePorcelainStatus(
   output: string,
@@ -35,6 +37,7 @@ export function parsePorcelainStatus(
   const result: { path: string; status: GitChangeStatus }[] = [];
   for (const line of output.split("\n")) {
     if (line.length < 4) continue;
+    if (line.endsWith("/")) continue;
     const x = line[0];
     const y = line[1];
     let pathPart = line.slice(3);

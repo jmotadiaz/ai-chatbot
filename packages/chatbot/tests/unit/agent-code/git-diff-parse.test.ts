@@ -27,6 +27,22 @@ describe("parsePorcelainStatus", () => {
     ]);
   });
 
+  it("lists individual files inside an untracked directory (-uall)", () => {
+    const output = ["?? scratch/notes.md", "?? scratch/ideas/todo.md", ""].join("\n");
+    expect(parsePorcelainStatus(output)).toEqual([
+      { path: "scratch/notes.md", status: "untracked" },
+      { path: "scratch/ideas/todo.md", status: "untracked" },
+    ]);
+  });
+
+  it("drops directory records so the list only holds files", () => {
+    const output = [" M src/a.ts", "?? scratch/", "?? notes.md", ""].join("\n");
+    expect(parsePorcelainStatus(output)).toEqual([
+      { path: "src/a.ts", status: "modified" },
+      { path: "notes.md", status: "untracked" },
+    ]);
+  });
+
   it("unquotes paths with special characters", () => {
     expect(parsePorcelainStatus(' M "src/wei\\"rd.ts"')).toEqual([
       { path: 'src/wei"rd.ts', status: "modified" },
