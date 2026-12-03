@@ -2,21 +2,6 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  setTraceSessionId: () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
-
 const piState = vi.hoisted(() => ({
   sessionFilePath: "",
   setThinkingLevel: undefined as unknown as ReturnType<typeof vi.fn>,

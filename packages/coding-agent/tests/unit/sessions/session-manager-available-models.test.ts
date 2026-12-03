@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GatewayScenario } from "@ai-chatbot/model-gateway-testing";
 import { setupWorkerGatewayHarness } from "../../helpers/gateway-harness";
 import {
@@ -9,20 +9,6 @@ import {
 } from "../../../src/runtime/gateway-catalog";
 import { resetModelRuntimeForTests } from "../../../src/runtime/model-runtime";
 import { createTestWorkerContext } from "../../helpers/test-context";
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
 
 const { getAvailableModels } = await import("../../../src/session/session-manager");
 

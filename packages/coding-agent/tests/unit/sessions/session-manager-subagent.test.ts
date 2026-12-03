@@ -1,18 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { describe, it, expect, vi } from "vitest";
-
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {}, warn: () => {}, error: () => {}, debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
+import { describe, it, expect } from "vitest";
 
 const { resolveSubagentCwd, resolveSubagentModelId, ensureSubagentSessionsDir } =
   await import("../../../src/session/session-manager");

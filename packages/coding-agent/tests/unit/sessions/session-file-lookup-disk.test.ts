@@ -9,20 +9,6 @@ import {
   resolveSessionDir,
 } from "../../../src/session/session-file-lookup";
 
-vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
-  acquireTraceSink: async () => null,
-  releaseTraceSink: async () => {},
-  retainTraceSink: () => async () => {},
-  getTraceLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    startTimer: () => () => {},
-  }),
-}));
-
 /**
  * The runtime itself needs models and extensions; these tests only exercise
  * the disk reload seam, so `createAgentSessionRuntime` hands back a session
