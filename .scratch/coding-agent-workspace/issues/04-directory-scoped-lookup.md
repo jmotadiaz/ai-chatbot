@@ -84,3 +84,9 @@ comm -23 \
 
 - Los otros fallbacks de resolución de paths (`resolveCodingAgentDir` etc.) —
   solo el lookup de archivos de sesión.
+
+## Comments
+
+- The pending production spot-check (open one copied session in the prod UI
+  after deploy) is noted in the ADR-0002 amendment and remains with the
+  operator; this ticket does not perform it.

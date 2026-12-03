@@ -104,10 +104,11 @@ untouched, and `coding-agent/client` / `coding-agent/protocol` (and the eight
 subpaths pinned by `public-surface.test.ts`) are unchanged. The Chatbot sees no
 difference.
 
-The `globalThis` Subagent bridge remains for now: the first-party extensions are
-still loaded as paths through `additionalExtensionPaths`, so the jiti module
-graph is still separate. This ADR does not move extensions in-process; that is
-the follow-up work of ticket 02.
+The `globalThis` Subagent bridge and the duplicated Subagent collector did not
+survive this effort: ticket 02 registered the first-party extensions
+in-process as named `extensionFactories` and deleted the bridge, and ticket 03
+unified parents and Subagents on the shared `startTurnCollector`. Both
+follow-ups landed in the same effort as this decision.
 
 ### 4. Ambient configuration is gone
 
@@ -172,10 +173,11 @@ registering process-wide overrides.
   contract are unaffected; only the internal destination changed.
 - **Tests are independent.** No reset hook, no cross-test module state, and a
   per-suite workspace whose registry/catalog/runtime start empty.
-- **Temporary seam.** The `globalThis` Subagent bridge and the jiti-loaded
-  first-party extensions remain, along with the duplicated Subagent collector;
-  they are removed by tickets 02 and 03. The idle-session reaper, a uniform
-  Subagent guard and a single `isRunning` check remain future work.
+- **Follow-ups landed in this effort.** The `globalThis` Subagent bridge and
+  the jiti-loaded first-party extensions are gone (ticket 02 registers the
+  extensions in-process), as is the duplicated Subagent collector (ticket 03
+  unifies it with the parent's `startTurnCollector`). The idle-session reaper,
+  a uniform Subagent guard and a single `isRunning` check remain future work.
 
 ## Related
 
