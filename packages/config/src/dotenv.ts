@@ -93,33 +93,40 @@ function parseDotenvContent(content: string): Record<string, string> {
   return result;
 }
 
-function loadDotenvMap(): Record<string, string> | undefined {
-  if (cachedDotenv !== undefined) return cachedDotenv;
+function loadDotenvMap(customEnvPath?: string): Record<string, string> | undefined {
+  if (!customEnvPath && cachedDotenv !== undefined) return cachedDotenv;
   const fs = getBuiltinModule("node:fs");
-  const envPath = repoPath(".env");
+  const envPath = customEnvPath ?? repoPath(".env");
   if (!fs || typeof fs.existsSync !== "function" || !fs.existsSync(envPath)) {
     return undefined;
   }
   try {
     const content = fs.readFileSync(envPath, "utf-8");
-    cachedDotenv = parseDotenvContent(content);
-    return cachedDotenv;
+    const parsed = parseDotenvContent(content);
+    if (!customEnvPath) cachedDotenv = parsed;
+    return parsed;
   } catch {
     return undefined;
   }
 }
 
 /**
- * Resolves credentials from `<REPO_ROOT>/.env` in memory using `util.parseEnv`.
- * Never mutates `process.env` (ADR 0014).
+ * Resolves credentials from `<REPO_ROOT>/.env` (or an explicit `options.envPath`
+ * for hermetic tests) in memory using `util.parseEnv`. Never mutates
+ * `process.env` (ADR 0014).
  *
  * In verify / test runner execution, missing `.env` falls back to deterministic
  * verification placeholders so fresh worktrees compile and test without secrets.
  */
-export function resolveDotenvSecrets(environment: Environment): SecretsConfig {
-  if (cachedSecrets) return cachedSecrets;
+export function resolveDotenvSecrets(
+  environment: Environment,
+  options?: { envPath?: string },
+): SecretsConfig {
+  const customEnvPath = options?.envPath;
+  if (!customEnvPath && cachedSecrets) return cachedSecrets;
 
-  const map = loadDotenvMap();
+  const envPath = customEnvPath ?? repoPath(".env");
+  const map = loadDotenvMap(customEnvPath);
 
   if (!map) {
     if (isVerifyOrTestMode()) {
@@ -127,7 +134,7 @@ export function resolveDotenvSecrets(environment: Environment): SecretsConfig {
     }
     throw new ConfigError(
       ".env",
-      `Missing required .env file at ${repoPath(".env")}. ` +
+      `Missing required .env file at ${envPath}. ` +
         `Copy .env.example to .env and configure credentials for Environment "${environment}".`,
     );
   }
@@ -141,7 +148,7 @@ export function resolveDotenvSecrets(environment: Environment): SecretsConfig {
       }
       throw new ConfigError(
         envVar,
-        `Missing required secret "${envVar}" in ${repoPath(".env")}. ` +
+        `Missing required secret "${envVar}" in ${envPath}. ` +
           `Required for Environment "${environment}".`,
       );
     }
@@ -151,7 +158,7 @@ export function resolveDotenvSecrets(environment: Environment): SecretsConfig {
     map["MCP_API_KEY"]?.trim() ||
     (typeof process !== "undefined" ? process.env?.MCP_API_KEY?.trim() : undefined);
 
-  cachedSecrets = {
+  const resolved: SecretsConfig = {
     postgresUser: map["POSTGRES_USER"]?.trim() || VERIFY_PLACEHOLDERS.postgresUser,
     postgresPassword: map["POSTGRES_PASSWORD"]?.trim() || VERIFY_PLACEHOLDERS.postgresPassword,
     modelGatewayApiKey: map["MODEL_GATEWAY_API_KEY"]?.trim() || VERIFY_PLACEHOLDERS.modelGatewayApiKey,
@@ -161,5 +168,6 @@ export function resolveDotenvSecrets(environment: Environment): SecretsConfig {
     ...(mcpApiKey ? { mcpApiKey } : {}),
   };
 
-  return cachedSecrets;
+  if (!customEnvPath) cachedSecrets = resolved;
+  return resolved;
 }

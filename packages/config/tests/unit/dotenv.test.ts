@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getBuildFlags, resetBuildFlagsForTests, setBuildFlags } from "../../src/facade";
 import { composePostgresUrl } from "../../src/guardrails";
 import { resetSecretsForTests, resolveDotenvSecrets } from "../../src/dotenv";
@@ -30,48 +33,68 @@ describe("composePostgresUrl", () => {
 });
 
 describe("resolveDotenvSecrets", () => {
-  let origUser: string | undefined;
-  let origPassword: string | undefined;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "config-dotenv-test-"));
+  const mockEnvPath = path.join(tmpDir, ".env");
+
+  fs.writeFileSync(
+    mockEnvPath,
+    [
+      "POSTGRES_USER=mock_pg_user",
+      "POSTGRES_PASSWORD=mock_pg_pass",
+      "MODEL_GATEWAY_API_KEY=mock-gateway-key",
+      "AUTH_SECRET=mock-auth-secret",
+      "EXA_API_KEY=mock-exa-key",
+      "CONTEXT7_API_KEY=mock-context7-key",
+    ].join("\n") + "\n",
+    "utf-8",
+  );
 
   beforeEach(() => {
-    origUser = process.env.POSTGRES_USER;
-    origPassword = process.env.POSTGRES_PASSWORD;
-    delete process.env.POSTGRES_USER;
-    delete process.env.POSTGRES_PASSWORD;
     resetSecretsForTests();
     resetBuildFlagsForTests();
   });
 
   afterEach(() => {
-    if (origUser !== undefined) process.env.POSTGRES_USER = origUser;
-    else delete process.env.POSTGRES_USER;
-    if (origPassword !== undefined) process.env.POSTGRES_PASSWORD = origPassword;
-    else delete process.env.POSTGRES_PASSWORD;
     resetSecretsForTests();
     resetBuildFlagsForTests();
   });
 
-  it("reads required secrets from existing .env into memory without polluting process.env", () => {
-    const secrets = resolveDotenvSecrets("dev");
-    expect(secrets.postgresUser).toBe("postgres");
-    expect(secrets.postgresPassword).toBe("postgres");
-    expect(secrets.modelGatewayApiKey).toBeDefined();
-    expect(secrets.authSecret).toBeDefined();
-    expect(secrets.exaApiKey).toBeDefined();
-    expect(secrets.context7ApiKey).toBeDefined();
-
-    // Verify process.env was NEVER mutated (ADR 0014)
-    expect(process.env.POSTGRES_USER).toBeUndefined();
-    expect(process.env.POSTGRES_PASSWORD).toBeUndefined();
+  afterAll(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("returns verify placeholders when in verifyBuild mode even if .env keys are missing", () => {
+  it("reads required secrets from a .env file into memory without polluting process.env", () => {
+    const secretKeys = [
+      "POSTGRES_USER",
+      "POSTGRES_PASSWORD",
+      "MODEL_GATEWAY_API_KEY",
+      "AUTH_SECRET",
+      "EXA_API_KEY",
+      "CONTEXT7_API_KEY",
+    ] as const;
+    const envBefore = Object.fromEntries(secretKeys.map((k) => [k, process.env[k]]));
+
+    const secrets = resolveDotenvSecrets("dev", { envPath: mockEnvPath });
+    expect(secrets.postgresUser).toBe("mock_pg_user");
+    expect(secrets.postgresPassword).toBe("mock_pg_pass");
+    expect(secrets.modelGatewayApiKey).toBe("mock-gateway-key");
+    expect(secrets.authSecret).toBe("mock-auth-secret");
+    expect(secrets.exaApiKey).toBe("mock-exa-key");
+    expect(secrets.context7ApiKey).toBe("mock-context7-key");
+
+    // Verify process.env was NEVER mutated (ADR 0014)
+    const envAfter = Object.fromEntries(secretKeys.map((k) => [k, process.env[k]]));
+    expect(envAfter).toEqual(envBefore);
+  });
+
+  it("returns verify placeholders when in verifyBuild mode and .env is missing", () => {
     setBuildFlags({ verifyBuild: true });
     expect(getBuildFlags().verifyBuild).toBe(true);
 
-    const secrets = resolveDotenvSecrets("prod");
-    expect(secrets.postgresUser).toBeDefined();
-    expect(secrets.postgresPassword).toBeDefined();
+    const missingEnvPath = path.join(tmpDir, "missing.env");
+    const secrets = resolveDotenvSecrets("prod", { envPath: missingEnvPath });
+    expect(secrets.postgresUser).toBe("verify_user");
+    expect(secrets.postgresPassword).toBe("verify_password");
     expect(secrets.authSecret).toBeDefined();
   });
 });

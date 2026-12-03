@@ -33,6 +33,10 @@ describe("resolveSubagentCwd", () => {
   it("defaults to the parent cwd", () => {
     expect(workspace.resolveSubagentCwd(root)).toEqual({ ok: true, cwd: root });
   });
+  it("accepts the project root itself as an explicit cwd", () => {
+    expect(workspace.resolveSubagentCwd(root, root)).toEqual({ ok: true, cwd: root });
+    expect(workspace.resolveSubagentCwd(root, ".")).toEqual({ ok: true, cwd: root });
+  });
   it("accepts an existing directory inside the project", () => {
     const wt = path.join(root, ".worktrees", "feat-x");
     fs.mkdirSync(wt, { recursive: true });

@@ -48,3 +48,10 @@ Pasa siempre el parámetro `model` en cada llamada a `subagent`; un subagente nu
 
 - Subagentes implementadores (implementación de tickets, resolución de merges/conflictos, exploración): `model: "model-gateway/{{ implementer }}"`
 - Subagentes revisores (los dos subagentes de `/code-review` — Standards y Spec — y cualquier otro subagente de revisión o auditoría): `model: "model-gateway/{{ reviewer }}"`
+
+## Subagent execution discipline
+
+Include these two rules verbatim in every subagent `task` prompt:
+
+- **Batch independent tool calls**: issue independent reads, searches, and inspections in the same assistant turn rather than one tool call per turn.
+- **Avoid redundant verification**: do not re-run `pnpm verify:fast` (or other full verification suites) after docs-only edits, staging, or committing once code verification has already passed.

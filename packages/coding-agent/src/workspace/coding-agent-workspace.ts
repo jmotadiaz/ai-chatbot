@@ -277,7 +277,7 @@ export class CodingAgentWorkspace {
     if (!cwdParam) return { ok: true, cwd: projectCwd };
     const resolved = path.resolve(projectCwd, cwdParam);
     const rel = path.relative(projectCwd, resolved);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+    if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
       return { ok: false, error: `cwd must resolve inside the project root: ${cwdParam}` };
     }
     if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
