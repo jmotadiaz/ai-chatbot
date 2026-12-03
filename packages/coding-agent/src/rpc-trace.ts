@@ -12,9 +12,9 @@
  *
  * The module is deliberately **isomorphic and dependency-free**, like
  * `./protocol`: the client is imported by the Chatbot's route handlers, so it
- * must not drag the worker's `session-manager`/`node:*` graph along. That is the
+ * must not drag the worker's workspace/`node:*` graph along. That is the
  * only reason the projections live beside `protocol.ts` instead of inside the
- * table: the table itself imports the session manager.
+ * table: the table itself imports the workspace.
  *
  * Every projection is a size / count / identifier view. Prompt text, rendered
  * prompt values, attachment payloads and queue contents never enter a trace

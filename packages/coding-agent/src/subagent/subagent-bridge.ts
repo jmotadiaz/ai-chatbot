@@ -4,7 +4,7 @@
  * Pi loads extensions through jiti (`moduleCache: false`, and `tryNative`
  * left at its `false` default outside Bun), a module runtime separate from
  * the one the worker runs under. Anything an extension imports by path is
- * re-evaluated inside jiti, so an extension importing `session-manager`
+ * re-evaluated inside jiti, so an extension importing the workspace
  * would get a second copy of it — with its own empty `sessions` Map, and its
  * own `AsyncLocalStorage` in `tracing`. `runSubagent` could then never find
  * the parent session, and the throw would leave no trace behind.
@@ -14,7 +14,7 @@
  * it at call time. This module is duplicated by jiti too, but harmlessly:
  * both copies resolve `Symbol.for` to the same key and read the same
  * `globalThis`. It must stay free of worker imports — a single one would
- * pull the whole session-manager graph back into the extension's copy.
+ * pull the whole workspace graph back into the extension's copy.
  */
 
 export interface SubagentRunParams {

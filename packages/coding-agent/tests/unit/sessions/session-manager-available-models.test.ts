@@ -4,13 +4,10 @@ import type { GatewayScenario } from "@ai-chatbot/model-gateway-testing";
 import { setupWorkerGatewayHarness } from "../../helpers/gateway-harness";
 import {
   buildPiModelsJson,
-  resetGatewayCatalogForTests,
   type GatewayModelEntry,
 } from "../../../src/runtime/gateway-catalog";
-import { resetModelRuntimeForTests } from "../../../src/runtime/model-runtime";
+import { createCodingAgentWorkspace } from "../../../src/workspace/create-coding-agent-workspace";
 import { createTestWorkerContext } from "../../helpers/test-context";
-
-const { getAvailableModels } = await import("../../../src/session/session-manager");
 
 const GATEWAY_URL = "http://127.0.0.1:4099";
 const GATEWAY_KEY = "test-gateway-key";
@@ -53,6 +50,7 @@ const catalog: GatewayModelEntry[] = [
 ];
 
 let ctx: ReturnType<typeof createTestWorkerContext>;
+let workspace: ReturnType<typeof createCodingAgentWorkspace>;
 let gateway: { gatewayUrl: string; apiKey: string; modelsJsonPath: string; authJsonPath: string };
 let scenario: GatewayScenario;
 
@@ -65,8 +63,6 @@ const gatewayHarness = setupWorkerGatewayHarness();
 
 beforeEach(() => {
   scenario = gatewayHarness.use({ catalog: { public: catalog } });
-  resetModelRuntimeForTests();
-  resetGatewayCatalogForTests();
   // DI through parameters (ADR 0011 §6): temporary sandbox + test credentials,
   // no process.env. The suite never touches the prod/dev runtime dirs.
   ctx = createTestWorkerContext({ gatewayUrl: GATEWAY_URL, apiKey: GATEWAY_KEY });
@@ -76,8 +72,11 @@ beforeEach(() => {
     modelsJsonPath: ctx.modelsJsonPath,
     authJsonPath: ctx.authJsonPath,
   };
-  // The models.json is written by the startup sync (ensureGatewayModelsJson,
-  // via getModelRuntime), not by the test — but pre-writing it here exercises
+  // Each test builds its own workspace, so the catalog snapshot and the
+  // ModelRuntime start empty with no reset hooks (ADR 0017).
+  workspace = createCodingAgentWorkspace(gateway);
+  // The models.json is written by the startup sync (catalog.ensure, via
+  // ModelRuntime), not by the test — but pre-writing it here exercises
   // the same shape buildPiModelsJson emits.
   writeFileSync(
     ctx.modelsJsonPath,
@@ -87,7 +86,6 @@ beforeEach(() => {
 
 afterEach(() => {
   ctx.cleanup();
-  resetGatewayCatalogForTests();
 });
 
 describe("getAvailableModels", () => {
@@ -99,7 +97,7 @@ describe("getAvailableModels", () => {
       ctx.authJsonPath,
       JSON.stringify({ "opencode-go": { type: "api_key", key: "legacy-key" } }),
     );
-    const models = await getAvailableModels(gateway);
+    const models = await workspace.getAvailableModels();
     // The listing came from the catalog the Gateway actually served.
     expect(scenario.requests.map((r) => r.path)).toEqual(["/v1/models/catalog"]);
     expect(models.map((m) => m.providerId)).toEqual(["model-gateway", "model-gateway"]);
@@ -115,10 +113,9 @@ describe("getAvailableModels", () => {
 
   it("fails fast when the API key is unset instead of starting with an empty catalog", async () => {
     // Explicit DI `apiKey: ""` = no credential: it validates before writing or
-    // starting with an empty catalog, without environment variables.
-    resetModelRuntimeForTests();
-    await expect(
-      getAvailableModels({ ...gateway, apiKey: "" }),
-    ).rejects.toThrow(/MODEL_GATEWAY_API_KEY/);
+    // starting with an empty catalog, without environment variables. A fresh
+    // workspace stands in for the deleted reset hook.
+    const unsetKeyWorkspace = createCodingAgentWorkspace({ ...gateway, apiKey: "" });
+    await expect(unsetKeyWorkspace.getAvailableModels()).rejects.toThrow(/MODEL_GATEWAY_API_KEY/);
   });
 });

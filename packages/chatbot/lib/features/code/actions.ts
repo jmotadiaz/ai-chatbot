@@ -240,7 +240,7 @@ export interface CodingAgentModel {
  * Available models with everything the UI needs to know about reasoning.
  * The Gateway's synced catalog lives in the worker (Pi sessions), and that is
  * where both the supported levels and the default come from
- * (`session-manager.ts`), so this is the only channel.
+ * (Coding Agent Workspace), so this is the only channel.
  *
  * With the single Gateway provider the Pi id is the catalog id: it is passed
  * through as-is and validated at runtime to derive the default level.

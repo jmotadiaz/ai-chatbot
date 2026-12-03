@@ -82,7 +82,7 @@ describe("translator and history-load derive the same id for the same Pi message
     });
 
     const liveId = (events[0] as MessageIdEvent).messageId;
-    // This is exactly what getSessionMessages (session-manager.ts) computes
+    // This is exactly what getSessionMessages (Coding Agent Workspace) computes
     // for the same Pi message when loading history from disk/memory.
     const loadId = assistantMessageId(timestamp);
     expect(liveId).toBe(loadId);

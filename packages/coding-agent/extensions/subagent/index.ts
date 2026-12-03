@@ -24,13 +24,13 @@ const SubagentParams = Type.Object({
 });
 
 /**
- * Thin shell over the worker's runSubagent(): all logic lives in
- * src/session-manager.ts so it stays unit-testable. Loaded via
+ * Thin shell over the worker's runSubagent(): all logic lives in the
+ * Coding Agent Workspace (src/workspace/) so it stays unit-testable. Loaded via
  * additionalExtensionPaths; child sessions are created without this
  * extension (structural anti-recursion, spec §4.2).
  *
  * The runner is resolved off globalThis instead of imported: Pi loads this
- * file through jiti, so importing session-manager would hand us a second,
+ * file through jiti, so importing the workspace would hand us a second,
  * empty copy of the worker's session state (see src/subagent-bridge).
  */
 export default function registerSubagentExtension(pi: ExtensionAPI): void {

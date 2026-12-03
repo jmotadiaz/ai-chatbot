@@ -5,16 +5,14 @@ import os from "node:os";
 import path from "node:path";
 
 const registerExtension = (await import("../../../extensions/artifacts/index")).default;
-const { setWorkerRuntimeConfig, resetWorkerRuntimeConfigForTests } = await import(
-  "../../../src/runtime/runtime-overrides"
-);
 
 /**
  * The artifacts extension's public boundary: the tool the model calls, the
  * `/artifacts` command the user runs, and the absence of any implicit publish.
  *
- * ADR 0011 §6: the artifacts root is injected as process config (the same one
- * the transport's composition root registers), never by mutating `process.env`.
+ * ADR 0011 §6 / ADR 0017: the artifacts root is injected explicitly into the
+ * extension (the workspace owns its frozen config), never by mutating
+ * `process.env` and never through a process-wide override.
  */
 
 const SESSION_ID = "session-under-test";
@@ -30,7 +28,6 @@ beforeAll(async () => {
   tmp = await mkdtemp(path.join(os.tmpdir(), "artifacts-extension-"));
   rootDir = path.join(tmp, "root");
   await mkdir(path.join(tmp, "generated"), { recursive: true });
-  setWorkerRuntimeConfig({ artifactsDir: rootDir });
 });
 
 beforeEach(async () => {
@@ -38,7 +35,6 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  resetWorkerRuntimeConfigForTests();
   await rm(tmp, { recursive: true, force: true });
 });
 
@@ -74,11 +70,14 @@ function load() {
   const tools: RegisteredTool[] = [];
   const commands = new Map<string, RegisteredCommand>();
   const hooks: string[] = [];
-  registerExtension({
-    registerTool: (tool: RegisteredTool) => tools.push(tool),
-    on: (event: string) => hooks.push(event),
-    registerCommand: (name: string, command: RegisteredCommand) => commands.set(name, command),
-  } as never);
+  registerExtension(
+    {
+      registerTool: (tool: RegisteredTool) => tools.push(tool),
+      on: (event: string) => hooks.push(event),
+      registerCommand: (name: string, command: RegisteredCommand) => commands.set(name, command),
+    } as never,
+    { artifactsDir: rootDir },
+  );
   return { tools, commands, hooks };
 }
 

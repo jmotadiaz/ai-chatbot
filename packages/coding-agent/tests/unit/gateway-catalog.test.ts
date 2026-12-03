@@ -14,11 +14,10 @@ import {
   buildThinkingLevelMap,
   ensureGatewayAuthJson,
   ensureGatewayModelsJson,
-  getSyncedGatewayCatalog,
-  resetGatewayCatalogForTests,
   type GatewayModelEntry,
 } from "../../src/runtime/gateway-catalog";
 import type { GatewayRuntimeConfig } from "../../src/runtime/runtime-config";
+import { createCodingAgentWorkspace } from "../../src/workspace/create-coding-agent-workspace";
 
 const GATEWAY_URL = "http://127.0.0.1:4098";
 const GATEWAY_KEY = "gw-secret-1";
@@ -153,7 +152,6 @@ describe("ensureGatewayModelsJson", () => {
   let server: GatewayServer | undefined;
 
   beforeEach(() => {
-    resetGatewayCatalogForTests();
     tmp = mkdtempSync(path.join(tmpdir(), "gateway-catalog-"));
     modelsPath = path.join(tmp, "models.json");
     authPath = path.join(tmp, "auth.json");
@@ -165,7 +163,6 @@ describe("ensureGatewayModelsJson", () => {
     await server?.close();
     server = undefined;
     rmSync(tmp, { recursive: true, force: true });
-    resetGatewayCatalogForTests();
   });
 
   /**
@@ -190,8 +187,11 @@ describe("ensureGatewayModelsJson", () => {
 
   it("writes models.json + auth.json and exposes the synced catalog in memory", async () => {
     const scope = await serveGateway({ catalog: { public: [entry()] } });
+    // The synced snapshot belongs to the workspace, not to module scope
+    // (ADR 0017): each test builds its own instance.
+    const workspace = createCodingAgentWorkspace(gateway);
 
-    const catalog = await ensureGatewayModelsJson(gateway);
+    const catalog = await workspace.catalog.ensure();
 
     expect(catalog.map((m) => m.id)).toEqual(["Kimi K3.1 Pro"]);
     // The request reached THIS origin's catalog route with the injected key.
@@ -199,7 +199,7 @@ describe("ensureGatewayModelsJson", () => {
       "GET /v1/models/catalog",
     ]);
     expect(scope.requests[0]?.headers.authorization).toBe(`Bearer ${GATEWAY_KEY}`);
-    expect(getSyncedGatewayCatalog().map((m) => m.id)).toEqual(["Kimi K3.1 Pro"]);
+    expect(workspace.catalog.entries.map((m) => m.id)).toEqual(["Kimi K3.1 Pro"]);
 
     const json = JSON.parse(readFileSync(modelsPath, "utf8"));
     expect(json.providers["model-gateway"].baseUrl).toBe(`${gateway.gatewayUrl}/v1`);
@@ -230,11 +230,12 @@ describe("ensureGatewayModelsJson", () => {
     await serveGateway({ catalog: { public: [entry()] } });
     await server?.close();
 
-    await expect(ensureGatewayModelsJson(gateway)).rejects.toThrow(
+    const workspace = createCodingAgentWorkspace(gateway);
+    await expect(workspace.catalog.ensure()).rejects.toThrow(
       /MODEL_GATEWAY_URL.*model-gateway\.service/s,
     );
     expect(existsSync(modelsPath)).toBe(false);
-    expect(getSyncedGatewayCatalog()).toEqual([]);
+    expect(workspace.catalog.entries).toEqual([]);
   });
 
   it("fails on a non-2xx response (e.g. unauthorized)", async () => {

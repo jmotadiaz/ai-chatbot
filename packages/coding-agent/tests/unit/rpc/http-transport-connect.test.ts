@@ -1,11 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest";
 
-const { handleRpc, summarizeRpcParams } = await import("../../../src/transports/http");
-import { sessionRegistry } from "../../../src/session/session-registry";
+const { handleRpc: dispatchRpc, summarizeRpcParams } = await import("../../../src/transports/http");
+import { createTestWorkspace } from "../../helpers/workspace";
+
+// One workspace per suite; the dispatcher is bound to its RPC table (ADR 0017).
+const { workspace, methods } = createTestWorkspace();
+const handleRpc = (body: string) => dispatchRpc(body, methods);
 import { SessionEventLog } from "../../../src/agui/event-log";
 
 beforeEach(() => {
-  sessionRegistry.clear();
+  workspace.getSessionRegistry().clear();
 });
 
 async function rpcCall(params: unknown) {
@@ -19,7 +23,7 @@ async function rpcCall(params: unknown) {
 }
 
 function seedConnectedSession(sessionId: string) {
-  sessionRegistry.set(sessionId, {
+  workspace.getSessionRegistry().set(sessionId, {
     sessionId,
     project: "p",
     runtime: { session: {} } as never,

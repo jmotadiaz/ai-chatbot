@@ -3,9 +3,10 @@ import {
   createAgentSessionServices,
   SettingsManager,
   type CreateAgentSessionRuntimeFactory,
+  type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { GATEWAY_PROVIDER_ID } from "./gateway-catalog";
-import { getModelRuntime } from "./model-runtime";
+import { createStandaloneModelRuntime } from "./model-runtime";
 import { applyProviderRetryDefaults } from "./provider-retry-defaults";
 import { getTraceLogger } from "tracing";
 import {
@@ -14,7 +15,6 @@ import {
   getFirstPartySkillPaths,
 } from "./pi-packages";
 import { resolveCodingAgentDir } from "./paths";
-import { getWorkerRuntimeConfig } from "./runtime-overrides";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { FILE_REFERENCE_PROMPT } from "./file-reference-prompt";
 
@@ -60,15 +60,23 @@ export function makeCreateRuntime(
   options?: {
     includeSubagentExtension?: boolean;
     strictModel?: boolean;
-    /** Injected worker config (SessionRegistry passes its own); falls back to the process-wide config. */
+    /** Frozen worker config of the owning Coding Agent Workspace. */
     runtimeConfig?: WorkerRuntimeConfig;
+    /**
+     * The workspace's shared `ModelRuntime`. Bound by `CodingAgentWorkspace`;
+     * standalone registries (tests) get a cold-start runtime instead.
+     */
+    getModelRuntime?: () => Promise<ModelRuntime>;
   },
 ): CreateAgentSessionRuntimeFactory {
   return async ({ cwd: runtimeCwd, sessionManager, sessionStartEvent }) => {
-    const cfg = options?.runtimeConfig ?? getWorkerRuntimeConfig();
-    // Shared process-wide facade over credentials + model catalog (SDK ≥ 0.80.8
-    // replaced AuthStorage/ModelRegistry with a single async ModelRuntime).
-    const modelRuntime = await getModelRuntime(cfg);
+    const cfg = options?.runtimeConfig ?? {};
+    // Shared facade over credentials + model catalog (SDK ≥ 0.80.8 replaced
+    // AuthStorage/ModelRegistry with a single async ModelRuntime). The
+    // workspace owns the one shared instance (ADR 0017).
+    const modelRuntime = options?.getModelRuntime
+      ? await options.getModelRuntime()
+      : await createStandaloneModelRuntime(cfg);
     // Pi's own settings manager so the worker can set defaults (provider
     // retries) without writing settings.json; operator values win.
     const settingsManager = SettingsManager.create(

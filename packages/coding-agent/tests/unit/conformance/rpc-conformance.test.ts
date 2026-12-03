@@ -9,12 +9,11 @@ const { startHttpTransport } = await import("../../../src/transports/http");
 const { WorkerClient, WorkerRpcError, workerErrorDetails } = await import(
   "../../../src/client/worker-client"
 );
-const { sessionRegistry } = await import("../../../src/session/session-registry");
 const { SessionEventLog } = await import("../../../src/agui/event-log");
 const { AguiEventType } = await import("../../../src/agui/agui-event");
 const { createTestWorkerContext } = await import("../../helpers/test-context");
-const { resetWorkerRuntimeConfigForTests } = await import(
-  "../../../src/runtime/runtime-overrides"
+const { createCodingAgentWorkspace } = await import(
+  "../../../src/workspace/create-coding-agent-workspace"
 );
 const { WORKER_SCENARIOS, WORKER_SCENARIO_NAMES } = await import(
   "../../../src/testing/scenario"
@@ -47,6 +46,7 @@ type FixtureName = (typeof WORKER_SCENARIO_NAMES)[number];
 let tmp: string;
 let baseUrl: string;
 let ctx: ReturnType<typeof createTestWorkerContext>;
+let workspace: ReturnType<typeof createCodingAgentWorkspace>;
 let server: ReturnType<typeof startHttpTransport>;
 
 beforeAll(async () => {
@@ -59,19 +59,21 @@ beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
 
   ctx = createTestWorkerContext({ artifactsDir: path.join(tmp, "artifacts") });
-  server = startHttpTransport({ port, host: "127.0.0.1", runtimeConfig: ctx.workerConfig });
+  // Explicit workspace injection: the sandbox config is frozen into the
+  // instance instead of being registered process-wide (ADR 0017).
+  workspace = createCodingAgentWorkspace(ctx.workerConfig);
+  server = startHttpTransport({ port, host: "127.0.0.1", workspace });
   await new Promise<void>((resolve) => server.once("listening", resolve));
 });
 
 afterAll(async () => {
   server?.close();
-  resetWorkerRuntimeConfigForTests();
   ctx?.cleanup();
   await rm(tmp, { recursive: true, force: true });
 });
 
 beforeEach(() => {
-  sessionRegistry.clear();
+  workspace.getSessionRegistry().clear();
 });
 
 /**
@@ -104,7 +106,7 @@ function seedPromptSession(sessionId: string, events: Array<Record<string, unkno
     },
     systemPrompt: "",
   };
-  sessionRegistry.set(sessionId, {
+  workspace.getSessionRegistry().set(sessionId, {
     sessionId,
     project: "p",
     runtime: { session } as never,
@@ -122,7 +124,7 @@ function seedBusySession(sessionId: string) {
     getSteeringMessages: () => [],
     getFollowUpMessages: () => [...followUpMessages],
   };
-  sessionRegistry.set(sessionId, {
+  workspace.getSessionRegistry().set(sessionId, {
     sessionId,
     project: "p",
     runtime: { session } as never,
@@ -139,7 +141,7 @@ function seedBusySession(sessionId: string) {
 
 /** A session with in-memory state but no turn (its log has its own epoch). */
 function seedIdleSession(sessionId: string) {
-  sessionRegistry.set(sessionId, {
+  workspace.getSessionRegistry().set(sessionId, {
     sessionId,
     project: "p",
     runtime: { session: { isStreaming: false } } as never,
@@ -149,7 +151,7 @@ function seedIdleSession(sessionId: string) {
 
 /** A session whose turn is running: a Message Edit must be rejected. */
 function seedRunningSession(sessionId: string) {
-  sessionRegistry.set(sessionId, {
+  workspace.getSessionRegistry().set(sessionId, {
     sessionId,
     project: "p",
     runtime: { session: { isStreaming: true } } as never,
@@ -338,7 +340,7 @@ describe("conformance: the transport never frames a failure as a success", () =>
     for (const name of WORKER_SCENARIO_NAMES) {
       const fixture = WORKER_SCENARIOS[name];
       if (fixture.answer.kind !== "error") continue;
-      sessionRegistry.clear();
+      workspace.getSessionRegistry().clear();
       REALIZE[name]();
 
       const res = await rawRpc(fixture.request.method, fixture.request.params, 1);
@@ -361,7 +363,7 @@ describe("conformance: the transport never frames a failure as a success", () =>
   });
 
   it("keeps serving after rejecting a pre-stream failure", async () => {
-    sessionRegistry.clear();
+    workspace.getSessionRegistry().clear();
     REALIZE["epoch-mismatch"]();
 
     const rejected = await rawRpc(

@@ -14,7 +14,6 @@ import {
   resolveProjectsRoot,
   resolveSessionsDir,
 } from "../runtime/paths";
-import { getWorkerRuntimeConfig } from "../runtime/runtime-overrides";
 import type { WorkerRuntimeConfig } from "../runtime/runtime-config";
 import { makeCreateRuntime as defaultMakeCreateRuntime } from "../runtime/runtime-factory";
 import { findSessionFile, resolveSessionDir } from "./session-file-lookup";
@@ -43,13 +42,12 @@ export class SessionRegistry {
   }
 
   /**
-   * Worker config of this registry: explicit constructor DI wins, then the
-   * process-wide config the transport composition root registers, then the
-   * active Environment bundle (inside each resolver). Resolved lazily so tests can
-   * register process-wide overrides after constructing the registry.
+   * Frozen worker config of the owning Coding Agent Workspace (ADR 0017).
+   * Standalone registries in tests inject a partial sandbox config; the path
+   * resolvers then fall back to the active Environment bundle.
    */
   get runtimeConfig(): WorkerRuntimeConfig {
-    return { ...getWorkerRuntimeConfig(), ...this.injectedRuntimeConfig };
+    return this.injectedRuntimeConfig;
   }
 
   get(sessionId: string, parentSessionId?: string): SessionEntry | undefined {
@@ -259,8 +257,5 @@ export class SessionRegistry {
   }
 }
 
-// Singleton used by the facade (stable until tests inject their own registry)
-export const sessionRegistry = new SessionRegistry();
-
-// Re-export helpers for legacy facade shims
-export { assertSessionAccess };
+// The registry instance is owned by CodingAgentWorkspace as a private field
+// (ADR 0017): there is no module-level singleton.

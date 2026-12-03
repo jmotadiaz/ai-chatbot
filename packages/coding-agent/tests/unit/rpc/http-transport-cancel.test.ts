@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { handleRpc } = await import("../../../src/transports/http");
-import { sessionRegistry } from "../../../src/session/session-registry";
+const { handleRpc: dispatchRpc } = await import("../../../src/transports/http");
+import { createTestWorkspace } from "../../helpers/workspace";
+
+// One workspace per suite; the dispatcher is bound to its RPC table (ADR 0017).
+const { workspace, methods } = createTestWorkspace();
+const handleRpc = (body: string) => dispatchRpc(body, methods);
 
 beforeEach(() => {
-  sessionRegistry.clear();
+  workspace.getSessionRegistry().clear();
 });
 
 async function rpc(method: string, params: unknown) {
@@ -26,7 +30,7 @@ function seedCancellableSession(sessionId: string) {
     abort: vi.fn(async () => {}),
     clearQueue: vi.fn(() => ({ steering: [], followUp: ["also fix the typo"] })),
   };
-  sessionRegistry.set(sessionId, {
+  workspace.getSessionRegistry().set(sessionId, {
     sessionId,
     project: "p",
     runtime: { session } as never,

@@ -7,13 +7,11 @@ import type { GatewayServer } from "@ai-chatbot/model-gateway-testing/server";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createCodingAgentWorkspace } from "../../../src/workspace/create-coding-agent-workspace";
 
 const { startHttpTransport } = await import("../../../src/transports/http");
 const { publishArtifact } = await import("../../../src/artifacts/artifacts");
 const { createTestWorkerContext } = await import("../../helpers/test-context");
-const { resetWorkerRuntimeConfigForTests } = await import(
-  "../../../src/runtime/runtime-overrides"
-);
 
 /**
  * The worker's real HTTP server after the artifacts move to the Chatbot: the
@@ -31,6 +29,7 @@ let tmp: string;
 let rootDir: string;
 let baseUrl: string;
 let ctx: ReturnType<typeof createTestWorkerContext>;
+let workspace: ReturnType<typeof createCodingAgentWorkspace>;
 let server: ReturnType<typeof startHttpTransport>;
 let gateway: GatewayServer;
 
@@ -51,21 +50,21 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => reservation.close(() => resolve()));
   baseUrl = `http://127.0.0.1:${port}`;
 
-  // DI of the composition root (ADR 0011 §6): the sandbox is injected as
-  // process config, never through process.env.
+  // Explicit workspace injection (ADR 0011 §6 / ADR 0017): the sandbox is
+  // frozen into the instance, never registered as process config.
   ctx = createTestWorkerContext({
     gatewayUrl: gateway.url,
     apiKey: "test-gateway-key",
     artifactsDir: rootDir,
   });
-  server = startHttpTransport({ port, host: "127.0.0.1", runtimeConfig: ctx.workerConfig });
+  workspace = createCodingAgentWorkspace(ctx.workerConfig);
+  server = startHttpTransport({ port, host: "127.0.0.1", workspace });
   await new Promise<void>((resolve) => server.once("listening", resolve));
 });
 
 afterAll(async () => {
   server?.close();
   await gateway?.close();
-  resetWorkerRuntimeConfigForTests();
   ctx?.cleanup();
   await rm(tmp, { recursive: true, force: true });
 });
@@ -112,11 +111,13 @@ describe("worker HTTP surface", () => {
 });
 
 describe("artifact location from config", () => {
-  it("resolves the artifacts root from the injected worker config", async () => {
-    const { getArtifactsDir, resolveArtifactsDir } = await import("../../../src/runtime/paths");
-    // The process config registered by startHttpTransport points at the sandbox.
-    expect(resolveArtifactsDir(ctx.workerConfig)).toBe(rootDir);
-    expect(getArtifactsDir()).toBe(rootDir);
+  it("resolves the artifacts root from the injected workspace config", async () => {
+    const { resolveArtifactsDir } = await import("../../../src/runtime/paths");
+    // The workspace owns the frozen sandbox config; the ambient `get*()`
+    // wrappers resolve the active Environment bundle for callers outside the
+    // worker's DI graph (extensions, scripts).
+    expect(resolveArtifactsDir(workspace.config)).toBe(rootDir);
+    expect(workspace.config.artifactsDir).toBe(rootDir);
     // The test's sandbox lives in the temporary directory, never in the package.
     expect(rootDir.startsWith(path.join(os.tmpdir()))).toBe(true);
   });

@@ -1,7 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "config";
-import { getWorkerRuntimeConfig } from "./runtime-overrides";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 
 /** packages/coding-agent — this file lives in its src/runtime/ directory. */
@@ -31,11 +30,12 @@ export function resolveOverride(value: string | undefined, fallback: string): st
 
 /**
  * Path resolvers (ADR 0011 §6): pure resolution over DI sources in precedence
- * order — explicit override → process-wide worker config → active Environment
- * bundle → legacy `.pi/` package fallback. Tests inject a sandbox through
- * `createTestWorkerContext()`; the `get*()` wrappers below are the
- * composition-root conveniences for callers outside the worker's DI graph
- * (extensions, scripts).
+ * order — explicit override → active Environment bundle → legacy `.pi/` package
+ * fallback. The Coding Agent Workspace owns the resolved config and passes it
+ * explicitly (ADR 0017); tests inject a sandbox through
+ * `createTestWorkerContext()`. The `get*()` wrappers below resolve the active
+ * Environment bundle for callers outside the worker's DI graph (extensions,
+ * scripts), which do not hold a workspace.
  */
 
 /**
@@ -48,13 +48,13 @@ export function resolveCodingAgentDir(
   cfg?: Pick<WorkerRuntimeConfig, "agentDir">,
 ): string {
   return resolveOverride(
-    pickOverride(cfg?.agentDir, getWorkerRuntimeConfig().agentDir, config.codingAgentAgentDir()),
+    pickOverride(cfg?.agentDir, config.codingAgentAgentDir()),
     path.join(PACKAGE_ROOT, ".pi", "agent"),
   );
 }
 
 export function getCodingAgentDir(): string {
-  return resolveCodingAgentDir(getWorkerRuntimeConfig());
+  return resolveCodingAgentDir();
 }
 
 /**
@@ -67,17 +67,13 @@ export function resolveArtifactsDir(
   cfg?: Pick<WorkerRuntimeConfig, "artifactsDir">,
 ): string {
   return resolveOverride(
-    pickOverride(
-      cfg?.artifactsDir,
-      getWorkerRuntimeConfig().artifactsDir,
-      config.codingAgentArtifactsDir(),
-    ),
+    pickOverride(cfg?.artifactsDir, config.codingAgentArtifactsDir()),
     path.join(PACKAGE_ROOT, ".pi", "artifacts"),
   );
 }
 
 export function getArtifactsDir(): string {
-  return resolveArtifactsDir(getWorkerRuntimeConfig());
+  return resolveArtifactsDir();
 }
 
 /**
@@ -92,38 +88,23 @@ export function resolveSessionsDir(
   cfg?: Pick<WorkerRuntimeConfig, "sessionsDir">,
 ): string {
   return resolveOverride(
-    pickOverride(
-      cfg?.sessionsDir,
-      getWorkerRuntimeConfig().sessionsDir,
-      config.codingAgentSessionsDir(),
-    ),
+    pickOverride(cfg?.sessionsDir, config.codingAgentSessionsDir()),
     path.join(PACKAGE_ROOT, ".pi", "sessions"),
   );
 }
 
 export function getSessionsDir(): string {
-  return resolveSessionsDir(getWorkerRuntimeConfig());
+  return resolveSessionsDir();
 }
 
 /** Root of the per-project checkouts the sessions run in. */
 export function resolveProjectsRoot(
   cfg?: Pick<WorkerRuntimeConfig, "projectsRoot">,
 ): string {
-  return (
-    pickOverride(
-      cfg?.projectsRoot,
-      getWorkerRuntimeConfig().projectsRoot,
-      config.codingAgentProjectsRoot(),
-    ) ?? ""
-  );
+  return pickOverride(cfg?.projectsRoot, config.codingAgentProjectsRoot()) ?? "";
 }
 
 /** HTTP port the worker transport listens on. */
 export function resolveWorkerPort(cfg?: Pick<WorkerRuntimeConfig, "workerPort">): number {
-  return (
-    cfg?.workerPort ??
-    getWorkerRuntimeConfig().workerPort ??
-    config.codingAgentWorkerPort() ??
-    3015
-  );
+  return cfg?.workerPort ?? config.codingAgentWorkerPort() ?? 3015;
 }

@@ -8,7 +8,6 @@ import {
   resolveWorkerPort,
 } from "./paths";
 import { resolvePiPackagesDir } from "./pi-packages";
-import { getWorkerRuntimeConfig } from "./runtime-overrides";
 
 /**
  * Credential/location config of the Model Gateway integration (ADR 0011 §6).
@@ -38,15 +37,16 @@ export interface WorkerRuntimeConfig extends GatewayRuntimeConfig {
 
 /**
  * Composition root of the Gateway config: explicit overrides win, then the
- * process-wide config registered by `startHttpTransport()`, then the active
- * Environment bundle. Path defaults reuse the resolvers of `paths.ts`/`models.ts`,
- * so a relative override still anchors to this package and an empty string is
- * still treated as unset.
+ * active Environment bundle. Path defaults reuse the resolvers of
+ * `paths.ts`/`models.ts`, so a relative override still anchors to this package
+ * and an empty string is still treated as unset. The resolved values are
+ * frozen into the Coding Agent Workspace, which passes them explicitly to every
+ * consumer (ADR 0017).
  */
 export function resolveGatewayRuntimeConfig(
   overrides: GatewayRuntimeConfig = {},
 ): Required<GatewayRuntimeConfig> {
-  const base = { ...getWorkerRuntimeConfig(), ...overrides };
+  const base = { ...overrides };
   return {
     // `??` (not the empty-string-aware picker): an explicit `apiKey: ""` must
     // reach `ensureGatewayModelsJson`'s validation instead of silently falling
@@ -59,16 +59,16 @@ export function resolveGatewayRuntimeConfig(
 }
 
 /**
- * Composition root of the worker config. `transports/http.ts` builds it with
- * `defaultWorkerRuntimeConfig()`; tests build it with
- * `createTestWorkerContext().workerConfig`. Everything downstream (SessionRegistry,
- * SessionManager, runtime-factory, gateway-catalog) receives the resolved
- * values instead of reading `config.*` itself.
+ * Composition root of the worker config. `createCodingAgentWorkspace()` resolves
+ * it once at boot; tests build it with `createTestWorkerContext().workerConfig`.
+ * Everything downstream (SessionRegistry, runtime-factory, gateway-catalog)
+ * receives the resolved values from the workspace instead of reading an ambient
+ * config (ADR 0017).
  */
 export function resolveWorkerRuntimeConfig(
   overrides: WorkerRuntimeConfig = {},
 ): Required<WorkerRuntimeConfig> {
-  const base = { ...getWorkerRuntimeConfig(), ...overrides };
+  const base = { ...overrides };
   return {
     ...resolveGatewayRuntimeConfig(base),
     projectsRoot: resolveProjectsRoot(base),
@@ -81,9 +81,9 @@ export function resolveWorkerRuntimeConfig(
 }
 
 /**
- * The worker HTTP transport's default config (active Environment bundle, plus any
- * process-wide overrides already registered). Exported so `transports/http.ts`
- * can build the composition root without knowing where the defaults live.
+ * The worker HTTP transport's default config (active Environment bundle).
+ * Exported so `transports/http.ts` can build the composition root without
+ * knowing where the defaults live.
  */
 export function defaultWorkerRuntimeConfig(): Required<WorkerRuntimeConfig> {
   return resolveWorkerRuntimeConfig();

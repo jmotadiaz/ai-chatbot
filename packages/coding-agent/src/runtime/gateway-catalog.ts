@@ -7,7 +7,10 @@ import {
   type ThinkingLevel,
 } from "config";
 import { getTraceLogger } from "tracing";
-import { resolveGatewayRuntimeConfig, type GatewayRuntimeConfig } from "./runtime-config";
+import {
+  resolveGatewayRuntimeConfig,
+  type GatewayRuntimeConfig,
+} from "./runtime-config";
 
 /**
  * Runtime model catalog, synced from the Model Gateway (ADR 0010).
@@ -16,9 +19,9 @@ import { resolveGatewayRuntimeConfig, type GatewayRuntimeConfig } from "./runtim
  * on startup it fetches `GET ${MODEL_GATEWAY_URL}/v1/models/catalog` and
  * materializes the Pi `models.json` with a single provider (`model-gateway`),
  * so every model Pi streams through the Gateway's OpenAI-compatible endpoint.
- * The synced catalog also stays in process memory — it is the source of the
- * thinking levels the session facade exposes, replacing the retired
- * `getSupportedThinkingLevels` helper of the old static catalog.
+ * The synced catalog also stays in the Coding Agent Workspace's own memory —
+ * it is the source of the thinking levels the workspace exposes, replacing the
+ * retired `getSupportedThinkingLevels` helper of the old static catalog.
  *
  * Pi model id = catalog id, 1:1: the Gateway's ids are the stable names both
  * consumers (chatbot Model Picker, coding-agent worker) share.
@@ -210,29 +213,46 @@ async function fetchGatewayCatalog(gatewayUrl: string, apiKey: string): Promise<
   return assertCatalog(await response.json(), catalogUrl);
 }
 
-// --- In-process snapshot of the synced catalog ------------------------------
+/**
+ * Instance-scoped catalog snapshot, owned by the Coding Agent Workspace
+ * (ADR 0017). The cold-start sync and every hot-reload refresh write the
+ * `models.json`/`auth.json` pair through the pure functions above and update
+ * this snapshot. A fresh workspace starts with an empty snapshot; tests build
+ * their own workspace instead of resetting module-level state.
+ */
+export class GatewayCatalog {
+  private synced: readonly GatewayModelEntry[] = [];
 
-let syncedCatalog: GatewayModelEntry[] | undefined;
+  /** Frozen Gateway config of the owning workspace. */
+  constructor(private readonly config: Required<GatewayRuntimeConfig>) {}
 
-/** Catalog synced by the last `ensureGatewayModelsJson()` (undefined before). */
-export function getSyncedGatewayCatalog(): readonly GatewayModelEntry[] {
-  return syncedCatalog ?? [];
-}
+  /** Catalog synced by the last `ensure()` / `refresh()` (empty before). */
+  get entries(): readonly GatewayModelEntry[] {
+    return this.synced;
+  }
 
-/** Test hook: drop the in-process catalog snapshot. */
-export function resetGatewayCatalogForTests(): void {
-  syncedCatalog = undefined;
+  /** Cold-start sync: validates the credential and materializes the catalog. */
+  async ensure(): Promise<readonly GatewayModelEntry[]> {
+    this.synced = await ensureGatewayModelsJson(this.config);
+    return this.synced;
+  }
+
+  /** Hot reload (ADR 0010): re-fetch, rewrite the files, replace the snapshot. */
+  async refresh(): Promise<readonly GatewayModelEntry[]> {
+    this.synced = await syncGatewayModelsFile(this.config);
+    return this.synced;
+  }
 }
 
 /**
- * Sync the runtime catalog from the Gateway: fetch, write `models.json`
- * (single `model-gateway` provider), ensure `auth.json`, and cache the
- * catalog in process memory. Must run before `ModelRuntime.create()` — the
- * runtime reads the file-backed catalog, so without this sync the worker
- * would start with an empty model list.
+ * Pure cold-start sync: fetch, write `models.json` (single `model-gateway`
+ * provider) and ensure `auth.json`. Must run before `ModelRuntime.create()` —
+ * the runtime reads the file-backed catalog, so without this sync the worker
+ * would start with an empty model list. It does not own a snapshot: the
+ * workspace's `GatewayCatalog` does.
  *
- * Config is injected (`GatewayRuntimeConfig`); with no override the
- * composition root resolves the active Environment bundle (ADR 0011 §6).
+ * Config is injected (`GatewayRuntimeConfig`); with no override the active
+ * Environment bundle is resolved (ADR 0011 §6).
  */
 export async function ensureGatewayModelsJson(
   options?: GatewayRuntimeConfig,
@@ -249,10 +269,10 @@ export async function ensureGatewayModelsJson(
 }
 
 /**
- * Shared body of the initial load (`ensureGatewayModelsJson`) and the runtime
- * refresh (`refreshGatewayCatalog`): fetch the catalog, rewrite `models.json`
- * + `auth.json`, and update the in-process snapshot. Assumes the API key is
- * present; callers validate first.
+ * Shared body of the initial load (`GatewayCatalog.ensure`) and the runtime
+ * refresh (`GatewayCatalog.refresh`): fetch the catalog and rewrite
+ * `models.json` + `auth.json`. Assumes the API key is present; callers
+ * validate first.
  */
 export async function syncGatewayModelsFile(
   options?: GatewayRuntimeConfig,
@@ -267,7 +287,6 @@ export async function syncGatewayModelsFile(
   writeFileSync(modelsJsonPath, `${JSON.stringify(modelsJson, null, 2)}\n`);
   ensureGatewayAuthJson(authJsonPath, apiKey);
 
-  syncedCatalog = catalog;
   log.info("gateway.catalog.synced", {
     models: catalog.length,
     modelsPath: modelsJsonPath,

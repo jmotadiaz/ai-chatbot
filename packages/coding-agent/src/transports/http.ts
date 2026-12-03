@@ -10,20 +10,23 @@ import {
 } from "tracing";
 import {
   defaultWorkerRuntimeConfig,
-  resolveWorkerRuntimeConfig,
   type WorkerRuntimeConfig,
 } from "../runtime/runtime-config";
-import { setWorkerRuntimeConfig } from "../runtime/runtime-overrides";
-import { runSubagent } from "../session/session-manager";
+import { createCodingAgentWorkspace } from "../workspace/create-coding-agent-workspace";
+import type { CodingAgentWorkspace } from "../workspace/coding-agent-workspace";
 import { setSubagentRunner } from "../subagent/subagent-bridge";
 import {
   RpcErrorCode,
   isRpcMethod,
   rpcErrorDetails,
   rpcErrorHttpStatus,
+  type RpcMethod,
 } from "../protocol";
 import { summarizeUnknownRpcParams } from "../rpc-trace";
-import { RPC_METHODS } from "./rpc-methods";
+import {
+  createRpcMethods,
+  type RpcMethodSpec,
+} from "./rpc-methods";
 
 /**
  * The RPC trace projections live in `../rpc-trace` (the client reads the same
@@ -38,11 +41,12 @@ export interface HttpTransportOptions {
   /**
    * Worker config override (ADR 0011 §6). The transport is the composition
    * root: it resolves the config once — defaults from the active Environment
-   * bundle via `defaultWorkerRuntimeConfig()` — and registers it process-wide
-   * for the session-manager facade and the Pi extensions. Tests inject their
-   * sandbox here.
+   * bundle — and builds the one Coding Agent Workspace from it (ADR 0017).
+   * Supply `workspace` instead to inject an already-built instance (tests).
    */
   runtimeConfig?: WorkerRuntimeConfig;
+  /** Explicit workspace; wins over `runtimeConfig` when present (tests). */
+  workspace?: CodingAgentWorkspace;
 }
 
 interface RequestTraceMetadata {
@@ -52,18 +56,20 @@ interface RequestTraceMetadata {
 }
 
 export function startHttpTransport(options: HttpTransportOptions) {
-  // Composition root: resolve the worker config once and make it the
-  // process-wide default for every module-level singleton downstream
-  // (sessionRegistry, turnRunner, runSubagent, the artifacts extension).
-  const runtimeConfig = resolveWorkerRuntimeConfig(options.runtimeConfig);
-  setWorkerRuntimeConfig(runtimeConfig);
+  // Composition root: one boot-time workspace owns the frozen config, the
+  // catalog, the ModelRuntime, the session registry and Subagent dispatch
+  // (ADR 0017). Tests inject their own instance; otherwise the resolved config
+  // builds it through the only constructor call site.
+  const workspace =
+    options.workspace ?? createCodingAgentWorkspace(options.runtimeConfig);
+  const methods = createRpcMethods(workspace);
   // Must happen before any session exists: Pi loads the subagent extension
   // when it builds a session runtime, and the extension resolves the runner
   // off globalThis rather than importing it (see subagent-bridge).
-  setSubagentRunner(runSubagent);
+  setSubagentRunner(workspace.runSubagent.bind(workspace));
 
   const server = createServer((req, res) => {
-    handleHttpRequest(req, res).catch((err) => {
+    handleHttpRequest(req, res, methods).catch((err) => {
       console.error("Unhandled error in handleHttpRequest:", err);
     });
   });
@@ -81,7 +87,11 @@ export function startHttpTransport(options: HttpTransportOptions) {
   return server;
 }
 
-async function handleHttpRequest(req: IncomingMessage, res: ServerResponse) {
+async function handleHttpRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  methods: Record<RpcMethod, RpcMethodSpec>,
+) {
   const log = getTraceLogger("worker");
   try {
     // This port is the machine-facing RPC endpoint only. Artifacts are served by
@@ -100,7 +110,7 @@ async function handleHttpRequest(req: IncomingMessage, res: ServerResponse) {
 
     try {
       await runWithTraceContext({ runId, sessionId, sink }, async () => {
-        const response = await handleRpc(body);
+        const response = await handleRpc(body, methods);
         await writeFetchResponseToNode(response, res, { method, sessionId });
       });
     } finally {
@@ -220,7 +230,15 @@ async function writeFetchResponseToNode(
   }
 }
 
-export async function handleRpc(requestBody: string): Promise<Response> {
+/**
+ * Generic dispatcher. `methods` is the RPC table bound to the boot-time
+ * workspace; the wire contract (method names, params, results) is unchanged
+ * (ADR 0016, ADR 0017).
+ */
+export async function handleRpc(
+  requestBody: string,
+  methods: Record<RpcMethod, RpcMethodSpec>,
+): Promise<Response> {
   const log = getTraceLogger("worker");
   // Defensive parsing (ticket 10): a malformed body must not take down the
   // process. JSON.parse used to run outside try/catch and destructuring did
@@ -256,7 +274,7 @@ export async function handleRpc(requestBody: string): Promise<Response> {
   setTraceSessionId(getSessionIdFromParams(params));
   // The table owns every method's trace projection; an unknown method still gets
   // its `rpc.request` line, summarised by the fallback, before `-32601`.
-  const spec = isRpcMethod(method) ? RPC_METHODS[method] : undefined;
+  const spec = isRpcMethod(method) ? methods[method] : undefined;
   log.info("rpc.request", {
     method,
     params: spec ? spec.summarizeParams(params) : summarizeUnknownRpcParams(params),

@@ -12,9 +12,12 @@
  *
  * - **The trace pair is spread from `../rpc-trace`**, not written here. The
  *   official client reports the same projections and must import them without
- *   dragging this module's `session-manager` (and its `node:*` graph) into the
- *   client bundle; `../rpc-trace` is dependency-free, so it can own that
- *   declaration and both halves read it.
+ *   dragging this module's workspace (and its `node:*` graph) into the client
+ *   bundle; `../rpc-trace` is dependency-free, so it can own that declaration
+ *   and both halves read it.
+ * - **The table is built for one `CodingAgentWorkspace`** (ADR 0017): the
+ *   composition root creates the table from its boot-time instance and the
+ *   dispatcher receives it explicitly. Method names and payloads are unchanged.
  * - **`-32700` and `-32601` are not entries.** An unparseable body and a method
  *   this worker does not serve name no method at all, so they stay framing
  *   failures of the dispatcher.
@@ -27,26 +30,7 @@
 import { InvalidParamsError, type RpcError, type RpcMethod } from "../protocol";
 import { RPC_TRACE, type RpcTraceSpec } from "../rpc-trace";
 import type { ThinkingLevel } from "../runtime/gateway-catalog";
-import {
-  cancelRun,
-  clearQueue,
-  connectToSession,
-  disposeSession,
-  followUp,
-  getAvailableModels,
-  getOrCreateSession,
-  getSessionMessages,
-  getSessionModel,
-  getSessionPrompts,
-  getSessionSkills,
-  getSessionSnapshot,
-  getSessionStatus,
-  getSessionThinkingLevel,
-  getSubagentSessionForToolCall,
-  resolvePrompt,
-  sendPrompt,
-  steer,
-} from "../session/session-manager";
+import type { CodingAgentWorkspace } from "../workspace/coding-agent-workspace";
 import { setTraceSessionId } from "tracing";
 
 /**
@@ -161,231 +145,239 @@ interface ResolvePromptParams {
   values: Record<string, string>;
 }
 
-export const RPC_METHODS: Record<RpcMethod, RpcMethodSpec> = {
-  initializeSession: {
-    ...RPC_TRACE.initializeSession,
-    validate: accept,
-    handle: async (params) => {
-      const result = await getOrCreateSession(
-        asParams<InitializeSessionParams>(params),
-      );
-      // The worker's own trace writer switches to the new session from here on.
-      setTraceSessionId(result?.sessionId);
-      return { result };
+/**
+ * Bind the declarative table to one workspace instance. The dispatcher gets
+ * the result, so no handler reads module-level state (ADR 0017).
+ */
+export function createRpcMethods(
+  workspace: CodingAgentWorkspace,
+): Record<RpcMethod, RpcMethodSpec> {
+  return {
+    initializeSession: {
+      ...RPC_TRACE.initializeSession,
+      validate: accept,
+      handle: async (params) => {
+        const result = await workspace.getOrCreateSession(
+          asParams<InitializeSessionParams>(params),
+        );
+        // The worker's own trace writer switches to the new session from here on.
+        setTraceSessionId(result?.sessionId);
+        return { result };
+      },
     },
-  },
-  sendPrompt: {
-    ...RPC_TRACE.sendPrompt,
-    validate: (params) => {
-      const { branchFromMessageId } = asParams<SendPromptParams>(params);
-      return branchFromMessageId !== undefined &&
-        typeof branchFromMessageId !== "string"
-        ? new InvalidParamsError(
-            "sendPrompt branchFromMessageId must be a string",
-          )
-        : null;
-    },
-    handle: async (params) => {
-      const {
-        sessionId,
-        prompt,
-        messages,
-        _traceRunId,
-        modelId,
-        thinkingLevel,
-        branchFromMessageId,
-      } = asParams<SendPromptParams>(params);
-      return {
-        stream: await sendPrompt(sessionId, prompt, messages, _traceRunId, {
+    sendPrompt: {
+      ...RPC_TRACE.sendPrompt,
+      validate: (params) => {
+        const { branchFromMessageId } = asParams<SendPromptParams>(params);
+        return branchFromMessageId !== undefined &&
+          typeof branchFromMessageId !== "string"
+          ? new InvalidParamsError(
+              "sendPrompt branchFromMessageId must be a string",
+            )
+          : null;
+      },
+      handle: async (params) => {
+        const {
+          sessionId,
+          prompt,
+          messages,
+          _traceRunId,
           modelId,
           thinkingLevel,
           branchFromMessageId,
-        }),
-      };
+        } = asParams<SendPromptParams>(params);
+        return {
+          stream: await workspace.sendPrompt(sessionId, prompt, messages, _traceRunId, {
+            modelId,
+            thinkingLevel,
+            branchFromMessageId,
+          }),
+        };
+      },
     },
-  },
-  getAvailableModels: {
-    ...RPC_TRACE.getAvailableModels,
-    validate: accept,
-    handle: async () => ({ result: { models: await getAvailableModels() } }),
-  },
-  getSessionMessages: {
-    ...RPC_TRACE.getSessionMessages,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId, project, parentSessionId } =
-        asParams<SessionLookupParams>(params);
-      return {
-        result: {
-          messages: await getSessionMessages(sessionId, project, parentSessionId),
-        },
-      };
+    getAvailableModels: {
+      ...RPC_TRACE.getAvailableModels,
+      validate: accept,
+      handle: async () => ({ result: { models: await workspace.getAvailableModels() } }),
     },
-  },
-  getSessionSnapshot: {
-    ...RPC_TRACE.getSessionSnapshot,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId, project, parentSessionId } =
-        asParams<SessionLookupParams>(params);
-      return {
-        result: await getSessionSnapshot(sessionId, project, parentSessionId),
-      };
+    getSessionMessages: {
+      ...RPC_TRACE.getSessionMessages,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId, project, parentSessionId } =
+          asParams<SessionLookupParams>(params);
+        return {
+          result: {
+            messages: await workspace.getSessionMessages(sessionId, project, parentSessionId),
+          },
+        };
+      },
     },
-  },
-  disposeSession: {
-    ...RPC_TRACE.disposeSession,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId } = asParams<SessionIdParams>(params);
-      await disposeSession(sessionId);
-      return { result: null };
+    getSessionSnapshot: {
+      ...RPC_TRACE.getSessionSnapshot,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId, project, parentSessionId } =
+          asParams<SessionLookupParams>(params);
+        return {
+          result: await workspace.getSessionSnapshot(sessionId, project, parentSessionId),
+        };
+      },
     },
-  },
-  connectToSession: {
-    ...RPC_TRACE.connectToSession,
-    validate: (params) => {
-      const { afterSeq, epoch } = asParams<ConnectToSessionParams>(params);
-      return typeof afterSeq !== "number" || typeof epoch !== "string"
-        ? new InvalidParamsError("afterSeq and epoch are required")
-        : null;
+    disposeSession: {
+      ...RPC_TRACE.disposeSession,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId } = asParams<SessionIdParams>(params);
+        await workspace.disposeSession(sessionId);
+        return { result: null };
+      },
     },
-    handle: async (params) => {
-      // `validate` above guarantees the cursor is present and well typed.
-      const { sessionId, afterSeq, epoch, parentSessionId } =
-        asParams<ConnectToSessionParams>(params);
-      return {
-        stream: await connectToSession(
-          sessionId,
-          { epoch, seq: afterSeq },
-          parentSessionId,
-        ),
-      };
+    connectToSession: {
+      ...RPC_TRACE.connectToSession,
+      validate: (params) => {
+        const { afterSeq, epoch } = asParams<ConnectToSessionParams>(params);
+        return typeof afterSeq !== "number" || typeof epoch !== "string"
+          ? new InvalidParamsError("afterSeq and epoch are required")
+          : null;
+      },
+      handle: async (params) => {
+        // `validate` above guarantees the cursor is present and well typed.
+        const { sessionId, afterSeq, epoch, parentSessionId } =
+          asParams<ConnectToSessionParams>(params);
+        return {
+          stream: await workspace.connectToSession(
+            sessionId,
+            { epoch, seq: afterSeq },
+            parentSessionId,
+          ),
+        };
+      },
     },
-  },
-  followUp: {
-    ...RPC_TRACE.followUp,
-    validate: (params) => {
-      const { sessionId, text, modelId, thinkingLevel } =
-        asParams<QueueParams>(params);
-      // Queue operations never carry turn config: a model or thinking change
-      // mid-turn would be silently ignored until the next turn, so it is
-      // rejected fail-fast instead of pretending to apply.
-      if (modelId !== undefined || thinkingLevel !== undefined) {
-        return new InvalidParamsError(
-          "followUp does not accept modelId or thinkingLevel; they travel with the next prompt",
-        );
-      }
-      return typeof sessionId !== "string" || typeof text !== "string"
-        ? new InvalidParamsError("sessionId and text are required")
-        : null;
+    followUp: {
+      ...RPC_TRACE.followUp,
+      validate: (params) => {
+        const { sessionId, text, modelId, thinkingLevel } =
+          asParams<QueueParams>(params);
+        // Queue operations never carry turn config: a model or thinking change
+        // mid-turn would be silently ignored until the next turn, so it is
+        // rejected fail-fast instead of pretending to apply.
+        if (modelId !== undefined || thinkingLevel !== undefined) {
+          return new InvalidParamsError(
+            "followUp does not accept modelId or thinkingLevel; they travel with the next prompt",
+          );
+        }
+        return typeof sessionId !== "string" || typeof text !== "string"
+          ? new InvalidParamsError("sessionId and text are required")
+          : null;
+      },
+      handle: async (params) => {
+        const { sessionId, text } = asParams<QueueParams>(params);
+        return { result: await workspace.followUp(sessionId, text) };
+      },
     },
-    handle: async (params) => {
-      const { sessionId, text } = asParams<QueueParams>(params);
-      return { result: await followUp(sessionId, text) };
+    clearQueue: {
+      ...RPC_TRACE.clearQueue,
+      validate: (params) => {
+        const { sessionId } = asParams<SessionIdParams>(params);
+        return typeof sessionId !== "string"
+          ? new InvalidParamsError("sessionId is required")
+          : null;
+      },
+      handle: async (params) => {
+        const { sessionId } = asParams<SessionIdParams>(params);
+        return { result: await workspace.clearQueue(sessionId) };
+      },
     },
-  },
-  clearQueue: {
-    ...RPC_TRACE.clearQueue,
-    validate: (params) => {
-      const { sessionId } = asParams<SessionIdParams>(params);
-      return typeof sessionId !== "string"
-        ? new InvalidParamsError("sessionId is required")
-        : null;
+    steer: {
+      ...RPC_TRACE.steer,
+      validate: (params) => {
+        const { sessionId, text, modelId, thinkingLevel } =
+          asParams<QueueParams>(params);
+        // Same guard as followUp: queue operations never carry turn config.
+        if (modelId !== undefined || thinkingLevel !== undefined) {
+          return new InvalidParamsError(
+            "steer does not accept modelId or thinkingLevel; they travel with the next prompt",
+          );
+        }
+        return typeof sessionId !== "string" || typeof text !== "string"
+          ? new InvalidParamsError("sessionId and text are required")
+          : null;
+      },
+      handle: async (params) => {
+        const { sessionId, text } = asParams<QueueParams>(params);
+        return { result: await workspace.steer(sessionId, text) };
+      },
     },
-    handle: async (params) => {
-      const { sessionId } = asParams<SessionIdParams>(params);
-      return { result: await clearQueue(sessionId) };
+    cancelRun: {
+      ...RPC_TRACE.cancelRun,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId } = asParams<SessionIdParams>(params);
+        return { result: await workspace.cancelRun(sessionId) };
+      },
     },
-  },
-  steer: {
-    ...RPC_TRACE.steer,
-    validate: (params) => {
-      const { sessionId, text, modelId, thinkingLevel } =
-        asParams<QueueParams>(params);
-      // Same guard as followUp: queue operations never carry turn config.
-      if (modelId !== undefined || thinkingLevel !== undefined) {
-        return new InvalidParamsError(
-          "steer does not accept modelId or thinkingLevel; they travel with the next prompt",
-        );
-      }
-      return typeof sessionId !== "string" || typeof text !== "string"
-        ? new InvalidParamsError("sessionId and text are required")
-        : null;
+    getSubagentSession: {
+      ...RPC_TRACE.getSubagentSession,
+      validate: accept,
+      handle: async (params) => {
+        const { parentSessionId, toolCallId } =
+          asParams<SubagentSessionParams>(params);
+        return {
+          result: await workspace.getSubagentSessionForToolCall(parentSessionId, toolCallId),
+        };
+      },
     },
-    handle: async (params) => {
-      const { sessionId, text } = asParams<QueueParams>(params);
-      return { result: await steer(sessionId, text) };
+    getSessionStatus: {
+      ...RPC_TRACE.getSessionStatus,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId, parentSessionId } = asParams<SessionLookupParams>(params);
+        return { result: await workspace.getSessionStatus(sessionId, parentSessionId) };
+      },
     },
-  },
-  cancelRun: {
-    ...RPC_TRACE.cancelRun,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId } = asParams<SessionIdParams>(params);
-      return { result: await cancelRun(sessionId) };
+    getSessionModel: {
+      ...RPC_TRACE.getSessionModel,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId, project } = asParams<SessionLookupParams>(params);
+        return { result: { model: await workspace.getSessionModel(sessionId, project) } };
+      },
     },
-  },
-  getSubagentSession: {
-    ...RPC_TRACE.getSubagentSession,
-    validate: accept,
-    handle: async (params) => {
-      const { parentSessionId, toolCallId } =
-        asParams<SubagentSessionParams>(params);
-      return {
-        result: await getSubagentSessionForToolCall(parentSessionId, toolCallId),
-      };
+    getSessionThinkingLevel: {
+      ...RPC_TRACE.getSessionThinkingLevel,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId, project } = asParams<SessionLookupParams>(params);
+        return {
+          result: { thinking: await workspace.getSessionThinkingLevel(sessionId, project) },
+        };
+      },
     },
-  },
-  getSessionStatus: {
-    ...RPC_TRACE.getSessionStatus,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId, parentSessionId } = asParams<SessionLookupParams>(params);
-      return { result: await getSessionStatus(sessionId, parentSessionId) };
+    getSessionSkills: {
+      ...RPC_TRACE.getSessionSkills,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId } = asParams<SessionIdParams>(params);
+        return { result: { skills: workspace.getSessionSkills(sessionId) } };
+      },
     },
-  },
-  getSessionModel: {
-    ...RPC_TRACE.getSessionModel,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId, project } = asParams<SessionLookupParams>(params);
-      return { result: { model: await getSessionModel(sessionId, project) } };
+    getSessionPrompts: {
+      ...RPC_TRACE.getSessionPrompts,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId } = asParams<SessionIdParams>(params);
+        return { result: { prompts: workspace.getSessionPrompts(sessionId) } };
+      },
     },
-  },
-  getSessionThinkingLevel: {
-    ...RPC_TRACE.getSessionThinkingLevel,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId, project } = asParams<SessionLookupParams>(params);
-      return {
-        result: { thinking: await getSessionThinkingLevel(sessionId, project) },
-      };
+    resolvePrompt: {
+      ...RPC_TRACE.resolvePrompt,
+      validate: accept,
+      handle: async (params) => {
+        const { sessionId, promptName, values } =
+          asParams<ResolvePromptParams>(params);
+        return { result: workspace.resolvePrompt(sessionId, promptName, values) };
+      },
     },
-  },
-  getSessionSkills: {
-    ...RPC_TRACE.getSessionSkills,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId } = asParams<SessionIdParams>(params);
-      return { result: { skills: getSessionSkills(sessionId) } };
-    },
-  },
-  getSessionPrompts: {
-    ...RPC_TRACE.getSessionPrompts,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId } = asParams<SessionIdParams>(params);
-      return { result: { prompts: getSessionPrompts(sessionId) } };
-    },
-  },
-  resolvePrompt: {
-    ...RPC_TRACE.resolvePrompt,
-    validate: accept,
-    handle: async (params) => {
-      const { sessionId, promptName, values } =
-        asParams<ResolvePromptParams>(params);
-      return { result: resolvePrompt(sessionId, promptName, values) };
-    },
-  },
-};
+  };
+}
