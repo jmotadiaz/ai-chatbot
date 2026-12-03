@@ -1,13 +1,8 @@
-import { readFileSync } from "node:fs";
-import { stripFrontmatter } from "@earendil-works/pi-coding-agent";
-import { getTraceLogger, retainTraceSink } from "tracing";
+import { getTraceLogger } from "tracing";
 import type { ThinkingLevel } from "../runtime/gateway-catalog";
 import { type Cursor, type LoggedAguiEvent, type SessionEventLog } from "../agui/event-log";
-import { PiToAguiTranslator } from "../agui/pi-to-agui-translator";
-import { AguiEventType as EventType, FILES_CHANGED_EVENT, isSyncPoint, isTerminal, type AguiEvent } from "../agui/agui-event";
+import { AguiEventType as EventType, FILES_CHANGED_EVENT, isTerminal, type AguiEvent } from "../agui/agui-event";
 export { FILES_CHANGED_EVENT };
-import { userMessageId } from "../agui/message-ids";
-import { extractUserMessageText } from "../agui/agui-messages";
 import {
   ConflictError,
   InvalidParamsError,
@@ -20,13 +15,8 @@ import {
   QueueConflictError,
   type PendingQueues,
 } from "./pending-queues";
-import {
-  extractUserContentParts,
-  inlineAttachedFiles,
-} from "../runtime/attached-files";
-import { captureGitFileState, diffTurnFiles, type GitFileState } from "./turn-git-state";
+import { captureGitFileState, type GitFileState } from "./turn-git-state";
 import { resolveUserMessageEntry } from "./message-edit-target";
-import type { CodingAgentEvent } from "../index";
 import {
   type SessionEntry,
   appendAguiEvent,
@@ -36,63 +26,10 @@ import {
   sessionCwd,
 } from "./session-entry";
 import { resolveProjectsRoot } from "../runtime/paths";
-import { convertPiMessagesToAgui, getTranscriptMessages } from "../agui/agui-messages";
+import { getTranscriptMessages } from "../agui/agui-messages";
 import { splitModelReference, unknownModelMessage } from "../runtime/runtime-factory";
 import type { SessionRegistry } from "./session-registry";
-
-interface SnapshotMessage {
-  id?: string;
-  role: string;
-  content?: unknown;
-  toolCalls?: unknown;
-  toolCallId?: string;
-  name?: string;
-}
-
-function normalizeSnapshotMessages(messages: SnapshotMessage[] | undefined): SnapshotMessage[] {
-  return (messages ?? [])
-    .filter(
-      (message): message is SnapshotMessage =>
-        typeof message === "object" &&
-        message !== null &&
-        typeof message.role === "string",
-    )
-    .map((message, index) => ({
-      id: typeof message.id === "string" ? message.id : `snapshot-${index}`,
-      role: message.role,
-      content: message.content ?? "",
-      ...(Array.isArray(message.toolCalls) ? { toolCalls: message.toolCalls } : {}),
-      ...(typeof message.toolCallId === "string" ? { toolCallId: message.toolCallId } : {}),
-      ...(typeof message.name === "string" ? { name: message.name } : {}),
-    }));
-}
-
-const LEADING_SKILL_COMMANDS =
-  /^((?:\/skill:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:[ \t]+|(?=\r?\n|$)))+)([\s\S]*)$/;
-const SKILL_NAME = /\/skill:([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)/g;
-
-function expandLeadingSkillCommands(runtime: SessionEntry["runtime"], text: string): string {
-  const match = text.match(LEADING_SKILL_COMMANDS);
-  if (!match) return text;
-
-  const availableSkills = runtime.session.resourceLoader.getSkills().skills;
-  const names = Array.from(match[1]!.matchAll(SKILL_NAME), (command) => command[1]!);
-  const blocks = names.map((name) => {
-    const skill = availableSkills.find((candidate) => candidate.name === name);
-    if (!skill) {
-      throw new Error(`Unknown skill: ${name}`);
-    }
-    const content = readFileSync(skill.filePath, "utf8");
-    const body = stripFrontmatter(content).trim();
-    return `<skill name="${skill.name}" location="${skill.filePath}">
-References are relative to ${skill.baseDir}.
-
-${body}
-</skill>`;
-  });
-  const userText = match[2]!.replace(/^\s+/, "");
-  return userText ? `${blocks.join("\n\n")}\n\n${userText}` : blocks.join("\n\n");
-}
+import { type SnapshotMessage, startTurnCollector } from "./turn-collector";
 
 function captureTurnBaseline(
   entry: SessionEntry,
@@ -316,232 +253,6 @@ export class TurnRunner {
     });
   }
 
-  private startPromptCollector(
-    entry: SessionEntry,
-    prompt: string,
-    runId: string,
-    messages: SnapshotMessage[] | undefined,
-    turnBaseline: GitFileState | null,
-  ): void {
-    const log = getTraceLogger("worker");
-    const { sessionId, runtime } = entry;
-    if (entry.activeRun || runtime.session.isStreaming) {
-      log.warn("session.prompt_already_running", { sessionId });
-      throw new ConflictError("Session is already running");
-    }
-
-    const translator = new PiToAguiTranslator({ threadId: sessionId, runId });
-    // Transcript-level history, not the LLM context: after a compaction
-    // `session.messages` has already collapsed the pre-compaction turns into a
-    // summary, and a snapshot built from it would erase them from the UI.
-    const preRunHistory = convertPiMessagesToAgui(getTranscriptMessages(runtime.session));
-    const clientMessages = normalizeSnapshotMessages(messages);
-    const lastClientMessage = clientMessages[clientMessages.length - 1];
-    const userTail =
-      lastClientMessage && lastClientMessage.role === "user"
-        ? [lastClientMessage]
-        : [{ id: crypto.randomUUID(), role: "user", content: prompt }];
-    const userMessageClientId = userTail[0].id as string;
-    const snapshotMessages = [...preRunHistory, ...userTail];
-
-    const extracted = extractUserContentParts(userTail[0]?.content ?? prompt);
-    const inlinedText = inlineAttachedFiles(extracted.text, extracted.docs);
-    const unexpandedPromptText =
-      inlinedText.length > 0 ? inlinedText : extracted.images.length > 0 ? " " : prompt;
-    const promptText = expandLeadingSkillCommands(runtime, unexpandedPromptText);
-    const piImages = extracted.images.map((img) => ({
-      type: "image" as const,
-      data: img.data,
-      mimeType: img.mimeType,
-    }));
-
-    log.info("session.prompt", {
-      sessionId,
-      runId,
-      promptLength: promptText.length,
-      imageCount: piImages.length,
-      docCount: extracted.docs.length,
-      historyMessageCount: messages?.length ?? 0,
-    });
-    const startSeq = ensureEventLog(entry).lastSeq + 1;
-    const piEventCounts: Record<string, number> = {};
-    const aguiEventCounts: Record<string, number> = {};
-    let appendedAguiEventCount = 0;
-    let snapshotAppended = false;
-    let collectorClosed = false;
-    let userMessageStamped = false;
-    let terminalFlush: Promise<void> | undefined;
-    let finalizeStarted = false;
-
-    const finalizeTurn = (terminalEvent: AguiEvent): Promise<void> => {
-      // Idempotent and serialized: only the first terminal of a turn may be
-      // appended. Concurrent callers (e.g. a translator terminal racing the
-      // prompt-promise fallback) await the same flush instead of appending a
-      // second terminal — a double terminal in the event log poisons every
-      // later reconnect ("The run has already finished with 'RUN_FINISHED'").
-      if (finalizeStarted) return terminalFlush ?? Promise.resolve();
-      finalizeStarted = true;
-      const flush = (async () => {
-        try {
-          if (turnBaseline) {
-            const cwd = sessionCwd(
-              entry,
-              resolveProjectsRoot(this.registry.runtimeConfig),
-            );
-            const after = cwd ? await captureGitFileState(cwd) : null;
-            const files = diffTurnFiles(turnBaseline, after);
-            if (files.length > 0) {
-              appendAguiEvent(
-                entry,
-                {
-                  type: EventType.CUSTOM,
-                  name: FILES_CHANGED_EVENT,
-                  value: { runId, files },
-                  timestamp: Date.now(),
-                },
-                aguiEventCounts,
-              );
-              appendedAguiEventCount += 1;
-            }
-          }
-        } catch (err) {
-          finalizeStarted = false;
-          log.warn("session.turn_files_failed", { sessionId, runId, error: String(err) });
-        }
-        appendAguiEvent(entry, terminalEvent, aguiEventCounts);
-        appendedAguiEventCount += 1;
-      })();
-      terminalFlush = flush;
-      return flush;
-    };
-
-    const logCollectorSummary = (reason: string) => {
-      if (collectorClosed) return;
-      collectorClosed = true;
-      log.info("session.prompt_collector_summary", {
-        sessionId,
-        runId,
-        reason,
-        piEventCounts,
-        aguiEventCounts,
-        appendedAguiEventCount,
-        eventLogLastSeq: ensureEventLog(entry).lastSeq,
-        translator: translator.getDiagnostics(),
-      });
-    };
-
-    const unsubscribe = runtime.session.subscribe((rawEvent) => {
-      const event = rawEvent as CodingAgentEvent;
-      incrementCount(piEventCounts, event.type);
-      if (event.type === "message_update") {
-        const ame = event.assistantMessageEvent as { type?: string } | undefined;
-        log.debug("pi.event", {
-          type: event.type,
-          deltaType: ame?.type,
-        });
-      } else {
-        log.debug("pi.event", { type: event.type });
-      }
-
-      if (!userMessageStamped && event.type === "message_end" && event.message?.role === "user") {
-        userMessageStamped = true;
-        (event.message as Record<string, unknown>).clientMessageId = userMessageClientId;
-        (event.message as Record<string, unknown>).clientPromptText = extracted.text;
-      } else if (event.type === "message_end" && event.message?.role === "user") {
-        // A queued message delivered mid-turn (followUp at end-of-turn,
-        // steer before the next request). The run stays open under the same
-        // runId: surface it incrementally so the transcript shows it inside
-        // the active turn. Never a MESSAGES_SNAPSHOT here — replacing the
-        // message list would wipe the assistant deltas the client already
-        // applied from the stream.
-        const injectedText = extractUserMessageText(event.message?.content);
-        const timestamp = (event.message as { timestamp?: unknown }).timestamp;
-        const messageId =
-          typeof timestamp === "number" ? userMessageId(timestamp) : crypto.randomUUID();
-        if (injectedText.length > 0) {
-          for (const aguiEvent of translator.userMessageEvents(messageId, injectedText)) {
-            appendAguiEvent(entry, aguiEvent, aguiEventCounts);
-            appendedAguiEventCount += 1;
-          }
-        }
-      }
-
-      const aguiEvents = translator.translate(event);
-      for (const aguiEvent of aguiEvents) {
-        if (isTerminal(aguiEvent)) {
-          void finalizeTurn(aguiEvent);
-          continue;
-        }
-        appendAguiEvent(entry, aguiEvent, aguiEventCounts);
-        appendedAguiEventCount += 1;
-        if (!snapshotAppended && aguiEvent.type === EventType.RUN_STARTED) {
-          appendAguiEvent(
-            entry,
-            {
-              type: EventType.MESSAGES_SNAPSHOT,
-              messages: snapshotMessages,
-              timestamp: Date.now(),
-            },
-            aguiEventCounts,
-          );
-          appendedAguiEventCount += 1;
-          snapshotAppended = true;
-        }
-      }
-      if (isSyncPoint(event)) {
-        entry.snapshotCursorSeq = ensureEventLog(entry).lastSeq;
-      }
-    });
-
-    entry.activeRun = {
-      runId,
-      startSeq,
-      unsubscribe,
-      sawTerminal: false,
-    };
-
-    const releaseTurnSink = retainTraceSink(runId);
-
-    const promptStop = log.startTimer("session.prompt_execution");
-    runtime.session
-      .prompt(promptText, piImages.length > 0 ? { images: piImages } : undefined)
-      .then(async () => {
-        promptStop();
-        log.info("session.prompt_complete", { sessionId, runId });
-        await terminalFlush;
-        if (!entry.activeRun?.sawTerminal) {
-          await finalizeTurn({
-            type: EventType.RUN_FINISHED,
-            threadId: sessionId,
-            runId,
-            timestamp: Date.now(),
-          });
-        }
-        unsubscribe();
-        entry.activeRun = undefined;
-        logCollectorSummary("complete");
-        await releaseTurnSink();
-      })
-      .catch(async (err) => {
-        promptStop();
-        log.error("session.prompt_error", { sessionId, runId, message: String(err) });
-        await terminalFlush;
-        if (!entry.activeRun?.sawTerminal) {
-          await finalizeTurn({
-            type: EventType.RUN_ERROR,
-            threadId: sessionId,
-            runId,
-            message: String(err),
-            timestamp: Date.now(),
-          });
-        }
-        unsubscribe();
-        entry.activeRun = undefined;
-        logCollectorSummary("error");
-        await releaseTurnSink();
-      });
-  }
-
   async sendPrompt(
     sessionId: string,
     prompt: string,
@@ -658,13 +369,26 @@ export class TurnRunner {
       await this.rewindForMessageEdit(entry, sessionId, runId, options.branchFromMessageId);
     }
 
+    if (entry.activeRun || entry.runtime.session.isStreaming) {
+      log.warn("session.prompt_already_running", { sessionId });
+      throw new ConflictError("Session is already running");
+    }
+
     const eventLog = ensureEventLog(entry);
     const afterSeq = eventLog.lastSeq;
-    const turnBaseline = await captureTurnBaseline(
+    const projectsRoot = resolveProjectsRoot(this.registry.runtimeConfig);
+    const turnBaseline = await captureTurnBaseline(entry, projectsRoot);
+    startTurnCollector({
       entry,
-      resolveProjectsRoot(this.registry.runtimeConfig),
-    );
-    this.startPromptCollector(entry, prompt, runId, messages, turnBaseline);
+      runId,
+      prompt,
+      messages,
+      emitMessagesSnapshot: true,
+      expandPrompt: true,
+      trackClientMessages: true,
+      turnBaseline,
+      projectsRoot,
+    });
     return this.createEventStream(
       "session.prompt_stream",
       "session.prompt_stream.summary",
@@ -680,7 +404,7 @@ export class TurnRunner {
    * The abandoned messages stay in the session file but leave the session: no
    * summary entry, no navigation surface, and no revert of the working tree.
    *
-   * Must run before `startPromptCollector`, which builds the run's
+   * Must run before the turn collector, which builds the run's
    * `MESSAGES_SNAPSHOT` from the active branch (`getTranscriptMessages`) —
    * the list `navigateTree` shortens to end at the edit point.
    */
@@ -768,7 +492,7 @@ export class TurnRunner {
    * single append path, so the worker queues, the agent queues and the UI
    * event can never diverge. Delivery later removes exactly one entry
    * (SDK `message_start`) and the injected text is surfaced inside the
-   * active turn by the collector (see `startPromptCollector`).
+   * active turn by the collector (see `startTurnCollector`).
    *
    * Single pending message (US7): rejects with a 409 conflict when any
    * queue is already armed, so direct RPC callers can never stack two.
@@ -836,7 +560,7 @@ export class TurnRunner {
    * `session.steer` never aborts running tools: it delivers after the
    * current assistant turn, before the next LLM call. Delivery later
    * surfaces inside the active turn via the collector (see
-   * `startPromptCollector`), under the same runId.
+   * `startTurnCollector`), under the same runId.
    *
    * Single pending message (US7): rejects with a 409 conflict when the
    * queues hold anything but the exact text being promoted — steering must
