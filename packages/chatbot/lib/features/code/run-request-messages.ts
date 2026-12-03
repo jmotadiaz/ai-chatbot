@@ -17,7 +17,7 @@ export function promptTextFromContent(content: unknown): string {
 }
 
 // The worker only reads the last client message's content (see
-// startPromptCollector in packages/coding-agent/src/session/turn-runner.ts) —
+// startTurnCollector in packages/coding-agent/src/session/turn-collector.ts) —
 // earlier messages are forwarded solely to help it stay in sync, never
 // parsed for attachments. Blanking out their base64 payloads avoids
 // re-shipping the whole attachment history to the worker on every turn.

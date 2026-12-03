@@ -23,7 +23,7 @@ import type {
   GatewayRuntimeConfig,
   WorkerRuntimeConfig,
 } from "../runtime/runtime-config";
-import { startSubagentCollector } from "../subagent/subagent-collector";
+import { startTurnCollector } from "../session/turn-collector";
 import type {
   SubagentRunParams,
   SubagentDetails,
@@ -390,10 +390,9 @@ export class CodingAgentWorkspace {
       runtime,
       eventLog: new SessionEventLog(),
     };
-    this.sessionRegistry.set(subSessionId, entry as any);
+    this.sessionRegistry.set(subSessionId, entry);
 
     const runId = crypto.randomUUID();
-    const stopCollector = startSubagentCollector(entry as any, runId);
     const onAbort = () => {
       void runtime.session.abort();
     };
@@ -414,8 +413,24 @@ export class CodingAgentWorkspace {
       description: params.description,
     });
 
+    // One collector per turn, shared with the parent Turn. The dedicated
+    // Subagent view starts from getSessionSnapshot, so a MESSAGES_SNAPSHOT in
+    // the run log would be redundant; the option is fixed here, at
+    // instantiation. The collector owns `session.prompt`, so a throw also
+    // closes this log with RUN_ERROR.
+    const collector = startTurnCollector({
+      entry,
+      runId,
+      prompt: params.task,
+      emitMessagesSnapshot: false,
+      expandPrompt: false,
+      trackClientMessages: false,
+      turnBaseline: null,
+    });
+
     try {
-      await runtime.session.prompt(params.task);
+      const outcome = await collector.finished;
+      if (outcome.status === "error") throw outcome.error;
       const text = lastAssistantText(runtime.session.messages);
       return {
         content: [{ type: "text", text: signal?.aborted ? `[aborted] ${text}` : text || "(subagent produced no text output)" }],
@@ -430,7 +445,7 @@ export class CodingAgentWorkspace {
       };
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      stopCollector();
+      collector.stop();
     }
   }
 }

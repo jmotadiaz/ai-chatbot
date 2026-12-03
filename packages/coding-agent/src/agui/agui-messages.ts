@@ -79,7 +79,7 @@ export function getTranscriptMessages(session: TranscriptSession): ReadonlyArray
  * (timestamp for user/assistant messages, real toolCallId for tool
  * results) so they match the ids the live translator assigns to the same
  * messages during streaming (see message-ids.ts). For a user message that
- * carries a `clientMessageId` (stamped in `startPromptCollector` on its
+ * carries a `clientMessageId` (stamped by the turn collector on its
  * `message_end`), that id takes precedence over the derived timestamp id
  * so the message keeps the exact id the client originated it with. One
  * deduper is shared across the whole conversion so same-millisecond

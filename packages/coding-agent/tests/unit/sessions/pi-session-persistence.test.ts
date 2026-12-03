@@ -6,7 +6,7 @@ import { SessionManager, type SessionMessageEntry } from "@earendil-works/pi-cod
 
 /**
  * Contract test against Pi's own persistence, independent of this worker's
- * code. `startPromptCollector` (`src/session/turn-runner.ts`)
+ * code. `startTurnCollector` (`src/session/turn-collector.ts`)
  * relies on Pi's `SessionManager.appendMessage` round-tripping arbitrary
  * extra fields set on a message object (specifically `clientMessageId`)
  * through JSONL persistence and reload. If a future `@earendil-works/pi-coding-agent`

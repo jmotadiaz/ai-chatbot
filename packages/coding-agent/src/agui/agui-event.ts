@@ -319,11 +319,11 @@ export function trackOpen(event: AguiEvent, state: OpenEventsState): void {
 /**
  * Sync-point helper — absorbs the `message_end` / `tool_execution_end`
  * → `snapshotCursorSeq` knowledge formerly checked directly against Pi
- * event types in turn-runner and subagent-collector.
+ * event types in the turn runner and the collector.
  *
  * Takes a generic `{ type: string }` so it can be called with either a Pi
  * CodingAgentEvent or an AguiEvent; AguiEvents never match Pi sync types
- * and correctly return false (policy "no tocar" for Agui).
+ * and correctly return false (policy: leave Agui events untouched).
  */
 export function isSyncPoint(event: { type: string }): boolean {
   return event.type === "message_end" || event.type === "tool_execution_end";
