@@ -8,7 +8,7 @@ import type {
 import registerRtkExtension, {
   resolveRtkBinary,
   type PipeResult,
-} from "../../../extensions/rtk/index";
+} from "../../../src/extensions/rtk/index";
 
 type Handler = (event: any, ctx: any) => Promise<any>;
 

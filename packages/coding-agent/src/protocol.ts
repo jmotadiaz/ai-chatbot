@@ -286,11 +286,11 @@ export class CursorEpochMismatchError extends ConflictError {
  *
  * `RpcError` instances answer with their own code. A foreign error is trusted
  * only when its numeric `code` is one this seam defines — the duck-typed branch
- * exists because class identity can be lost across module graphs (jiti loads the
- * extensions separately; see `src/subagent/subagent-bridge.ts`), and because
- * `QueueConflictError` and completion/queue payloads keep their numeric codes on
- * plain errors. Everything else is an internal error: a driver's private code
- * never reaches the wire.
+ * exists because class identity can be lost across module graphs (external Pi
+ * package extensions still load through jiti), and because `QueueConflictError`
+ * and completion/queue payloads keep their numeric codes on plain errors.
+ * Everything else is an internal error: a driver's private code never reaches
+ * the wire.
  */
 export function rpcErrorCodeOf(err: unknown): number {
   if (err instanceof RpcError) return err.code;

@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import registerCommitAttributionExtension, {
   buildCommitAttributionPrompt,
-} from "../../../extensions/commit-attribution/index";
+} from "../../../src/extensions/commit-attribution/index";
 
 describe("commit-attribution extension", () => {
   it("builds prompt with given model name", () => {

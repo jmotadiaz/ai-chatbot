@@ -1,10 +1,9 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import {
-  setSubagentRunner,
-  type SubagentRunner,
-} from "../../../src/subagent/subagent-bridge";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { buildSubagentToolDescription } from "../../../src/extensions/subagent/description";
+import registerSubagentExtension from "../../../src/extensions/subagent/index";
+import type { SubagentRunner } from "../../../src/subagent/subagent-types";
 
-const RUNNER_KEY = Symbol.for("codingAgent.subagentRunner");
+const LEGACY_BRIDGE_KEY = Symbol.for("codingAgent.subagentRunner");
 
 type ToolExecute = (
   toolCallId: string,
@@ -18,15 +17,33 @@ type ToolExecute = (
   isError?: boolean;
 }>;
 
-const { buildSubagentToolDescription } = await import(
-  "../../../extensions/subagent/description"
-);
-const registerExtension = (await import(
-  "../../../extensions/subagent/index"
-)).default;
+interface RegisteredTool {
+  name: string;
+  description: string;
+  execute: ToolExecute;
+}
 
-beforeEach(() => {
-  delete (globalThis as Record<symbol, unknown>)[RUNNER_KEY];
+const successfulRunner: SubagentRunner = async (_parentSessionId, toolCallId) => ({
+  content: [{ type: "text", text: "done" }],
+  details: {
+    subSessionId: "sub-1",
+    parentSessionId: "parent-1",
+    parentToolCallId: toolCallId,
+  },
+});
+
+/** Register through the in-process seam: dependencies are injected, not global. */
+function load(options: { runner?: SubagentRunner; models?: string[] } = {}) {
+  const tools: RegisteredTool[] = [];
+  registerSubagentExtension(
+    { registerTool: (tool: RegisteredTool) => tools.push(tool) } as never,
+    { runner: options.runner ?? successfulRunner, models: options.models ?? [] },
+  );
+  return tools;
+}
+
+afterEach(() => {
+  delete (globalThis as Record<symbol, unknown>)[LEGACY_BRIDGE_KEY];
 });
 
 describe("subagent extension", () => {
@@ -36,13 +53,11 @@ describe("subagent extension", () => {
     expect(d).toContain("agent");
   });
 
-  it("registers a tool named subagent", async () => {
-    const tools: Array<{ name: string }> = [];
-    registerExtension({ registerTool: (t: never) => tools.push(t) } as never);
-    expect(tools.map((t) => t.name)).toEqual(["subagent"]);
+  it("registers a tool named subagent", () => {
+    expect(load().map((t) => t.name)).toEqual(["subagent"]);
   });
 
-  it("dispatches through the runner published on globalThis", async () => {
+  it("dispatches through the injected runner", async () => {
     const calls: Array<{ parentSessionId: string; toolCallId: string }> = [];
     const stub: SubagentRunner = async (parentSessionId, toolCallId) => {
       calls.push({ parentSessionId, toolCallId });
@@ -55,11 +70,9 @@ describe("subagent extension", () => {
         },
       };
     };
-    setSubagentRunner(stub);
 
-    let tool: { execute: ToolExecute } | undefined;
-    registerExtension({ registerTool: (t: never) => { tool = t; } } as never);
-    const result = await tool!.execute(
+    const tool = load({ runner: stub })[0]!;
+    const result = await tool.execute(
       "tc-1",
       { task: "do x" },
       undefined,
@@ -72,24 +85,32 @@ describe("subagent extension", () => {
     expect(result.details.subSessionId).toBe("sub-1");
   });
 
-  it("reports an error when the worker published no runner", async () => {
-    let tool: { execute: ToolExecute } | undefined;
-    registerExtension({ registerTool: (t: never) => { tool = t; } } as never);
-    const result = await tool!.execute(
-      "tc-1",
-      { task: "do x" },
-      undefined,
-      undefined,
-      { sessionManager: { getSessionId: () => "pi-parent" } },
+  it("ignores a runner left on the retired globalThis bridge", async () => {
+    const decoy = vi.fn();
+    (globalThis as Record<symbol, unknown>)[LEGACY_BRIDGE_KEY] = decoy;
+    const injected = vi.fn(successfulRunner);
+
+    const tool = load({ runner: injected })[0]!;
+    await tool.execute("tc-2", { task: "do y" }, undefined, undefined, {
+      sessionManager: { getSessionId: () => "parent-2" },
+    });
+
+    expect(decoy).not.toHaveBeenCalled();
+    expect(injected).toHaveBeenCalledOnce();
+  });
+
+  it("describes the injected synced models instead of an empty list", () => {
+    const tool = load({ models: ["model-gateway/Alpha 1", "model-gateway/Bravo 2"] })[0]!;
+    expect(tool.description).toContain(
+      "Available models for the optional model param: model-gateway/Alpha 1, model-gateway/Bravo 2.",
     );
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("runner unavailable");
+    expect(tool.description).not.toContain("an invalid value returns the full list");
   });
 
   it("returns an error when the reserved agent param is used", async () => {
-    let tool: { execute: ToolExecute } | undefined;
-    registerExtension({ registerTool: (t: never) => { tool = t; } } as never);
-    const result = await tool!.execute(
+    const runner = vi.fn(successfulRunner);
+    const tool = load({ runner })[0]!;
+    const result = await tool.execute(
       "tc-1",
       { task: "do x", agent: "scout" },
       undefined,
@@ -98,5 +119,6 @@ describe("subagent extension", () => {
     );
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("reserved");
+    expect(runner).not.toHaveBeenCalled();
   });
 });

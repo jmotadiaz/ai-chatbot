@@ -136,21 +136,27 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | `src/index.ts` | Internal type definitions shared by the worker's own modules (imported relatively; **not** a public entry point) |
 | `src/workspace/coding-agent-workspace.ts` | Boot-time instance: frozen config, catalog, ModelRuntime, private session registry, RPC handlers and Subagent dispatch (ADR 0017) |
 | `src/workspace/create-coding-agent-workspace.ts` | The only place that constructs the workspace |
+| `src/workspace/extension-factories.ts` | Named in-process factories for the five first-party extensions, capturing the workspace (ADR 0017, ticket 02) |
+| `src/extensions/` | Implementations of the five first-party extensions, imported by the factories; `extensions/` holds compatibility re-export entrypoints |
 | `src/turn-runner.ts` | Turn orchestration: prompt runs, live/reconnect event streaming, cancel |
 | `src/pi-to-agui-translator.ts` | Pi events → AG-UI protocol events |
 | `src/event-log.ts` | In-memory event log with pub/sub; `replayAfter(cursor)` is the reconnect seam (prelude + compaction) |
 | `src/replay-compaction.ts` | Merges consecutive streaming deltas (chunks/args) before reconnect replay |
 | `src/transports/http.ts` | HTTP server with the `/rpc` POST endpoint (the only route) |
 | `src/artifacts/artifacts.ts` | Publishing HTML artifacts to `<root>/<project>/<name>/index.html` and the Chatbot view path |
-| `src/pi-packages.ts` | First-party extension discovery + Pi packages loader |
+| `src/runtime/pi-packages.ts` | External Pi package extension paths + skills discovery |
 | `src/subagent-collector.ts` | Child event collector: Pi events → AG-UI → the subagent's own event log |
 | `skills/` | Standalone built-in skills (`<skill>/SKILL.md`) without TypeScript entrypoints |
 | `extensions/commit-attribution/` | First-party extension: injects model-specific Co-Authored-By attribution into the system prompt |
-| `extensions/subagent/` | First-party `subagent` tool (thin shell over `runSubagent` in `session-manager.ts`) |
+| `extensions/subagent/` | First-party `subagent` tool (thin shell over the injected `CodingAgentWorkspace.runSubagent`) |
 | `extensions/artifacts/` | First-party `publish_artifact({ path, name })` tool + `/artifacts` command |
 | `extensions/codegraph/` | First-party CodeGraph MCP-mirror extension (`codegraph_explore` + `SERVER_INSTRUCTIONS`), active only when `.codegraph/` exists |
 | `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (`grep`/`find` -> `rtk pipe`) |
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
+
+The `extensions/<name>/` rows above are compatibility re-exports; the implementations
+and their named factories live in `src/extensions/` and
+`src/workspace/extension-factories.ts`.
 
 ## Public surface (`package.json` `exports`)
 
@@ -178,9 +184,10 @@ Two rules keep it that way, both enforced by
 1. **Adding a public subpath is a deliberate act.** The suite pins the exact surface, so a
    removal that forgets a consumer fails there — wherever the consumer lives, because the
    test scans the whole workspace.
-2. **Nothing imports the package by subpath from inside it.** `tsc` cannot see this:
-   `tsconfig.json` includes only `src`, and `extensions/` is loaded by Pi through **jiti**,
-   which resolves relative filesystem paths and never consults `exports` — the root ESLint
+2. **Nothing imports the package by subpath from inside it.** `tsc` sees only what
+   `src` imports (the first-party extensions are now imported relatively from the
+   in-process factories); external Pi package extensions still load through **jiti**,
+   which resolves filesystem paths and never consults `exports` — the root ESLint
    config has no import-resolution rule either. The test is the only mechanism covering
    `extensions/`, `tests/` and `scripts/`, which is why it exists instead of "TypeScript
    already prevents this".
@@ -205,19 +212,36 @@ message.
 
 ## Built-in Skills (`skills/`)
 
-Standalone Agent Skills live under `skills/<name>/SKILL.md` (e.g. `skills/writing-prompties/`, `skills/mobile-first-artifacts/`, `skills/prototype/`). They require no TypeScript runtime hooks and are discovered automatically via `getBuiltinSkillPaths()` in `src/pi-packages.ts` passed to `additionalSkillPaths`.
+Standalone Agent Skills live under `skills/<name>/SKILL.md` (e.g. `skills/writing-prompties/`, `skills/mobile-first-artifacts/`, `skills/prototype/`). They require no TypeScript runtime hooks and are discovered automatically via `getBuiltinSkillPaths()` in `src/runtime/pi-packages.ts` passed to `additionalSkillPaths`.
 
 ## First-Party Extensions
 
-Extensions live inside `extensions/<name>/index.ts` and are handed to the Pi SDK via `resourceLoaderOptions.additionalExtensionPaths`. `pi install` is not used because it modifies machine-wide Pi settings.
+The five first-party extensions are implemented in `src/extensions/<name>/index.ts`
+(the `extensions/<name>/index.ts` files are compatibility re-exports for direct
+callers, never handed to jiti). They are registered as **named
+`extensionFactories`** (Pi's `InlineExtension` form) by
+`src/workspace/extension-factories.ts`, built once at boot around the
+`CodingAgentWorkspace` (ADR 0017, ticket 02). Keeping their implementations under
+`src` preserves the compiled worker entrypoint `dist/transports/http.js`. Pi calls each closure in the worker's own
+module graph, so they show up as `<inline:artifacts>`, `<inline:codegraph>`,
+`<inline:commit-attribution>`, `<inline:rtk>` and `<inline:subagent>` at startup and
+receive paths, the synced catalog and `runSubagent` by injection — no jiti second
+universe, no `globalThis` bridge and no config overrides. External Pi packages
+deliberately keep `resourceLoaderOptions.additionalExtensionPaths` (jiti). `pi install`
+is not used because it modifies machine-wide Pi settings.
+
+`selectExtensionFactories()` assembles the list per session because the SDK builds a
+fresh resource loader for every session: `includeSubagentExtension: false` drops the
+`subagent` factory for child sessions.
 
 ### Subagent (`extensions/subagent/`)
 
 First-party Pi extension (`extensions/subagent/`) that registers a `subagent` tool, letting a session delegate self-contained tasks to in-process child sessions (design: `docs/archive/specs/2026-08-02-subagent-extension-design.md`).
 
-- **Loading:** `getExtensionPaths()` in `src/pi-packages.ts` appends first-party `extensions/<name>/index.ts` **files** to `additionalExtensionPaths`. Passing the directory instead silently skips the extension: pi's `resolveLocalExtensionSource` treats a directory containing `skills/` as a package and registers only its resources, never the entrypoint — so no hook (`resources_discover`, `context`, …) runs. `additionalSkillPaths` currently carries only the built-in `skills/` directory; `getFirstPartySkillPaths()` exists for a future first-party extension that ships its own `skills/` but currently returns none.
-- **Anti-recursion:** `makeCreateRuntime(modelId, { includeSubagentExtension: false })` excludes the `subagent` extension; `runSubagent` creates every child runtime that way, so a child never gets the `subagent` tool (max depth 1 by construction) and executes one specific task from a self-contained brief.
-- **Dispatch:** the tool's `execute` resolves the parent Pi session id from `ctx.sessionManager.getSessionId()` and delegates to `runSubagent()` on the Coding Agent Workspace, which validates `cwd` (must resolve to an existing directory inside the project root, e.g. a worktree) and `model` (strict match; errors carry the full available-models list), then creates the child session.
+- **Loading:** `createExtensionFactories()` builds the named inline factories at boot and `makeCreateRuntime` passes the per-session list through `resourceLoaderOptions.extensionFactories`. First-party extensions register no paths, so their `skills/` (none today) come from `additionalSkillPaths` alongside the built-in `skills/` directory; `getFirstPartySkillPaths()` exists for a future first-party extension that ships its own `skills/` but currently returns none.
+- **Anti-recursion:** `makeCreateRuntime(modelId, { includeSubagentExtension: false })` excludes the `subagent` factory; `runSubagent` creates every child runtime that way, so a child never gets the `subagent` tool (max depth 1 by construction) and executes one specific task from a self-contained brief.
+- **Injection:** the boot-time closure injects the workspace's `runSubagent` and the synced Gateway catalog (read when the loader calls the factory, after the ModelRuntime cold-start sync), so the tool description carries the real model ids instead of `[]`.
+- **Dispatch:** the tool's `execute` resolves the parent Pi session id from `ctx.sessionManager.getSessionId()` and calls the injected `runSubagent()` on the Coding Agent Workspace, which validates `cwd` (must resolve to an existing directory inside the project root, e.g. a worktree) and `model` (strict match; errors carry the full available-models list), then creates the child session.
 - **Persistence:** child sessions live under `<CODING_AGENT_SESSIONS_DIR>/subagents/`; `loadSessionFromDisk` resolves each transcript by file name (`<timestamp>_<sessionId>.jsonl`) in that scope's Pi sessions folder and opens it directly (never `SessionManager.list()`, which parses every transcript). The separate subdir is what keeps children out of top-level reloads. They never get a row in the chatbot's `codingAgentSessions` table, so they cannot appear in the sidebar.
 - **Events:** `startSubagentCollector` (`src/subagent-collector.ts`) translates child Pi events into the child's own `SessionEventLog` — no files-changed diff, no MESSAGES_SNAPSHOT. The entry stays in the `sessions` Map after the run so the dedicated UI view can snapshot/stream it; `disposeSession(parent)` reaps registered children.
 - **Access guard:** entries carry `parentSessionId`; `getSessionSnapshot`/`getSessionMessages`/`getSessionStatus`/`connectToSession` require the matching `parentSessionId` param for subagent sessions and ignore it for normal ones. A presented `parentSessionId` on the cold path also makes `getSessionMessages` rehydrate from the `subagents/` subdir.
@@ -250,8 +274,8 @@ view path the user follows in the browser.
   for the current session.
 - **Mobile-first:** artifacts are opened on phones as much as on desktops, so
   `skills/mobile-first-artifacts/SKILL.md` carries the authoring rules.
-- **Subagents:** not excluded by `getExtensionPaths()`, so child sessions get the tool
-  too.
+- **Subagents:** not excluded by `selectExtensionFactories()`, so child sessions get the
+  tool too (with the sandbox `artifactsDir` injected by the same factory).
 - **Tests:** `tests/unit/artifacts/artifacts.test.ts` (layout, overwrite, rejection, view
   path), `tests/unit/artifacts/artifacts-extension.test.ts` (tool boundary, command,
   no hook), `tests/unit/artifacts/artifacts-server.test.ts` (the worker no longer serves
@@ -272,7 +296,7 @@ First-party Pi extension (`extensions/rtk/index.ts`) adapting `rtk init --agent 
 - **Shell (`tool_call`):** intercepts `bash` commands not already prefixed with `rtk ` and rewrites them via `rtk rewrite` (exit `0`/`3` rewrite, `1` passthrough, `2` block with reason). Fails open if `rtk` (`>= 0.23.0`) is missing.
 - **Native search tools (`tool_result`):** pipes large `grep` and `find` outputs (`>= 1500` chars) through `rtk pipe` with a strict never-worse size guard.
 - **Native `read` (`tool_result`, whole-file only):** condenses large code files (`> 350` lines) via `rtk read -m 120 -n`, lockfiles (`> 100` lines) via `rtk read -l aggressive -m 60`, and large `.log` files (`>= 1500` chars) via `rtk pipe -f log`. Ranged reads (`offset`/`limit`), small files, and images stay verbatim.
-- **Subagents:** included in child sessions via `getExtensionPaths()`.
+- **Subagents:** included in child sessions via `selectExtensionFactories()`.
 - **Tests:** `tests/unit/extensions/rtk.test.ts`.
 
 ### Commit Attribution (`extensions/commit-attribution/`)

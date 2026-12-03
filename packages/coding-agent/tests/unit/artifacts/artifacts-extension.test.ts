@@ -3,16 +3,18 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-const registerExtension = (await import("../../../extensions/artifacts/index")).default;
+import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+import { createCodingAgentWorkspace } from "../../../src/workspace/create-coding-agent-workspace";
+import { createExtensionFactories } from "../../../src/workspace/extension-factories";
 
 /**
  * The artifacts extension's public boundary: the tool the model calls, the
  * `/artifacts` command the user runs, and the absence of any implicit publish.
  *
- * ADR 0011 §6 / ADR 0017: the artifacts root is injected explicitly into the
- * extension (the workspace owns its frozen config), never by mutating
- * `process.env` and never through a process-wide override.
+ * The extension is registered through the workspace's named in-process
+ * factory (ADR 0017, ticket 02). Its `artifactsDir` comes from the frozen
+ * workspace config — the sandbox below — never from `process.env`, ambient
+ * overrides or a second jiti module graph.
  */
 
 const SESSION_ID = "session-under-test";
@@ -23,11 +25,21 @@ const REPORT =
 
 let tmp: string;
 let rootDir: string;
+let artifactsFactory: InlineExtension;
 
 beforeAll(async () => {
   tmp = await mkdtemp(path.join(os.tmpdir(), "artifacts-extension-"));
   rootDir = path.join(tmp, "root");
   await mkdir(path.join(tmp, "generated"), { recursive: true });
+
+  // Boot-time closures capturing a workspace whose frozen config points at
+  // this test's sandbox; the artifacts factory injects `artifactsDir` from it.
+  const workspace = createCodingAgentWorkspace({ artifactsDir: rootDir });
+  const found = createExtensionFactories(workspace).find(
+    (extension) => typeof extension !== "function" && extension.name === "artifacts",
+  );
+  if (!found) throw new Error("artifacts extension factory is missing");
+  artifactsFactory = found;
 });
 
 beforeEach(async () => {
@@ -70,14 +82,14 @@ function load() {
   const tools: RegisteredTool[] = [];
   const commands = new Map<string, RegisteredCommand>();
   const hooks: string[] = [];
-  registerExtension(
-    {
-      registerTool: (tool: RegisteredTool) => tools.push(tool),
-      on: (event: string) => hooks.push(event),
-      registerCommand: (name: string, command: RegisteredCommand) => commands.set(name, command),
-    } as never,
-    { artifactsDir: rootDir },
-  );
+  if (typeof artifactsFactory === "function") {
+    throw new Error("artifacts extension must be a named factory");
+  }
+  void artifactsFactory.factory({
+    registerTool: (tool: RegisteredTool) => tools.push(tool),
+    on: (event: string) => hooks.push(event),
+    registerCommand: (name: string, command: RegisteredCommand) => commands.set(name, command),
+  } as never);
   return { tools, commands, hooks };
 }
 
