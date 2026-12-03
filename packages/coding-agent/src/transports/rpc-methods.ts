@@ -30,6 +30,7 @@
 import { InvalidParamsError, type RpcError, type RpcMethod } from "../protocol";
 import { RPC_TRACE, type RpcTraceSpec } from "../rpc-trace";
 import type { ThinkingLevel } from "../runtime/gateway-catalog";
+import type { SnapshotMessage } from "../session/turn-collector";
 import type { CodingAgentWorkspace } from "../workspace/coding-agent-workspace";
 import { setTraceSessionId } from "tracing";
 
@@ -73,16 +74,6 @@ function asParams<T>(params: unknown): T {
   return params as T;
 }
 
-/** A message as the Chatbot forwards it: roles and tool metadata, opaque content. */
-interface RpcSnapshotMessage {
-  id?: string;
-  role: string;
-  content?: unknown;
-  toolCalls?: unknown;
-  toolCallId?: string;
-  name?: string;
-}
-
 /**
  * The `{sessionId, project?, parentSessionId?}` clump the session lookups share:
  * one declaration for all of them, each handler passing only the fields its own
@@ -110,7 +101,7 @@ interface InitializeSessionParams {
 interface SendPromptParams {
   sessionId: string;
   prompt: string;
-  messages?: RpcSnapshotMessage[];
+  messages?: SnapshotMessage[];
   modelId?: string;
   thinkingLevel?: ThinkingLevel;
   branchFromMessageId?: string;

@@ -23,7 +23,7 @@ import type {
   GatewayRuntimeConfig,
   WorkerRuntimeConfig,
 } from "../runtime/runtime-config";
-import { startTurnCollector } from "../session/turn-collector";
+import { type SnapshotMessage, startTurnCollector } from "../session/turn-collector";
 import type {
   SubagentRunParams,
   SubagentDetails,
@@ -95,8 +95,9 @@ export class CodingAgentWorkspace {
   }
 
   /**
-   * Read-only view of the private registry for the transport's test doubles.
-   * Production callers go through the RPC methods below, never through this.
+   * Test/back-compat seam exposing the mutable registry instance: tests seed
+   * entries and clear it through this accessor. Production callers go through
+   * the RPC methods below instead.
    */
   getSessionRegistry(): SessionRegistry {
     return this.sessionRegistry;
@@ -110,35 +111,17 @@ export class CodingAgentWorkspace {
     return this.sessionRegistry.getOrCreateSession(options);
   }
 
-  // sendPrompt now carries modelId/thinkingLevel as turn config (b1)
-  // Keep backward compat: callers may pass runId as string, or omit model/thinking.
-  // New callers pass modelId/thinkingLevel via options object or as extra args.
-  // `branchFromMessageId` marks a Message Edit: the turn rewinds to that message
-  // before prompting (ADR 0015).
+  // Turn config (modelId/thinkingLevel) and the Message Edit branch marker
+  // travel together in the options object; `branchFromMessageId` rewinds the
+  // turn to that message before prompting (ADR 0015).
   async sendPrompt(
     sessionId: string,
     prompt: string,
     messages?: SnapshotMessage[],
     runId: string = crypto.randomUUID(),
-    modelIdOrOptions?: string | SendPromptOptions,
-    thinkingLevel?: ThinkingLevel,
+    options?: SendPromptOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    let modelId: string | undefined;
-    let level: ThinkingLevel | undefined;
-    let branchFromMessageId: string | undefined;
-    if (typeof modelIdOrOptions === "string") {
-      modelId = modelIdOrOptions;
-      level = thinkingLevel;
-    } else if (modelIdOrOptions && typeof modelIdOrOptions === "object") {
-      modelId = modelIdOrOptions.modelId;
-      level = modelIdOrOptions.thinkingLevel;
-      branchFromMessageId = modelIdOrOptions.branchFromMessageId;
-    }
-    return this.turnRunner.sendPrompt(sessionId, prompt, messages, runId, {
-      modelId,
-      thinkingLevel: level,
-      branchFromMessageId,
-    });
+    return this.turnRunner.sendPrompt(sessionId, prompt, messages, runId, options);
   }
 
   async getSessionMessages(
@@ -469,15 +452,6 @@ export interface SendPromptOptions {
   modelId?: string;
   thinkingLevel?: ThinkingLevel;
   branchFromMessageId?: string;
-}
-
-interface SnapshotMessage {
-  id?: string;
-  role: string;
-  content?: unknown;
-  toolCalls?: unknown;
-  toolCallId?: string;
-  name?: string;
 }
 
 export interface SessionStatus {
