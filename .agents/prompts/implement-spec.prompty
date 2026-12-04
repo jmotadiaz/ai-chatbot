@@ -49,9 +49,16 @@ Pasa siempre el parámetro `model` en cada llamada a `subagent`; un subagente nu
 - Subagentes implementadores (implementación de tickets, resolución de merges/conflictos, exploración): `model: "model-gateway/{{ implementer }}"`
 - Subagentes revisores (los dos subagentes de `/code-review` — Standards y Spec — y cualquier otro subagente de revisión o auditoría): `model: "model-gateway/{{ reviewer }}"`
 
+## Verification scope — mandatory
+
+- **Implementer subagents (worktrees)**: run only package-scoped checks for the packages they touch (`pnpm --filter <pkg> test:unit`, `lint`, `type:check`). **Never** run `pnpm test:e2e`, `pnpm test:infra`, or `pnpm verify:full` inside implementer worktrees — those use shared single-port Test Environment resources (`:3001`, `:3017`, `:4001`, `:5434`) and collide when worktrees run in parallel.
+- **Reviewer subagents (`/code-review`)**: read-only; do not modify files or run tests.
+- **Orchestrator (integration branch)**: run monorepo-wide verification (`pnpm verify:fast` and, when required by scope, `pnpm verify:full`) **once** on the integration branch after all tickets are merged (and once more only if code-review fixes change code).
+
 ## Subagent execution discipline
 
-Include these two rules verbatim in every subagent `task` prompt:
+Include these rules verbatim in every subagent `task` prompt:
 
 - **Batch independent tool calls**: issue independent reads, searches, and inspections in the same assistant turn rather than one tool call per turn.
-- **Avoid redundant verification**: do not re-run `pnpm verify:fast` (or other full verification suites) after docs-only edits, staging, or committing once code verification has already passed.
+- **Scoped verification only**: in implementer worktrees, run only package-scoped `test:unit`, `lint`, and `type:check`; never run `pnpm test:e2e`, `pnpm test:infra`, or `pnpm verify:full`.
+- **Preserve exit codes & avoid redundant runs**: redirect long verification commands to a log and print the exit status (`cmd > /tmp/verify.log 2>&1; echo "EXIT=$?"`) instead of piping directly to `tail`/`grep`; do not re-run verification suites after docs-only edits, staging, or committing once code verification has already passed.
