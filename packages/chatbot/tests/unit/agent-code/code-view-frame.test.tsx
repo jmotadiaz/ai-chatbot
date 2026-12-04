@@ -16,30 +16,6 @@ vi.mock("@/lib/features/code/actions", () => ({
   createCodingAgentSession: vi.fn(),
 }));
 
-vi.mock("@/lib/features/code/hooks/use-coding-agent-session-model", () => ({
-  useCodingAgentSessionModel: () => ({
-    modelId: null,
-    setModelId: vi.fn(),
-    isLoading: false,
-  }),
-}));
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({
-    skills: [],
-    isLoading: false,
-    error: null,
-  }),
-}));
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent-prompts", () => ({
-  useCodingAgentPrompts: () => ({
-    prompts: [],
-    sessions: [],
-    isLoading: false,
-  }),
-}));
-
 vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
   usePromptRefiner: () => ({
     isLoadingRefinedPrompt: false,

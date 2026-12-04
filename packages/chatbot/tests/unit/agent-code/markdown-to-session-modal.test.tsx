@@ -52,28 +52,16 @@ vi.mock("@/lib/features/code/actions", () => ({
   ) => mocks.createCodingAgentSession(project, modelId, initialPrompt),
 }));
 
-vi.mock("@/lib/features/code/hooks/use-coding-agent-session-model", () => ({
-  useCodingAgentSessionModel: ({ fallbackModelId }: { fallbackModelId: string }) => ({
-    modelId: mocks.modelId || fallbackModelId || null,
-    setModelId: vi.fn(),
-    isLoading: !(mocks.modelId || fallbackModelId),
-  }),
-}));
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({
+vi.mock("@/lib/features/code/hooks/use-coding-agent-session-capabilities", () => ({
+  useSessionCapabilities: () => ({
+    modelId: mocks.modelId || null,
     skills: [{ name: "code-review", description: "Review code changes" }],
-    isLoading: false,
-    error: null,
-  }),
-}));
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent-prompts", () => ({
-  useCodingAgentPrompts: () => ({
+    isLoadingSkills: false,
+    skillsError: null,
     prompts: mocks.promptMock,
     sessions: [],
-    isLoading: false,
-    error: null,
+    isLoadingPrompts: false,
+    promptsError: null,
   }),
 }));
 

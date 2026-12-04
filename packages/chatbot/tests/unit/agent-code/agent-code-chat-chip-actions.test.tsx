@@ -45,13 +45,6 @@ vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
     hasPreviousMessage: false,
   }),
 }));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({
-    skills: [],
-    isLoading: false,
-    error: null,
-  }),
-}));
 vi.mock("@/components/code/agent-conversation", () => ({
   // Spy instead of a null stub: the armed steering text is handed to the
   // transcript as a prop, so the bubble is asserted from these calls.

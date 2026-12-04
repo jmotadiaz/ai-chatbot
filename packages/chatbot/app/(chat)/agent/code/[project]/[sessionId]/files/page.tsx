@@ -5,6 +5,7 @@ import {
   withAuth,
   type Authenticated,
 } from "@/lib/features/auth/with-auth/hoc";
+import { loadCodingAgentSessionCapabilities } from "@/lib/features/code/bridge";
 import { Sidebar } from "@/components/layout/sidebar/sidebar";
 import { ClientErrorWrapper } from "@/components/code/client-error-wrapper";
 import { initialLocationFrom } from "@/lib/features/code/file-browser/file-links";
@@ -26,6 +27,15 @@ async function CodingAgentFilesPage({
   const initialLocation: FileBrowserInitialLocation = initialLocationFrom(
     await searchParams,
   );
+  // The session's metadata profile travels with the page (same bridge readers
+  // the chat page's render uses), so the Markdown-to-session modal never
+  // re-asks for skills or prompts. A worker that is down degrades to nulls —
+  // the modal then surfaces the same "could not be loaded" errors the old
+  // per-datum hooks did — and the page itself never fails for it.
+  const capabilitiesProfile = await loadCodingAgentSessionCapabilities({
+    userId: user.id!,
+    sessionId,
+  });
   return (
     <>
       <Sidebar user={user} />
@@ -34,6 +44,7 @@ async function CodingAgentFilesPage({
           project={project}
           sessionId={sessionId}
           initialLocation={initialLocation}
+          capabilitiesProfile={capabilitiesProfile}
         />
       </ClientErrorWrapper>
     </>

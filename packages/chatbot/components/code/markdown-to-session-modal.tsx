@@ -9,15 +9,12 @@ import { SkillChip } from "./skill-chip";
 import { SkillsControl } from "./skills-control";
 import { PromptFormModal } from "./prompt-form-modal";
 import {
-  ModelPickerLoading,
   ModelPickerSelector,
 } from "@/components/chat/model-picker";
 import { Textarea } from "@/components/chat/textarea";
 import { ChatControl } from "@/components/chat/control";
 import { createCodingAgentSession } from "@/lib/features/code/actions";
-import { useCodingAgentSessionModel } from "@/lib/features/code/hooks/use-coding-agent-session-model";
-import { useCodingAgentSkills } from "@/lib/features/code/hooks/use-coding-agent-skills";
-import { useCodingAgentPrompts } from "@/lib/features/code/hooks/use-coding-agent-prompts";
+import { useSessionCapabilities } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
 import { prependSkillCommands } from "@/lib/features/code/skill-commands";
 import type { chatModelId } from "@/lib/features/foundation-model/config";
@@ -51,6 +48,10 @@ export const MarkdownToSessionModal: React.FC<MarkdownToSessionModalProps> = ({
   const [isConverting, setIsConverting] = useState(false);
   const [promptModal, setPromptModal] = useState<PromptSummary | null>(null);
   const [promptDropdownOpen, setPromptDropdownOpen] = useState(false);
+  // The session's metadata travels with the page: the file-browser page's
+  // server render resolved it with the same bridge readers the chat uses, so
+  // opening this modal never re-asks for skills or prompts.
+  const capabilities = useSessionCapabilities();
 
   useEffect(() => {
     let cancelled = false;
@@ -70,26 +71,29 @@ export const MarkdownToSessionModal: React.FC<MarkdownToSessionModalProps> = ({
     };
   }, []);
 
-  // Default selection: the session we are browsing in; fall back to the first
-  // available model once the list arrives.
-  const { modelId, setModelId, isLoading: isLoadingModel } =
-    useCodingAgentSessionModel({
-      sessionId,
-      fallbackModelId: availableModels[0] ?? "",
-    });
-  const effectiveModelId = modelId || availableModels[0] || ("" as chatModelId);
+  // Default selection: the session we are browsing in, as received through
+  // the capabilities context (its server render resolved it with the same
+  // bridge readers the chat page uses); the user's pick wins over it.
+  const [selectedModel, setSelectedModel] = useState<string | null>(null);
+  const fallbackModel = availableModels[0] ?? "";
+  const modelId = selectedModel ?? capabilities.modelId ?? fallbackModel;
+  const effectiveModelId = (modelId || "") as chatModelId;
 
-  const { skills, isLoading: isLoadingSkills, error: skillsError } =
-    useCodingAgentSkills(sessionId, true);
-  const { prompts, sessions, isLoading: isLoadingPrompts, error: promptsError } =
-    useCodingAgentPrompts(sessionId, true);
+  const {
+    skills,
+    isLoadingSkills,
+    skillsError,
+    prompts,
+    sessions,
+    isLoadingPrompts,
+    promptsError,
+  } = capabilities;
 
   const { isLoadingRefinedPrompt, refinePrompt, undo, hasPreviousMessage } =
     usePromptRefiner({ input: prefix, setInput: setPrefix, mode: "coding-agent" });
 
   const canSubmit =
     !isConverting &&
-    !isLoadingModel &&
     !!effectiveModelId &&
     (!!prefix.trim() || selectedSkills.length > 0);
 
@@ -161,17 +165,13 @@ export const MarkdownToSessionModal: React.FC<MarkdownToSessionModalProps> = ({
         <div className="flex items-center gap-3 px-6 pt-4">
           <span className="text-sm font-medium text-muted-foreground">Model</span>
           <div className="min-w-0 flex-1">
-            {isLoadingModel ? (
-              <ModelPickerLoading />
-            ) : (
-              <ModelPickerSelector
-                id="markdown-to-session-model"
-                selectedModel={effectiveModelId as chatModelId}
-                setSelectedModel={setModelId as (m: chatModelId) => void}
-                models={availableModels as chatModelId[]}
-                dropdownVariant="responsive-bottom-right"
-              />
-            )}
+            <ModelPickerSelector
+              id="markdown-to-session-model"
+              selectedModel={modelId as chatModelId}
+              setSelectedModel={setSelectedModel as (m: chatModelId) => void}
+              models={availableModels as chatModelId[]}
+              dropdownVariant="responsive-bottom-right"
+            />
           </div>
         </div>
 

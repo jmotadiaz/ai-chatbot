@@ -15,6 +15,9 @@
  *   `...SessionThinking`, `...SessionSkills`, `...SessionPrompts`), shared by
  *   the server render and the matching route.
  * - `loadCodingAgentBootstrap` — the session page's server-render composition.
+ * - `loadCodingAgentSessionCapabilities` — the metadata profile (model,
+ *   thinking, skills, prompts) behind the one recovery route, using the very
+ *   same readers the render uses.
  * - `handleQueuePost` — the transport shared by the four queue routes
  *   (follow-up, steer, clear-queue, cancel).
  */
@@ -35,6 +38,7 @@ export {
   loadCodingAgentSessionThinking,
   loadCodingAgentSessionSkills,
   loadCodingAgentSessionPrompts,
+  loadCodingAgentSessionCapabilities,
   type LoadCodingAgentSnapshotArgs,
   type LoadCodingAgentSnapshotResult,
 } from "./session-data";
