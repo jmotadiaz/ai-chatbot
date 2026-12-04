@@ -22,7 +22,6 @@ export const GET = withAuth(async (user, req) => {
     userId: user.id,
     sessionId,
     parentSessionId: url.searchParams.get("parentSessionId") ?? undefined,
-    project: url.searchParams.get("project") ?? undefined,
   });
 
   if (!result.ok) {
