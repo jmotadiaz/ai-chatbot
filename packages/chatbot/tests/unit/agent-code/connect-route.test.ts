@@ -1,18 +1,23 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventType } from "@ag-ui/client";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { RpcErrorCode } from "coding-agent/protocol";
 import { loggedFrames, rpcErrorReply, rpcStream } from "coding-agent/testing";
 import type { WorkerScenario } from "coding-agent/testing";
 
+const { USER_ID } = vi.hoisted(() => ({
+  USER_ID: "00000000-0000-0000-0000-00000000a11c",
+}));
+
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
     <T>(handler: T) =>
-    async (req: Request) =>
-      (handler as never as (user: { id: string }, req: Request) => Promise<Response>)(
-        { id: "user-1" },
-        req,
-      ),
+    async (req: Request, ctx?: unknown) =>
+      (handler as never as (
+        user: { id: string },
+        req: Request,
+        ctx: unknown,
+      ) => Promise<Response>)({ id: USER_ID }, req, ctx),
 }));
 
 vi.mock("tracing", () => ({
@@ -34,15 +39,9 @@ vi.mock("tracing", () => ({
   }),
 }));
 
-vi.mock("@/lib/features/code/session-store", () => ({
-  getSession: vi.fn().mockResolvedValue({
-    project: "p",
-  }),
-  touchSession: vi.fn().mockResolvedValue(undefined),
-  updateSessionLabel: vi.fn().mockResolvedValue(undefined),
-}));
-
 import { setupWorkerHarness } from "../../helpers/worker-harness";
+import { setupTestDb } from "../../helpers/db-setup";
+import { codingAgentSessions, user as userTable } from "@/lib/infrastructure/db/schema";
 import { POST } from "@/app/(chat)/api/agent/code/connect/route";
 import { CODING_AGENT_CURSOR_EVENT } from "@/lib/features/code/agui-stream-relay";
 
@@ -95,7 +94,22 @@ async function parseJsonBody(res: Response) {
   return JSON.parse(await res.text()) as { error: string };
 }
 
-beforeEach(() => {
+let db: Awaited<ReturnType<typeof setupTestDb>>;
+
+beforeAll(async () => {
+  db = await setupTestDb();
+  await db.insert(userTable).values({ id: USER_ID, email: "connect-route@example.com" });
+});
+
+beforeEach(async () => {
+  await db.delete(codingAgentSessions);
+  // The connect route authorizes through the guardian against the real store:
+  // the connect request below addresses session "s" of project "p".
+  await db.insert(codingAgentSessions).values({
+    userId: USER_ID,
+    sessionId: "s",
+    project: "p",
+  });
   state.events = [];
   state.epochMismatch = false;
   scenario = worker.use({

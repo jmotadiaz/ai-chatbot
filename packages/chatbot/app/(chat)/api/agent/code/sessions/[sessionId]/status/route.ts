@@ -1,21 +1,13 @@
-import { config } from "config";
-import { WorkerClient } from "coding-agent/client";
+import { authorizeSession, openWorkerClient } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { getSession } from "@/lib/features/code/session-store";
 
-function getSessionIdFromUrl(url: URL): string {
-  const parts = url.pathname.split("/");
-  // /api/agent/code/sessions/[sessionId]/status
-  return decodeURIComponent(parts[parts.length - 2] ?? "");
-}
-
-export const GET = withAuth(async (user, req) => {
-  const sessionId = getSessionIdFromUrl(new URL(req.url));
-  const dbSession = await getSession({ userId: user.id, sessionId });
-  if (!dbSession) {
+export const GET = withAuth<{ sessionId: string }>(async (user, _req, ctx) => {
+  const { sessionId } = await ctx.params;
+  const access = await authorizeSession({ userId: user.id, sessionId });
+  if (access.outcome !== "owner") {
     return Response.json({ running: false }, { status: 404 });
   }
-  const client = new WorkerClient(config.codingAgentWorkerUrl());
+  const client = openWorkerClient();
   const result = await client.getSessionStatus({ sessionId });
   return Response.json(result);
 });

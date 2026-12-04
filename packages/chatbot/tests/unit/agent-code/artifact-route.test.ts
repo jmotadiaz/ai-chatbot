@@ -28,6 +28,18 @@ vi.mock("config", async (importOriginal) => {
 
 import { GET } from "@/app/(chat)/api/agent/code/[project]/artifacts/[artifact]/route";
 
+/**
+ * The route resolves its segments from Next's route context (params are the
+ * decoded dynamic segments); the request URL is no longer parsed by hand.
+ */
+function artifactCall(project: string, artifact: string): [Request, { params: Promise<{ project: string; artifact: string }> }] {
+  return [
+    new Request(`http://test/api/agent/code/${project}/artifacts/${artifact}`),
+    { params: Promise.resolve({ project, artifact }) },
+  ];
+}
+
+
 let root: string;
 
 beforeEach(async () => {
@@ -44,34 +56,30 @@ describe("GET /api/agent/code/[project]/artifacts/[artifact]", () => {
   it("returns 401 when unauthenticated", async () => {
     const prev = authState.session;
     authState.session = null as any;
-    const res = await GET(new Request("http://test/api/agent/code/p/artifacts/a"));
+    const res = await GET(...artifactCall("p", "a"));
     expect(res.status).toBe(401);
     authState.session = prev;
   });
 
   it("returns 404 when coding agent disabled", async () => {
     state.enabled = false;
-    const res = await GET(new Request("http://test/api/agent/code/p/artifacts/a"));
+    const res = await GET(...artifactCall("p", "a"));
     expect(res.status).toBe(404);
   });
 
   it("returns 404 for unsafe segments", async () => {
-    const res = await GET(new Request("http://test/api/agent/code/../artifacts/a"));
+    const res = await GET(...artifactCall("..", "a"));
     expect(res.status).toBe(404);
   });
 
   it("returns 404 for percent-encoded traversal in the artifact segment", async () => {
-    const res = await GET(
-      new Request("http://test/api/agent/code/p/artifacts/%2e%2e%2fsecret"),
-    );
+    const res = await GET(...artifactCall("p", "../secret"));
     expect(res.status).toBe(404);
   });
 
   it("returns 404 for dot / dotfile / parent segments", async () => {
     for (const seg of [".", "..", ".hidden"]) {
-      const res = await GET(
-        new Request(`http://test/api/agent/code/p/artifacts/${encodeURIComponent(seg)}`),
-      );
+      const res = await GET(...artifactCall("p", seg));
       expect(res.status).toBe(404);
     }
   });
@@ -89,9 +97,7 @@ describe("GET /api/agent/code/[project]/artifacts/[artifact]", () => {
         // Platform cannot create symlinks; skip gracefully.
         return;
       }
-      const res = await GET(
-        new Request("http://test/api/agent/code/p/artifacts/escape"),
-      );
+      const res = await GET(...artifactCall("p", "escape"));
       expect(res.status).toBe(404);
     } finally {
       await rm(outside, { recursive: true, force: true });
@@ -100,7 +106,7 @@ describe("GET /api/agent/code/[project]/artifacts/[artifact]", () => {
   });
 
   it("returns 404 when artifact file does not exist", async () => {
-    const res = await GET(new Request("http://test/api/agent/code/p/artifacts/a"));
+    const res = await GET(...artifactCall("p", "a"));
     expect(res.status).toBe(404);
   });
 
@@ -109,7 +115,7 @@ describe("GET /api/agent/code/[project]/artifacts/[artifact]", () => {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "index.html"), "<html><body>hi</body></html>");
 
-    const res = await GET(new Request("http://test/api/agent/code/p/artifacts/a"));
+    const res = await GET(...artifactCall("p", "a"));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(res.headers.get("cache-control")).toBe("no-store");

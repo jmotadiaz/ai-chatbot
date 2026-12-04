@@ -1,4 +1,4 @@
-import { handleQueuePost } from "../queue";
+import { handleQueuePost } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
 
 /**
@@ -8,14 +8,6 @@ import { withAuth } from "@/lib/features/auth/with-auth/handler";
  * pending chip is driven by the worker's queue-update event arriving over
  * the already-open run stream, not by this response.
  */
-export const POST = withAuth(async (user, req) => {
-  return handleQueuePost(req, user.id, {
-    requireText: true,
-    call: (client, sessionId, text) =>
-      client.followUp({
-        sessionId,
-        text,
-        _traceRunId: crypto.randomUUID(),
-      }),
-  });
-});
+export const POST = withAuth((user, req) =>
+  handleQueuePost(req, user.id, "follow-up"),
+);

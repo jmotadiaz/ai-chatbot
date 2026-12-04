@@ -1,13 +1,5 @@
-import { config } from "config";
-import { WorkerClient } from "coding-agent/client";
+import { authorizeSession, loadCodingAgentSessionThinking } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { getSession } from "@/lib/features/code/session-store";
-
-function getSessionIdFromUrl(url: URL): string {
-  const parts = url.pathname.split("/");
-  // /api/agent/code/sessions/[sessionId]/thinking-level
-  return decodeURIComponent(parts[parts.length - 2] ?? "");
-}
 
 /**
  * Read-only: the level is set by the run route, which receives it with the
@@ -15,17 +7,11 @@ function getSessionIdFromUrl(url: URL): string {
  * already ran with; `thinking: null` means the worker has no session yet and
  * the UI keeps the catalog default for the selected model.
  */
-export const GET = withAuth(async (user, req) => {
-  const sessionId = getSessionIdFromUrl(new URL(req.url));
-  const dbSession = await getSession({ userId: user.id, sessionId });
-  if (!dbSession) {
+export const GET = withAuth<{ sessionId: string }>(async (user, _req, ctx) => {
+  const { sessionId } = await ctx.params;
+  const access = await authorizeSession({ userId: user.id, sessionId });
+  if (access.outcome !== "owner") {
     return Response.json({ thinking: null }, { status: 404 });
   }
-
-  const client = new WorkerClient(config.codingAgentWorkerUrl());
-  const thinking = await client.getSessionThinkingLevel({
-    sessionId,
-    project: dbSession.project,
-  });
-  return Response.json(thinking);
+  return Response.json(await loadCodingAgentSessionThinking(access.session));
 });

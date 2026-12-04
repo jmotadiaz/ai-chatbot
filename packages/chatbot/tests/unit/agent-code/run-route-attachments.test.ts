@@ -1,13 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { eq } from "drizzle-orm";
 import { rpcStream } from "coding-agent/testing";
 import type { WorkerScenario } from "coding-agent/testing";
+
+const { USER_ID } = vi.hoisted(() => ({
+  USER_ID: "00000000-0000-0000-0000-00000000a11c",
+}));
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
     <T>(handler: T) =>
     async (req: Request) =>
       (handler as never as (user: { id: string }, req: Request) => Promise<Response>)(
-        { id: "user-1" },
+        { id: USER_ID },
         req,
       ),
 }));
@@ -31,25 +36,10 @@ vi.mock("tracing", () => ({
   }),
 }));
 
-const mockState: {
-  dbSession: { project: string; label?: string | null };
-  labelCalls: unknown[];
-} = {
-  dbSession: { project: "p", label: null },
-  labelCalls: [],
-};
-
-vi.mock("@/lib/features/code/session-store", () => ({
-  getSession: vi.fn(() => Promise.resolve(mockState.dbSession)),
-  touchSession: vi.fn().mockResolvedValue(undefined),
-  updateSessionLabel: vi.fn((params: unknown) => {
-    mockState.labelCalls.push(params);
-    return Promise.resolve(undefined);
-  }),
-}));
-
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
 import { setupWorkerHarness } from "../../helpers/worker-harness";
+import { setupTestDb } from "../../helpers/db-setup";
+import { codingAgentSessions, user as userTable } from "@/lib/infrastructure/db/schema";
 import { POST } from "@/app/(chat)/api/agent/code/route";
 import {
   promptTextFromContent,
@@ -67,6 +57,15 @@ const gateway = setupGatewayHarness();
 const worker = setupWorkerHarness(gateway.server);
 
 let scenario: WorkerScenario;
+let db: Awaited<ReturnType<typeof setupTestDb>>;
+
+async function sessionLabel(): Promise<string | null | undefined> {
+  const [row] = await db
+    .select()
+    .from(codingAgentSessions)
+    .where(eq(codingAgentSessions.sessionId, "s"));
+  return row?.label;
+}
 
 function sendPromptCalls() {
   return scenario.calls.filter((call) => call.method === "sendPrompt");
@@ -88,10 +87,21 @@ function makeRequest(messages: RequestMessage[]) {
   });
 }
 
+beforeAll(async () => {
+  db = await setupTestDb();
+  await db.insert(userTable).values({ id: USER_ID, email: "run-attachments@example.com" });
+});
+
 beforeEach(async () => {
+  await db.delete(codingAgentSessions);
   await gateway.use();
-  mockState.dbSession = { project: "p", label: null };
-  mockState.labelCalls = [];
+  // The run route authorizes through the guardian against the real store:
+  // the run request below addresses session "s" of project "p".
+  await db.insert(codingAgentSessions).values({
+    userId: USER_ID,
+    sessionId: "s",
+    project: "p",
+  });
   // A run with no events: this suite is about what the route forwards.
   scenario = worker.use({ responders: { sendPrompt: () => rpcStream([]) } });
 });
@@ -200,9 +210,7 @@ describe("POST /api/agent/code with attachments", () => {
     const res = await POST(makeRequest(messages) as never);
     await res.text();
 
-    expect(mockState.labelCalls).toEqual([
-      { userId: "user-1", sessionId: "s", label: "please review this file" },
-    ]);
+    expect(await sessionLabel()).toBe("please review this file");
   });
 
   it("does not set a label when the first user message has no typed text (image-only)", async () => {
@@ -219,6 +227,6 @@ describe("POST /api/agent/code with attachments", () => {
     const res = await POST(makeRequest(messages) as never);
     await res.text();
 
-    expect(mockState.labelCalls).toEqual([]);
+    expect(await sessionLabel()).toBeNull();
   });
 });

@@ -1,9 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { eq } from "drizzle-orm";
 import { createCancelTracker, loggedFrames, rpcErrorReply, rpcStream } from "coding-agent/testing";
 import type { WorkerScenario } from "coding-agent/testing";
 
+const { USER_ID } = vi.hoisted(() => ({
+  USER_ID: "00000000-0000-0000-0000-00000000a11c",
+}));
+
 vi.mock("@/lib/features/auth/auth-config", () => ({
-  auth: async () => ({ user: { id: "user-1" } }),
+  auth: async () => ({ user: { id: USER_ID } }),
 }));
 
 vi.mock("tracing", () => ({
@@ -46,31 +51,9 @@ vi.mock("@/lib/infrastructure/ai/catalog", async () => {
   };
 });
 
-const state = {
-  savedLabel: null as string | null,
-  deleteCalls: [] as Array<{ userId: string; sessionId: string }>,
-  sendFails: false,
-};
-
-vi.mock("@/lib/features/code/session-store", () => ({
-  createSession: vi.fn(async () => ({
-    sessionId: "s1",
-    userId: "user-1",
-    project: "p",
-    modelId: "Deepseek v4.1 Flash",
-    label: null,
-    updatedAt: new Date(),
-  })),
-  updateSessionLabel: vi.fn(async (input: { label: string }) => {
-    state.savedLabel = input.label;
-  }),
-  deleteSession: vi.fn(async (input: { userId: string; sessionId: string }) => {
-    state.deleteCalls.push(input);
-  }),
-  getSession: vi.fn(),
-}));
-
 import { setupWorkerHarness } from "../../helpers/worker-harness";
+import { setupTestDb } from "../../helpers/db-setup";
+import { codingAgentSessions, user as userTable } from "@/lib/infrastructure/db/schema";
 import { createCodingAgentSession } from "@/lib/features/code/actions";
 
 /**
@@ -86,12 +69,28 @@ import { createCodingAgentSession } from "@/lib/features/code/actions";
  */
 const worker = setupWorkerHarness();
 
+const state = { sendFails: false };
+
 let scenario: WorkerScenario;
 let cancelTracker: ReturnType<typeof createCancelTracker>;
+let db: Awaited<ReturnType<typeof setupTestDb>>;
 
-beforeEach(() => {
-  state.savedLabel = null;
-  state.deleteCalls = [];
+beforeAll(async () => {
+  db = await setupTestDb();
+  await db.insert(userTable).values({ id: USER_ID, email: "initial-prompt@example.com" });
+});
+
+/** The row the action's real `updateSessionLabel` wrote, if any. */
+async function savedLabel(): Promise<string | null | undefined> {
+  const [row] = await db
+    .select()
+    .from(codingAgentSessions)
+    .where(eq(codingAgentSessions.userId, USER_ID));
+  return row?.label;
+}
+
+beforeEach(async () => {
+  await db.delete(codingAgentSessions);
   state.sendFails = false;
   cancelTracker = createCancelTracker();
   scenario = worker.use({
@@ -119,7 +118,8 @@ describe("createCodingAgentSession", () => {
       "# Task\n\nRefactor this.",
     );
 
-    expect(result.sessionId).toBe("s1");
+    expect(result.sessionId).toBeTruthy();
+    const sessionId = result.sessionId;
 
     const init = calls("initializeSession")[0]!.params as {
       sessionId: string;
@@ -127,7 +127,7 @@ describe("createCodingAgentSession", () => {
       modelId?: string;
       _traceRunId?: string;
     };
-    expect(init.sessionId).toBe("s1");
+    expect(init.sessionId).toBe(sessionId);
     expect(init.project).toBe("p");
     // Single Gateway provider: Pi's id is the catalog id, verbatim.
     expect(init.modelId).toBe("canProduceReasoning");
@@ -140,7 +140,7 @@ describe("createCodingAgentSession", () => {
       thinkingLevel?: string;
       _traceRunId?: string;
     };
-    expect(send.sessionId).toBe("s1");
+    expect(send.sessionId).toBe(sessionId);
     expect(send.prompt).toBe("# Task\n\nRefactor this.");
     expect(send.modelId).toBe("canProduceReasoning");
     expect(send.thinkingLevel).toBe("medium");
@@ -154,15 +154,15 @@ describe("createCodingAgentSession", () => {
 
   it("labels the session with the first line of the prompt", async () => {
     await createCodingAgentSession("p", "basicChat", "Fix the bug\n\nDetails here.");
-    expect(state.savedLabel).toBe("Fix the bug");
+    expect(await savedLabel()).toBe("Fix the bug");
   });
 
   it("skips the worker entirely when no initial prompt is given", async () => {
     const result = await createCodingAgentSession("p");
-    expect(result.sessionId).toBe("s1");
+    expect(result.sessionId).toBeTruthy();
     expect(calls("initializeSession")).toHaveLength(0);
     expect(calls("sendPrompt")).toHaveLength(0);
-    expect(state.savedLabel).toBeNull();
+    expect(await savedLabel()).toBeNull();
   });
 
   it("deletes the session row when startInitialRun fails and rethrows", async () => {
@@ -172,6 +172,10 @@ describe("createCodingAgentSession", () => {
       createCodingAgentSession("p", "basicChat", "# Fail"),
     ).rejects.toThrow("Worker unreachable");
 
-    expect(state.deleteCalls).toEqual([{ userId: "user-1", sessionId: "s1" }]);
+    const rows = await db
+      .select()
+      .from(codingAgentSessions)
+      .where(eq(codingAgentSessions.userId, USER_ID));
+    expect(rows).toEqual([]);
   });
 });

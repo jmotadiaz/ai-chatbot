@@ -7,9 +7,9 @@ vi.mock("server-only", () => ({}));
 const hoisted = vi.hoisted(() => ({ userId: "" }));
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
-    (handler: (user: { id: string }, req: Request) => Promise<Response>) =>
-    (req: Request) =>
-      handler({ id: hoisted.userId }, req),
+    (handler: (user: { id: string }, req: Request, ctx: unknown) => Promise<Response>) =>
+    (req: Request, ctx?: unknown) =>
+      handler({ id: hoisted.userId }, req, ctx),
 }));
 
 vi.mock("tracing", () => ({
@@ -94,6 +94,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/snapshot (Subagent branch)", 
 
     const res = await snapshotGet(
       snapshotRequest(row.sessionId, { project: "beta" }),
+      { params: Promise.resolve({ sessionId: row.sessionId }) },
     );
 
     expect(res.status).toBe(200);
@@ -115,6 +116,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/snapshot (Subagent branch)", 
         parentSessionId: parent.sessionId,
         project: "alpha",
       }),
+      { params: Promise.resolve({ sessionId: "sub-1" }) },
     );
 
     expect(res.status).toBe(200);
@@ -136,6 +138,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/snapshot (Subagent branch)", 
         parentSessionId: parent.sessionId,
         project: "totally-different",
       }),
+      { params: Promise.resolve({ sessionId: "sub-1" }) },
     );
 
     expect(res.status).toBe(200);
@@ -151,7 +154,10 @@ describe("GET /api/agent/code/sessions/[sessionId]/snapshot (Subagent branch)", 
   it("answers 404 for a session with no row and no parentSessionId", async () => {
     hoisted.userId = "00000000-0000-0000-0000-00000000a001";
 
-    const res = await snapshotGet(snapshotRequest("orphan-1", {}));
+    const res = await snapshotGet(
+      snapshotRequest("orphan-1", {}),
+      { params: Promise.resolve({ sessionId: "orphan-1" }) },
+    );
 
     expect(res.status).toBe(404);
     expect(calls("getSessionSnapshot")).toHaveLength(0);
@@ -171,6 +177,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/snapshot (Subagent branch)", 
         parentSessionId: foreignParent.sessionId,
         project: "alpha",
       }),
+      { params: Promise.resolve({ sessionId: "sub-1" }) },
     );
 
     expect(res.status).toBe(404);
@@ -185,6 +192,7 @@ describe("GET /api/agent/code/sessions/[sessionId]/snapshot (Subagent branch)", 
         parentSessionId: "no-such-parent",
         project: "alpha",
       }),
+      { params: Promise.resolve({ sessionId: "sub-1" }) },
     );
 
     expect(res.status).toBe(404);

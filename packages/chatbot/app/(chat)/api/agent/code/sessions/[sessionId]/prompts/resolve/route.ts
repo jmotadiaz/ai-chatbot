@@ -1,17 +1,10 @@
-import { config } from "config";
-import { WorkerClient } from "coding-agent/client";
+import { openWorkerClient, authorizeSession } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { getSession } from "@/lib/features/code/session-store";
 
-function getSessionIdFromUrl(url: URL): string {
-  const parts = url.pathname.split("/");
-  return decodeURIComponent(parts[parts.length - 3] ?? "");
-}
-
-export const POST = withAuth(async (user, req) => {
-  const sessionId = getSessionIdFromUrl(new URL(req.url));
-  const dbSession = await getSession({ userId: user.id, sessionId });
-  if (!dbSession) {
+export const POST = withAuth<{ sessionId: string }>(async (user, req, ctx) => {
+  const { sessionId } = await ctx.params;
+  const access = await authorizeSession({ userId: user.id, sessionId });
+  if (access.outcome !== "owner") {
     return Response.json({ error: "Session not found" }, { status: 404 });
   }
 
@@ -23,11 +16,11 @@ export const POST = withAuth(async (user, req) => {
     return Response.json({ error: "promptName is required" }, { status: 400 });
   }
 
-  const client = new WorkerClient(config.codingAgentWorkerUrl());
+  const client = openWorkerClient();
   await client.initializeSession({
     userId: user.id,
     sessionId,
-    project: dbSession.project,
+    project: access.project,
   });
 
   try {

@@ -1,13 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { rpcErrorReply, rpcStream } from "coding-agent/testing";
 import type { WorkerScenario } from "coding-agent/testing";
+
+const { USER_ID } = vi.hoisted(() => ({
+  USER_ID: "00000000-0000-0000-0000-00000000a11c",
+}));
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
     <T>(handler: T) =>
     async (req: Request) =>
       (handler as never as (user: { id: string }, req: Request) => Promise<Response>)(
-        { id: "user-1" },
+        { id: USER_ID },
         req,
       ),
 }));
@@ -31,28 +35,19 @@ vi.mock("tracing", () => ({
   }),
 }));
 
-const mockState: {
-  dbSession: { project: string; label?: string | null };
-  rejectPrompt: string | undefined;
-} = {
-  dbSession: { project: "p", label: "first question" },
-  rejectPrompt: undefined,
-};
-
-vi.mock("@/lib/features/code/session-store", () => ({
-  getSession: vi.fn(() => Promise.resolve(mockState.dbSession)),
-  touchSession: vi.fn().mockResolvedValue(undefined),
-  updateSessionLabel: vi.fn().mockResolvedValue(undefined),
-}));
-
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
 import { setupWorkerHarness } from "../../helpers/worker-harness";
+import { setupTestDb } from "../../helpers/db-setup";
+import { codingAgentSessions, user as userTable } from "@/lib/infrastructure/db/schema";
 import { POST } from "@/app/(chat)/api/agent/code/route";
 
 const gateway = setupGatewayHarness();
 const worker = setupWorkerHarness(gateway.server);
 
+const state = { rejectPrompt: undefined as string | undefined };
+
 let scenario: WorkerScenario;
+let db: Awaited<ReturnType<typeof setupTestDb>>;
 
 function makeRequest(forwardedProps: Record<string, unknown>) {
   return new Request("http://test/api/agent/code", {
@@ -86,15 +81,28 @@ function sendPromptParams(index = 0) {
   };
 }
 
+beforeAll(async () => {
+  db = await setupTestDb();
+  await db.insert(userTable).values({ id: USER_ID, email: "message-edit@example.com" });
+});
+
 beforeEach(async () => {
+  state.rejectPrompt = undefined;
+  await db.delete(codingAgentSessions);
   await gateway.use();
-  mockState.dbSession = { project: "p", label: "first question" };
-  mockState.rejectPrompt = undefined;
+  // The run route authorizes through the guardian against the real store;
+  // a session with a label already set never relabels on a Message Edit.
+  await db.insert(codingAgentSessions).values({
+    userId: USER_ID,
+    sessionId: "s",
+    project: "p",
+    label: "first question",
+  });
   scenario = worker.use({
     responders: {
       sendPrompt: () =>
-        mockState.rejectPrompt
-          ? rpcErrorReply(409, mockState.rejectPrompt)
+        state.rejectPrompt
+          ? rpcErrorReply(409, state.rejectPrompt)
           : rpcStream([]),
     },
   });
@@ -132,7 +140,7 @@ describe("POST /api/agent/code with a Message Edit", () => {
   it("answers a pre-stream rejection with the worker's own status and message", async () => {
     // Editing a message while a turn is running: the worker rejects before the
     // stream exists, so the route must not start an SSE run (ticket 06).
-    mockState.rejectPrompt = "Cannot edit a message while the agent is running";
+    state.rejectPrompt = "Cannot edit a message while the agent is running";
 
     const response = await POST(makeRequest({ branchFromMessageId: "u2" }));
 

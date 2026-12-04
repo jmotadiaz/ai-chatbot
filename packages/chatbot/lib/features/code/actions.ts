@@ -1,7 +1,6 @@
 "use server";
 
 import { config, optional } from "config";
-import { WorkerClient } from "coding-agent/client";
 import {
   FileTraceSink,
   isTracingEnabled,
@@ -9,6 +8,7 @@ import {
   getTraceLogger,
 } from "tracing";
 import { listProjects } from "./project-resolver";
+import { openWorkerClient, resolveRunRequest, labelFromFirstPrompt } from "./bridge";
 import {
   createSession,
   deleteSession,
@@ -16,13 +16,9 @@ import {
   listSessions,
   updateSessionLabel,
 } from "./session-store";
-import { parseLeadingSkillCommands } from "./skill-commands";
 import { authorizeCodingAgentSession } from "./session-auth";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
-import {
-  getDefaultThinkingLevel,
-  isKnownModelId,
-} from "@/lib/features/foundation-model/config";
+import { getDefaultThinkingLevel } from "@/lib/features/foundation-model/config";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 import { auth } from "@/lib/features/auth/auth-config";
 
@@ -162,28 +158,27 @@ async function startInitialRun(args: {
 }) {
   const { userId, project, sessionId, modelId, initialPrompt, log } = args;
   const runId = crypto.randomUUID();
-  const client = new WorkerClient(config.codingAgentWorkerUrl());
+  const client = openWorkerClient();
 
-  // Single Gateway provider: the Pi id IS the catalog id, validated at runtime
-  // against the snapshot (retired ids do not start a run).
-  const catalog = await fetchPublicModelCatalog();
-  const modelRef = isKnownModelId(catalog, modelId) ? modelId : undefined;
-  const thinkingLevel = isKnownModelId(catalog, modelId)
-    ? getDefaultThinkingLevel(catalog, modelId)
-    : undefined;
+  // The effective thinking level and the catalog-accepted model are decided
+  // in one place (`resolveRunRequest`), shared with the run route. A detached
+  // first turn carries no client level, so the catalog default applies.
+  const { piModelId, thinkingLevel } = await resolveRunRequest({
+    modelId: modelId ?? "",
+  });
 
   await client.initializeSession({
     userId,
     sessionId,
     project,
-    modelId: modelRef,
+    modelId: piModelId,
     _traceRunId: runId,
   });
 
   const stream = await client.sendPrompt({
     sessionId,
     prompt: initialPrompt,
-    modelId: modelRef,
+    modelId: piModelId,
     thinkingLevel,
     _traceRunId: runId,
   });
@@ -192,14 +187,11 @@ async function startInitialRun(args: {
   // log, which is what a later reconnect replays.
   await stream.cancel().catch(() => {});
 
-  const label = parseLeadingSkillCommands(initialPrompt).text
-    .trim()
-    .split("\n")[0]
-    ?.slice(0, 80);
+  const label = labelFromFirstPrompt(initialPrompt);
   if (label) {
     await updateSessionLabel({ userId, sessionId, label });
   }
-  log.info("initial_run_started", { sessionId, modelRef, runId });
+  log.info("initial_run_started", { sessionId, modelRef: piModelId, runId });
 }
 
 export async function getCodingAgentSession(project: string, sessionId: string) {
@@ -227,7 +219,7 @@ export async function getSubagentSessionAction(input: {
       if (access.outcome !== "owner") {
         return { error: "Session not found" };
       }
-      const client = new WorkerClient(config.codingAgentWorkerUrl());
+      const client = openWorkerClient();
       const result = await client.getSubagentSession(input);
       log.info("action.result", { subSessionId: result.subSessionId });
       return result;
@@ -258,7 +250,7 @@ export interface CodingAgentModel {
 export async function getCodingAgentModels(): Promise<CodingAgentModel[]> {
   return withActionTrace("getCodingAgentModels", async (log) => {
     assertEnabled();
-    const client = new WorkerClient(config.codingAgentWorkerUrl());
+    const client = openWorkerClient();
     let models: { modelId: string; levels: ThinkingLevel[] }[] = [];
     try {
       const response = await client.getAvailableModels();

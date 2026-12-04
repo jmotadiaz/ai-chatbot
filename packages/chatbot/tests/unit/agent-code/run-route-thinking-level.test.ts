@@ -1,32 +1,44 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { rpcStream } from "coding-agent/testing";
 import type { WorkerScenario } from "coding-agent/testing";
+
+const { USER_ID } = vi.hoisted(() => ({
+  USER_ID: "00000000-0000-0000-0000-00000000a11c",
+}));
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
     <T>(handler: T) =>
     async (req: Request) =>
       (handler as never as (user: { id: string }, req: Request) => Promise<Response>)(
-        { id: "user-1" },
+        { id: USER_ID },
         req,
       ),
 }));
 
-const mockState: {
-  dbSession: Record<string, unknown> | undefined;
-} = {
-  dbSession: undefined,
-};
-
-vi.mock("@/lib/features/code/session-store", () => ({
-  getSession: vi.fn(async () => mockState.dbSession),
-  touchSession: vi.fn(async () => {}),
-  updatePiSessionId: vi.fn(async () => {}),
-  updateSessionLabel: vi.fn(async () => {}),
+vi.mock("tracing", () => ({
+  isTracingEnabled: () => false,
+  acquireTraceSink: async () => null,
+  releaseTraceSink: async () => {},
+  retainTraceSink: () => async () => {},
+  FileTraceSink: class {
+    async open() {}
+    async close() {}
+  },
+  runWithTraceContext: <T>(_ctx: unknown, fn: () => Promise<T>) => fn(),
+  getTraceLogger: () => ({
+    info: () => {},
+    warn: () => {},
+    error: () => {},
+    debug: () => {},
+    startTimer: () => () => {},
+  }),
 }));
 
 import { setupGatewayHarness } from "../../helpers/gateway-harness";
 import { setupWorkerHarness } from "../../helpers/worker-harness";
+import { setupTestDb } from "../../helpers/db-setup";
+import { codingAgentSessions, user as userTable } from "@/lib/infrastructure/db/schema";
 import { POST } from "@/app/(chat)/api/agent/code/route";
 
 /**
@@ -40,6 +52,12 @@ const gateway = setupGatewayHarness();
 const worker = setupWorkerHarness(gateway.server);
 
 let scenario: WorkerScenario;
+let db: Awaited<ReturnType<typeof setupTestDb>>;
+
+beforeAll(async () => {
+  db = await setupTestDb();
+  await db.insert(userTable).values({ id: USER_ID, email: "run-thinking@example.com" });
+});
 
 function calls(method: string) {
   return scenario.calls.filter((call) => call.method === method);
@@ -82,12 +100,15 @@ function makeRequest(
 }
 
 beforeEach(async () => {
+  await db.delete(codingAgentSessions);
   await gateway.use();
-  mockState.dbSession = {
+  // The run route authorizes through the guardian against the real store:
+  // the run request below addresses session "s1" of project "p".
+  await db.insert(codingAgentSessions).values({
+    userId: USER_ID,
     sessionId: "s1",
     project: "p",
-    label: null,
-  };
+  });
   // A run with no events: this suite is about what the route decides to send.
   scenario = worker.use({ responders: { sendPrompt: () => rpcStream([]) } });
 });
