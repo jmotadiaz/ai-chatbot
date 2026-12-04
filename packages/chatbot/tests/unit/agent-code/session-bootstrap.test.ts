@@ -103,7 +103,7 @@ describe("loadCodingAgentBootstrap", () => {
     expect(bootstrap.skills).toBeNull();
     expect(bootstrap.prompts).toBeNull();
     expect(bootstrap.promptSessions).toBeNull();
-    expect(bootstrap.modelId).toBe("canSeeImages");
+    expect(bootstrap.modelId).toEqual({ modelId: "canSeeImages" });
   });
 
   it("loads skills and prompts once the worker snapshot has a cursor", async () => {
@@ -143,7 +143,8 @@ describe("loadCodingAgentBootstrap", () => {
       sessionId: "s1",
     });
 
-    expect(bootstrap.modelId).toBeNull();
+    // Tri-state: the server asked and the answer is "no known model yet".
+    expect(bootstrap.modelId).toEqual({ modelId: null });
   });
 
   it("keeps dbSession.modelId when it exists in the catalog and worker has no model", async () => {
@@ -154,6 +155,6 @@ describe("loadCodingAgentBootstrap", () => {
       sessionId: "s1",
     });
 
-    expect(bootstrap.modelId).toBe("canSeeImages");
+    expect(bootstrap.modelId).toEqual({ modelId: "canSeeImages" });
   });
 });

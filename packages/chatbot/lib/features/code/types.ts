@@ -57,21 +57,35 @@ export interface SessionSnapshot {
 export interface CodingAgentBootstrap {
   snapshot: SessionSnapshot | null;
   /**
-   * Null also when the session genuinely has no model yet, which is
-   * indistinguishable from a failed lookup here. The client then asks again
-   * and reaches the same answer, so the ambiguity costs a request, not
-   * correctness.
-   */
-  modelId: string | null;
-  /**
    * Two states that must not be confused: `null` means the server never got an
-   * answer, while `{ level: null }` means it did and the session has never
-   * run. Only the first should make the client ask again.
+   * answer (ask again on the client), while `{ modelId: null }` means it did
+   * and the session genuinely has no model yet — the UI goes to its fallback
+   * model without asking again.
+   */
+  modelId: { modelId: string | null } | null;
+  /**
+   * Same convention: `null` means the server never got an answer, while
+   * `{ level: null }` means it did and the session has never run.
    */
   thinking: { level: ThinkingLevel | null } | null;
   skills: WorkerSkill[] | null;
   prompts: PromptSummary[] | null;
   /** Sibling sessions offered by the prompt form's session picker. */
+  promptSessions: SessionSummary[] | null;
+}
+
+/**
+ * The session's metadata profile, without the snapshot: the same four data
+ * the bootstrap resolves, in the shape the capabilities route and the client
+ * hook exchange. Every field is nullable with the bootstrap's convention:
+ * `null` = the server could not resolve it (the client hook treats it as a
+ * failed fetch), an answer — even an empty one — is an answer.
+ */
+export interface CodingAgentCapabilities {
+  model: { modelId: string | null } | null;
+  thinking: { level: ThinkingLevel | null } | null;
+  skills: WorkerSkill[] | null;
+  prompts: PromptSummary[] | null;
   promptSessions: SessionSummary[] | null;
 }
 

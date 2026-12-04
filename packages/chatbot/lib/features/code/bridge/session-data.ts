@@ -16,6 +16,7 @@ import {
 import { SESSION_PICKER_LIMIT } from "@/lib/features/code/constants";
 import type {
   CodingAgentBootstrap,
+  CodingAgentCapabilities,
   SessionSnapshot,
 } from "@/lib/features/code/types";
 /**
@@ -218,6 +219,18 @@ export async function loadCodingAgentSessionPrompts(args: {
 }
 
 /**
+ * The bootstrap's thinking shape: the worker envelope's level, or null when
+ * the session has never run — an answer, so the client keeps the catalog
+ * default instead of asking again.
+ */
+async function readSessionThinking(
+  dbSession: DbCodingAgentSession,
+): Promise<{ level: ThinkingLevel | null }> {
+  const { thinking: loaded } = await loadCodingAgentSessionThinking(dbSession);
+  return { level: (loaded?.level as ThinkingLevel | undefined) ?? null };
+}
+
+/**
  * Load the whole opening state of a session for the server render.
  *
  * The browser used to discover this in three waves: the snapshot, then the
@@ -249,10 +262,7 @@ export async function loadCodingAgentBootstrap(params: {
 
   const [model, thinking, skills, promptsAndSessions] = await Promise.all([
     optional("model", sessionId, () => loadCodingAgentSessionModel(dbSession)),
-    optional("thinking", sessionId, async () => {
-      const { thinking: loaded } = await loadCodingAgentSessionThinking(dbSession);
-      return { level: (loaded?.level as ThinkingLevel | undefined) ?? null };
-    }),
+    optional("thinking", sessionId, () => readSessionThinking(dbSession)),
     isSessionMaterialized
       ? optional("skills", sessionId, async () => {
           const { skills: loaded } = await loadCodingAgentSessionSkills({
@@ -276,9 +286,54 @@ export async function loadCodingAgentBootstrap(params: {
     // The worker types its messages loosely (`role: string`); this is the same
     // unchecked boundary cast the client makes on the /snapshot response.
     snapshot: (snapshot as SessionSnapshot | null) ?? null,
-    modelId: model?.modelId ?? null,
+    modelId: model ?? null,
     thinking,
     skills,
+    prompts: promptsAndSessions?.prompts ?? null,
+    promptSessions: promptsAndSessions?.sessions ?? null,
+  };
+}
+
+/**
+ * Load the session's metadata profile — model, thinking level, skills and
+ * prompts — the way the server render does, for the one recovery route the
+ * client uses when the render could not resolve something (D3).
+ *
+ * Unlike the bootstrap this does not gate the skills/prompts readers on a
+ * materialized session: a recovery route runs because the client is missing
+ * an answer, and materializing the session to produce it is exactly what the
+ * deleted per-datum routes did (single-flight makes concurrent
+ * initializations safe). Each datum degrades to null on its own, so one
+ * failing RPC costs that field, not the request.
+ */
+export async function loadCodingAgentSessionCapabilities(params: {
+  userId: string;
+  sessionId: string;
+}): Promise<CodingAgentCapabilities | null> {
+  const { userId, sessionId } = params;
+  const access = await authorizeSession({ userId, sessionId });
+  if (access.outcome !== "owner") return null;
+  const dbSession = access.session;
+
+  const [model, thinking, skills, promptsAndSessions] = await Promise.all([
+    optional("model", sessionId, () => loadCodingAgentSessionModel(dbSession)),
+    optional("thinking", sessionId, () => readSessionThinking(dbSession)),
+    optional("skills", sessionId, async () => {
+      const { skills: loaded } = await loadCodingAgentSessionSkills({
+        userId,
+        dbSession,
+      });
+      return loaded;
+    }),
+    optional("prompts", sessionId, () =>
+      loadCodingAgentSessionPrompts({ userId, dbSession }),
+    ),
+  ]);
+
+  return {
+    model,
+    thinking,
+    skills: skills ?? null,
     prompts: promptsAndSessions?.prompts ?? null,
     promptSessions: promptsAndSessions?.sessions ?? null,
   };

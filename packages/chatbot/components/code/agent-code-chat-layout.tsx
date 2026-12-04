@@ -15,7 +15,7 @@ import {
 } from "@/components/chat/model-picker";
 import { Button } from "@/components/ui/button";
 import { Main } from "@/components/ui/main";
-import { useCodingAgentSessionModel } from "@/lib/features/code/hooks/use-coding-agent-session-model";
+import { useCodingAgentSessionCapabilities } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { useCreateCodingAgentSession } from "@/lib/features/code/hooks/use-create-coding-agent-session";
 import type { CodingAgentBootstrap } from "@/lib/features/code/types";
 
@@ -41,15 +41,13 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
   modelThinking,
   bootstrap,
 }) => {
-  const {
-    modelId,
-    setModelId,
-    isLoading: isLoadingModel,
-  } = useCodingAgentSessionModel({
+  const capabilities = useCodingAgentSessionCapabilities({
     sessionId,
+    bootstrap,
     fallbackModelId: availableModels[0] ?? "",
-    initialModelId: bootstrap?.modelId,
+    defaultLevelForModel: (modelId) => modelThinking.get(modelId)?.defaultLevel,
   });
+  const { modelId, setModelId, isLoadingModel } = capabilities;
   const { isCreatingSession, createNewSession } =
     useCreateCodingAgentSession({
       project,
@@ -102,7 +100,8 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
           sessionId={sessionId}
           modelId={modelId ?? ""}
           modelThinking={modelThinking}
-          bootstrap={bootstrap}
+          capabilities={capabilities}
+          initialSnapshot={bootstrap?.snapshot ?? null}
           onTurnRunningChange={setIsTurnRunning}
         />
       </Main>
