@@ -4,7 +4,8 @@ import { RpcErrorCode } from "coding-agent/protocol";
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import { FileTraceSink, isTracingEnabled, runWithTraceContext, getTraceLogger } from "tracing";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { getSession, touchSession } from "@/lib/features/code/session-store";
+import { touchSession } from "@/lib/features/code/session-store";
+import { authorizeCodingAgentSession } from "@/lib/features/code/session-auth";
 import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 import {
   emitAguiSseEvent,
@@ -79,24 +80,29 @@ export const POST = withAuth(async (user, req) => {
       const log = getTraceLogger("bridge");
       log.info("connect.start", { threadId, sessionId, project, afterSeq, epoch });
 
-      const dbSession = await getSession({ userId: user.id, sessionId });
-      // Subagent sub-sessions have no DB row: they connect through the
-      // parentSessionId guard instead of the session-store authorization.
-      const isSubagentSession = !dbSession && typeof parentSessionId === "string";
-      if (!dbSession && !isSubagentSession) {
+      // One authorization decision: owner, Subagent of an owned parent, or
+      // not found. A session with no DB row is only served through a parent
+      // the caller owns, and the client's `project` is never trusted for it.
+      const access = await authorizeCodingAgentSession({
+        userId: user.id,
+        sessionId,
+        parentSessionId: typeof parentSessionId === "string" ? parentSessionId : undefined,
+      });
+      if (access.outcome === "not-found") {
         await closeSink();
         return new Response("Session not found", { status: 404 });
       }
-      if (dbSession && dbSession.project !== project) {
+      if (access.outcome === "owner" && access.project !== project) {
         await closeSink();
         return new Response("Session project mismatch", { status: 400 });
       }
+      const isSubagentSession = access.outcome === "subagent";
 
       // Reconnecting a stream must never change the session's model: no
       // modelId is forwarded, so the worker keeps (or restores from the Pi
       // session file) whatever model the session was already using.
       const client = new WorkerClient(config.codingAgentWorkerUrl());
-      if (!isSubagentSession && dbSession) {
+      if (!isSubagentSession) {
         await client.initializeSession({
           userId: user.id,
           sessionId,

@@ -17,6 +17,7 @@ import {
   updateSessionLabel,
 } from "./session-store";
 import { parseLeadingSkillCommands } from "./skill-commands";
+import { authorizeCodingAgentSession } from "./session-auth";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import {
   getDefaultThinkingLevel,
@@ -216,7 +217,16 @@ export async function getSubagentSessionAction(input: {
   return withActionTrace("getSubagentSession", async (log) => {
     try {
       assertEnabled();
-      await getUserId();
+      const userId = await getUserId();
+      // The Subagent is reachable only through a parent the caller owns: the
+      // same authorization decision the /snapshot and /connect routes make.
+      const access = await authorizeCodingAgentSession({
+        userId,
+        sessionId: input.parentSessionId,
+      });
+      if (access.outcome !== "owner") {
+        return { error: "Session not found" };
+      }
       const client = new WorkerClient(config.codingAgentWorkerUrl());
       const result = await client.getSubagentSession(input);
       log.info("action.result", { subSessionId: result.subSessionId });

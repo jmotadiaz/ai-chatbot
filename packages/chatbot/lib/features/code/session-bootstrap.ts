@@ -9,6 +9,7 @@ import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 import { isKnownModelId } from "@/lib/features/foundation-model/config";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { getSession, listSessions, touchSession } from "@/lib/features/code/session-store";
+import { authorizeCodingAgentSession } from "@/lib/features/code/session-auth";
 import { SESSION_PICKER_LIMIT } from "@/lib/features/code/constants";
 import type {
   CodingAgentBootstrap,
@@ -57,10 +58,9 @@ async function fetchSnapshot(
 export interface LoadCodingAgentSnapshotArgs {
   userId: string;
   sessionId: string;
-  /** Set for subagent sub-sessions: the parent app session id (access guard). */
+  /** Set for subagent sub-sessions: the parent app session id (access guard).
+   * The parent must belong to the caller; its row decides the project. */
   parentSessionId?: string;
-  /** Set for subagent sub-sessions, which have no DB row to read it from. */
-  project?: string;
 }
 
 export type LoadCodingAgentSnapshotResult =
@@ -80,24 +80,32 @@ export async function loadCodingAgentSnapshot({
   userId,
   sessionId,
   parentSessionId,
-  project,
 }: LoadCodingAgentSnapshotArgs): Promise<LoadCodingAgentSnapshotResult> {
-  const dbSession = await getSession({ userId, sessionId });
+  const access = await authorizeCodingAgentSession({
+    userId,
+    sessionId,
+    parentSessionId,
+  });
+  if (access.outcome === "not-found") return { ok: false, reason: "not-found" };
+
   const client = new WorkerClient(config.codingAgentWorkerUrl());
 
-  // Subagent sub-sessions never get a DB row (spec §4.4): they are served
-  // when the caller presents the parentSessionId the worker guard requires.
-  if (!dbSession) {
-    if (!parentSessionId) return { ok: false, reason: "not-found" };
+  if (access.outcome === "subagent") {
+    // Subagent sub-sessions never get a DB row (spec §4.4): they are served
+    // through their owned parent, and the project comes from the parent's
+    // row — never from the caller.
     const snapshot = await client.getSessionSnapshot({
       sessionId,
-      project,
-      parentSessionId,
+      project: access.project,
+      parentSessionId: access.parentSessionId,
     });
     return { ok: true, snapshot };
   }
 
-  const snapshot = await fetchSnapshot(client, dbSession);
+  const snapshot = await client.getSessionSnapshot({
+    sessionId,
+    project: access.project,
+  });
   await touchSession({ userId, sessionId });
   return { ok: true, snapshot };
 }
