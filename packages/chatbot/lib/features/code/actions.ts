@@ -12,7 +12,6 @@ import { openWorkerClient, resolveRunRequest, labelFromFirstPrompt } from "./bri
 import {
   createSession,
   deleteSession,
-  getSession,
   listSessions,
   updateSessionLabel,
 } from "./session-store";
@@ -66,10 +65,6 @@ async function withActionTrace<T>(
 export async function getCodingAgentProjects() {
   return withActionTrace("getCodingAgentProjects", async (log) => {
     assertEnabled();
-    if (config.environment() === "test") {
-      log.info("action.result", { count: 1, mocked: true });
-      return ["ai-chatbot"];
-    }
     const root = optional(() => config.codingAgentProjectsRoot());
     if (!root) return [];
     const result = await listProjects(root);
@@ -192,14 +187,6 @@ async function startInitialRun(args: {
     await updateSessionLabel({ userId, sessionId, label });
   }
   log.info("initial_run_started", { sessionId, modelRef: piModelId, runId });
-}
-
-export async function getCodingAgentSession(project: string, sessionId: string) {
-  return withActionTrace("getCodingAgentSession", async (_log) => {
-    assertEnabled();
-    const userId = await getUserId();
-    return await getSession({ userId, sessionId });
-  });
 }
 
 export async function getSubagentSessionAction(input: {
