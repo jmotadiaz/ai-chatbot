@@ -7,7 +7,7 @@ import {
 import {
   getCodingAgentModels,
 } from "@/lib/features/code/actions";
-import { loadCodingAgentBootstrap } from "@/lib/features/code/session-bootstrap";
+import { loadCodingAgentBootstrap } from "@/lib/features/code/bridge";
 import {
   withAuth,
   type Authenticated,

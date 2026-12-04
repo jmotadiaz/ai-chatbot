@@ -1,11 +1,10 @@
-import { config } from "config";
-import { WorkerClient, workerErrorDetails } from "coding-agent/client";
+import { workerErrorDetails } from "coding-agent/client";
 import { RpcErrorCode } from "coding-agent/protocol";
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import { FileTraceSink, isTracingEnabled, runWithTraceContext, getTraceLogger } from "tracing";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
 import { touchSession } from "@/lib/features/code/session-store";
-import { authorizeCodingAgentSession } from "@/lib/features/code/session-auth";
+import { openWorkerClient, authorizeSession } from "@/lib/features/code/bridge";
 import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 import {
   emitAguiSseEvent,
@@ -83,7 +82,7 @@ export const POST = withAuth(async (user, req) => {
       // One authorization decision: owner, Subagent of an owned parent, or
       // not found. A session with no DB row is only served through a parent
       // the caller owns, and the client's `project` is never trusted for it.
-      const access = await authorizeCodingAgentSession({
+      const access = await authorizeSession({
         userId: user.id,
         sessionId,
         parentSessionId: typeof parentSessionId === "string" ? parentSessionId : undefined,
@@ -101,7 +100,7 @@ export const POST = withAuth(async (user, req) => {
       // Reconnecting a stream must never change the session's model: no
       // modelId is forwarded, so the worker keeps (or restores from the Pi
       // session file) whatever model the session was already using.
-      const client = new WorkerClient(config.codingAgentWorkerUrl());
+      const client = openWorkerClient();
       if (!isSubagentSession) {
         await client.initializeSession({
           userId: user.id,

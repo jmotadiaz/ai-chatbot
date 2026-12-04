@@ -14,12 +14,6 @@ import type { ChangesResult } from "@/components/code/file-browser/types";
 const execFileAsync = promisify(execFile);
 const GIT_OUTPUT_MAX_BUFFER = 10 * 1024 * 1024;
 
-function getProjectFromUrl(url: URL): string {
-  const parts = url.pathname.split("/");
-  // /api/agent/code/[project]/changes
-  return decodeURIComponent(parts[parts.length - 2] ?? "");
-}
-
 async function git(cwd: string, args: string[]): Promise<string> {
   const { stdout } = await execFileAsync("git", args, {
     cwd,
@@ -28,7 +22,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
   return stdout;
 }
 
-export const GET = withAuth(async (_user, req: Request) => {
+export const GET = withAuth<{ project: string }>(async (_user, _req, ctx) => {
   if (!config.codingAgentEnabled()) {
     return new Response("Not found", { status: 404 });
   }
@@ -37,7 +31,7 @@ export const GET = withAuth(async (_user, req: Request) => {
     return new Response("Not found", { status: 404 });
   }
 
-  const project = getProjectFromUrl(new URL(req.url));
+  const { project } = await ctx.params;
   let projectPath: string;
   try {
     projectPath = resolveProjectPath(root, project);

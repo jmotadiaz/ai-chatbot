@@ -10,9 +10,15 @@ import { GET as statusGet } from "@/app/(chat)/api/agent/code/sessions/[sessionI
 const { USER_ID } = vi.hoisted(() => ({ USER_ID: "00000000-0000-0000-0000-00000000a11c" }));
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
   withAuth:
-    (handler: (user: { id: string }, req: Request) => Promise<Response>) =>
-    (req: Request) =>
-      handler({ id: USER_ID }, req),
+    (
+      handler: (
+        user: { id: string },
+        req: Request,
+        ctx: unknown,
+      ) => Promise<Response>,
+    ) =>
+    (req: Request, ctx?: unknown) =>
+      handler({ id: USER_ID }, req, ctx),
 }));
 
 const PROJECT = "ai-chatbot";
@@ -91,6 +97,9 @@ function connectRequest(afterSeq: number) {
 function statusRequest() {
   return new Request(`http://localhost/api/agent/code/sessions/${sessionId}/status`);
 }
+function statusContext() {
+  return { params: Promise.resolve({ sessionId }) };
+}
 function deltas(sse: string): string[] {
   return [...sse.matchAll(/"delta":"(chunk-\d+)"/g)].map((m) => m[1]);
 }
@@ -120,7 +129,7 @@ describe("mid-run reconnect through the Coding Agent routes", () => {
     sessionId = (await createSession({ userId: USER_ID, project: PROJECT })).sessionId;
   });
   it("reports running: true to the status route while the run is active", async () => {
-    const res = await statusGet(statusRequest());
+    const res = await statusGet(statusRequest(), statusContext());
     expect(res.status).toBe(200);
     expect((await res.json()) as { running: boolean }).toEqual({ running: true });
   });
@@ -129,7 +138,7 @@ describe("mid-run reconnect through the Coding Agent routes", () => {
     expect(first.ok).toBe(true);
     const firstSse = await readUntil(first, "chunk-3");
     expect(deltas(firstSse)).toEqual(["chunk-2", "chunk-3"]);
-    const midRun = await statusGet(statusRequest());
+    const midRun = await statusGet(statusRequest(), statusContext());
     expect((await midRun.json()) as { running: boolean }).toEqual({ running: true });
     const second = await connectPost(connectRequest(3));
     expect(second.ok).toBe(true);
@@ -137,7 +146,7 @@ describe("mid-run reconnect through the Coding Agent routes", () => {
     expect(deltas(secondSse)).toEqual(["chunk-4", "chunk-5"]);
     expect(secondSse).toContain('"type":"RUN_FINISHED"');
     expect(connectAfterSeq).toEqual([0, 3]);
-    const finished = await statusGet(statusRequest());
+    const finished = await statusGet(statusRequest(), statusContext());
     expect((await finished.json()) as { running: boolean }).toEqual({ running: false });
   });
 });
