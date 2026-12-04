@@ -15,7 +15,7 @@ import {
   listSessions,
   updateSessionLabel,
 } from "./session-store";
-import { authorizeCodingAgentSession } from "./session-auth";
+import { authorizeCodingAgentSession } from "./bridge/session-auth";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { getDefaultThinkingLevel } from "@/lib/features/foundation-model/config";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";

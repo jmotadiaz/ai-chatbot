@@ -1,9 +1,9 @@
-import { openWorkerClient, authorizeSession } from "@/lib/features/code/bridge";
+import { openWorkerClient, authorizeCodingAgentSession } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
 
 export const POST = withAuth<{ sessionId: string }>(async (user, req, ctx) => {
   const { sessionId } = await ctx.params;
-  const access = await authorizeSession({ userId: user.id, sessionId });
+  const access = await authorizeCodingAgentSession({ userId: user.id, sessionId });
   if (access.outcome !== "owner") {
     return Response.json({ error: "Session not found" }, { status: 404 });
   }

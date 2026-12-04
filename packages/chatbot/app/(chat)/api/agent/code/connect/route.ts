@@ -4,7 +4,7 @@ import { EventType, type BaseEvent } from "@ag-ui/client";
 import { FileTraceSink, isTracingEnabled, runWithTraceContext, getTraceLogger } from "tracing";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
 import { touchSession } from "@/lib/features/code/session-store";
-import { openWorkerClient, authorizeSession } from "@/lib/features/code/bridge";
+import { openWorkerClient, authorizeCodingAgentSession } from "@/lib/features/code/bridge";
 import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 import {
   emitAguiSseEvent,
@@ -82,7 +82,7 @@ export const POST = withAuth(async (user, req) => {
       // One authorization decision: owner, Subagent of an owned parent, or
       // not found. A session with no DB row is only served through a parent
       // the caller owns, and the client's `project` is never trusted for it.
-      const access = await authorizeSession({
+      const access = await authorizeCodingAgentSession({
         userId: user.id,
         sessionId,
         parentSessionId: typeof parentSessionId === "string" ? parentSessionId : undefined,

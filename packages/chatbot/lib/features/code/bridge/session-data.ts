@@ -7,27 +7,17 @@ import type {
   WorkerSkill,
 } from "coding-agent/client";
 import { openWorkerClient } from "./worker";
+import { authorizeCodingAgentSession } from "./session-auth";
 import { isKnownModelId, type ThinkingLevel } from "@/lib/features/foundation-model/config";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { listSessions, touchSession } from "@/lib/features/code/session-store";
-import {
-  authorizeCodingAgentSession as authorizeSession,
-} from "@/lib/features/code/session-auth";
 import { SESSION_PICKER_LIMIT } from "@/lib/features/code/constants";
 import type {
   CodingAgentBootstrap,
   CodingAgentCapabilities,
   SessionSnapshot,
 } from "@/lib/features/code/types";
-/**
- * The fields of a session's DB row the readers consume. The full row the
- * guardian returns (`authorizeSession`) satisfies it structurally.
- */
-interface DbCodingAgentSession {
-  sessionId: string;
-  project: string;
-  modelId: string | null;
-}
+import type { CodingAgentSession } from "@/lib/infrastructure/db/schema";
 
 export const EMPTY_BOOTSTRAP: CodingAgentBootstrap = {
   snapshot: null,
@@ -57,7 +47,7 @@ async function optional<T>(
 }
 
 async function fetchWorkerSessionSnapshot(
-  dbSession: DbCodingAgentSession,
+  dbSession: CodingAgentSession,
 ): Promise<WorkerSessionSnapshot> {
   const client = openWorkerClient();
   return client.getSessionSnapshot({
@@ -92,7 +82,7 @@ export async function loadCodingAgentSnapshot({
   sessionId,
   parentSessionId,
 }: LoadCodingAgentSnapshotArgs): Promise<LoadCodingAgentSnapshotResult> {
-  const access = await authorizeSession({
+  const access = await authorizeCodingAgentSession({
     userId,
     sessionId,
     parentSessionId,
@@ -136,7 +126,7 @@ export async function loadCodingAgentSnapshot({
  * in the catalog, or null otherwise so the UI picks its fallback model.
  */
 export async function loadCodingAgentSessionModel(
-  dbSession: DbCodingAgentSession,
+  dbSession: CodingAgentSession,
 ): Promise<{ modelId: string | null }> {
   const client = openWorkerClient();
   const { model } = await client.getSessionModel({
@@ -158,7 +148,7 @@ export async function loadCodingAgentSessionModel(
  * (`{ thinking }`). `thinking: null` means the worker has no session yet and
  * the UI keeps the catalog default for the selected model.
  */
-export async function loadCodingAgentSessionThinking(dbSession: DbCodingAgentSession): Promise<{
+export async function loadCodingAgentSessionThinking(dbSession: CodingAgentSession): Promise<{
   thinking: { level: string; levels: string[] } | null;
 }> {
   const client = openWorkerClient();
@@ -176,7 +166,7 @@ export async function loadCodingAgentSessionThinking(dbSession: DbCodingAgentSes
  */
 export async function loadCodingAgentSessionSkills(args: {
   userId: string;
-  dbSession: DbCodingAgentSession;
+  dbSession: CodingAgentSession;
 }): Promise<{ skills: WorkerSkill[] }> {
   const { userId, dbSession } = args;
   const client = openWorkerClient();
@@ -195,7 +185,7 @@ export async function loadCodingAgentSessionSkills(args: {
  */
 export async function loadCodingAgentSessionPrompts(args: {
   userId: string;
-  dbSession: DbCodingAgentSession;
+  dbSession: CodingAgentSession;
 }): Promise<{ prompts: PromptSummary[]; sessions: SessionSummary[] }> {
   const { userId, dbSession } = args;
   const client = openWorkerClient();
@@ -224,10 +214,56 @@ export async function loadCodingAgentSessionPrompts(args: {
  * default instead of asking again.
  */
 async function readSessionThinking(
-  dbSession: DbCodingAgentSession,
+  dbSession: CodingAgentSession,
 ): Promise<{ level: ThinkingLevel | null }> {
   const { thinking: loaded } = await loadCodingAgentSessionThinking(dbSession);
   return { level: (loaded?.level as ThinkingLevel | undefined) ?? null };
+}
+
+/** The metadata profile both the bootstrap and the capabilities route read,
+ * before each shapes it into its own envelope. Every field is the degraded
+ * `optional(...)` result: null when its reader failed. */
+interface SessionProfile {
+  model: { modelId: string | null } | null;
+  thinking: { level: ThinkingLevel | null } | null;
+  skills: WorkerSkill[] | null;
+  promptsAndSessions: Awaited<ReturnType<typeof loadCodingAgentSessionPrompts>> | null;
+}
+
+/**
+ * The one profile read shared by `loadCodingAgentBootstrap` and
+ * `loadCodingAgentSessionCapabilities`: model and thinking always run, and
+ * `loadSkillsAndPrompts` decides whether the skills/prompts readers run at
+ * all. The bootstrap passes its materialization gate
+ * (`snapshot.cursor != null`); the capabilities variant passes `true` — it
+ * exists precisely because the client is missing an answer, so materializing
+ * the session is the point (single-flight makes concurrent initializations
+ * safe).
+ */
+async function readSessionProfile(
+  args: { userId: string; sessionId: string; dbSession: CodingAgentSession },
+  loadSkillsAndPrompts: boolean,
+): Promise<SessionProfile> {
+  const { userId, sessionId, dbSession } = args;
+  const [model, thinking, skills, promptsAndSessions] = await Promise.all([
+    optional("model", sessionId, () => loadCodingAgentSessionModel(dbSession)),
+    optional("thinking", sessionId, () => readSessionThinking(dbSession)),
+    loadSkillsAndPrompts
+      ? optional("skills", sessionId, async () => {
+          const { skills: loaded } = await loadCodingAgentSessionSkills({
+            userId,
+            dbSession,
+          });
+          return loaded;
+        })
+      : Promise.resolve(null),
+    loadSkillsAndPrompts
+      ? optional("prompts", sessionId, () =>
+          loadCodingAgentSessionPrompts({ userId, dbSession }),
+        )
+      : Promise.resolve(null),
+  ]);
+  return { model, thinking, skills, promptsAndSessions };
 }
 
 /**
@@ -248,7 +284,7 @@ export async function loadCodingAgentBootstrap(params: {
   sessionId: string;
 }): Promise<CodingAgentBootstrap> {
   const { userId, sessionId } = params;
-  const access = await authorizeSession({ userId, sessionId });
+  const access = await authorizeCodingAgentSession({ userId, sessionId });
   if (access.outcome !== "owner") return EMPTY_BOOTSTRAP;
   const dbSession = access.session;
 
@@ -257,27 +293,14 @@ export async function loadCodingAgentBootstrap(params: {
   );
   // A brand-new session not yet materialized in the worker has cursor === null;
   // getSessionSkills / getSessionPrompts require an active registry entry and
-  // throw "Session not found" otherwise.
+  // throw "Session not found" otherwise, so the profile read gates those two
+  // readers on materialization.
   const isSessionMaterialized = snapshot?.cursor != null;
 
-  const [model, thinking, skills, promptsAndSessions] = await Promise.all([
-    optional("model", sessionId, () => loadCodingAgentSessionModel(dbSession)),
-    optional("thinking", sessionId, () => readSessionThinking(dbSession)),
-    isSessionMaterialized
-      ? optional("skills", sessionId, async () => {
-          const { skills: loaded } = await loadCodingAgentSessionSkills({
-            userId,
-            dbSession,
-          });
-          return loaded;
-        })
-      : Promise.resolve(null),
-    isSessionMaterialized
-      ? optional("prompts", sessionId, () =>
-          loadCodingAgentSessionPrompts({ userId, dbSession }),
-        )
-      : Promise.resolve(null),
-  ]);
+  const { model, thinking, skills, promptsAndSessions } = await readSessionProfile(
+    { userId, sessionId, dbSession },
+    isSessionMaterialized,
+  );
 
   // Recording the visit must never be the reason a page fails to render.
   await optional("touch", sessionId, () => touchSession({ userId, sessionId }));
@@ -311,24 +334,14 @@ export async function loadCodingAgentSessionCapabilities(params: {
   sessionId: string;
 }): Promise<CodingAgentCapabilities | null> {
   const { userId, sessionId } = params;
-  const access = await authorizeSession({ userId, sessionId });
+  const access = await authorizeCodingAgentSession({ userId, sessionId });
   if (access.outcome !== "owner") return null;
   const dbSession = access.session;
 
-  const [model, thinking, skills, promptsAndSessions] = await Promise.all([
-    optional("model", sessionId, () => loadCodingAgentSessionModel(dbSession)),
-    optional("thinking", sessionId, () => readSessionThinking(dbSession)),
-    optional("skills", sessionId, async () => {
-      const { skills: loaded } = await loadCodingAgentSessionSkills({
-        userId,
-        dbSession,
-      });
-      return loaded;
-    }),
-    optional("prompts", sessionId, () =>
-      loadCodingAgentSessionPrompts({ userId, dbSession }),
-    ),
-  ]);
+  const { model, thinking, skills, promptsAndSessions } = await readSessionProfile(
+    { userId, sessionId, dbSession },
+    true,
+  );
 
   return {
     model,

@@ -5,9 +5,9 @@
  * Everything the 21 `/api/agent/code` routes and `actions.ts` used to resolve
  * on their own lives here:
  *
- * - `authorizeSession` — the one ownership decision for a session (owner,
- *   Subagent of an owned parent, or not found), with the owner's DB row
- *   riding along.
+ * - `authorizeCodingAgentSession` — the one ownership decision for a session
+ *   (owner, Subagent of an owned parent, or not found), with the owner's DB
+ *   row riding along.
  * - `openWorkerClient` — the one construction of the worker client.
  * - `resolveRunRequest` / `labelFromFirstPrompt` — what a run needs before it
  *   reaches the worker, decided once.
@@ -22,15 +22,13 @@
  *   (follow-up, steer, clear-queue, cancel).
  */
 export { openWorkerClient } from "./worker";
-export {
-  authorizeCodingAgentSession as authorizeSession,
-  type CodingAgentSessionAccess,
-} from "@/lib/features/code/session-auth";
+export { authorizeCodingAgentSession, type CodingAgentSessionAccess } from "./session-auth";
 export {
   resolveRunRequest,
   labelFromFirstPrompt,
   type ResolvedRunRequest,
-} from "./run-request";export {
+} from "./run-request";
+export {
   EMPTY_BOOTSTRAP,
   loadCodingAgentSnapshot,
   loadCodingAgentBootstrap,
