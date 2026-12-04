@@ -195,8 +195,8 @@ Part of the Coding Agent Client that renders and manages the state of Coding Age
 _Avoid_: agent components
 
 **Coding Agent Bridge**:
-Part of the Coding Agent Client that transports AG-UI events between the Coding Agent Worker and the Coding Agent UI: API routes and stream relay.
-_Avoid_: relay, proxy
+Server-side half of the Coding Agent Client: it authorizes access to Coding Agent Sessions and their Subagents, persists them, and transports AG-UI events between the Coding Agent Worker and the Coding Agent UI (API routes, stream relay and session bootstrap) (ADR 0018).
+_Avoid_: relay, proxy, BFF
 
 **Coding Agent Session**:
 Session managed by the Coding Agent Worker and exposed to the user through the Coding Agent Client: the sum of its Turns, with state between them.
