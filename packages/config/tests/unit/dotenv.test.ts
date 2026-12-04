@@ -97,4 +97,19 @@ describe("resolveDotenvSecrets", () => {
     expect(secrets.postgresPassword).toBe("verify_password");
     expect(secrets.authSecret).toBeDefined();
   });
+
+  it("falls back to verify placeholders inside Vitest even when NODE_ENV=production is inherited", () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    try {
+      const missingEnvPath = path.join(tmpDir, "missing.env");
+      const secrets = resolveDotenvSecrets("dev", { envPath: missingEnvPath });
+      expect(secrets.postgresUser).toBe("verify_user");
+      expect(secrets.postgresPassword).toBe("verify_password");
+    } finally {
+      if (prevNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prevNodeEnv;
+    }
+  });
 });

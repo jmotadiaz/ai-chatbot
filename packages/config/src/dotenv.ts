@@ -52,9 +52,9 @@ function isTestRunner(): boolean {
   return argv.some((arg) => {
     const normalized = String(arg).replace(/\\/g, "/");
     return (
-      /(^|\/)vitest(\.mjs|\.js)?$/.test(normalized) ||
+      /(^|\/)vitest(\/|\.mjs|\.js|$)/.test(normalized) ||
       normalized.includes("@playwright/test") ||
-      /(^|\/)playwright(\.mjs|\.js)?$/.test(normalized)
+      /(^|\/)playwright(\/|\.mjs|\.js|$)/.test(normalized)
     );
   });
 }
@@ -64,6 +64,7 @@ function isVerifyOrTestMode(): boolean {
   if (typeof process !== "undefined") {
     if (process.env?.NEXT_CLI_VERIFY === "1") return true;
     if (process.env?.NODE_ENV === "test") return true;
+    if (process.env?.VITEST === "true") return true;
     if (isTestRunner()) return true;
   }
   return false;
