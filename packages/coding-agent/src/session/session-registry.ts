@@ -30,6 +30,13 @@ type MakeCreateRuntime = typeof defaultMakeCreateRuntime;
 
 export class SessionRegistry {
   private sessions = new Map<string, SessionEntry>();
+  /**
+   * In-flight cold resolves (disk load + runtime create) keyed by sessionId.
+   * The run route, connect and the metadata readers can hit the same cold
+   * session at nearly the same time; without this, each caller builds its own
+   * Pi runtime and the loser is overwritten in `sessions` and never released.
+   */
+  private inflightResolves = new Map<string, { project: string; promise: Promise<SessionEntry> }>();
   private readonly makeCreateRuntime: MakeCreateRuntime;
   private readonly injectedRuntimeConfig: WorkerRuntimeConfig;
 
@@ -175,6 +182,32 @@ export class SessionRegistry {
       return existing;
     }
 
+    // Single-flight over the cold path. The first caller owns it; concurrent
+    // callers for the same session await its result instead of racing to
+    // create a second runtime. A failure rejects every waiter with the same
+    // error and the `finally` guarantees the map never retains the entry.
+    if (options.sessionId) {
+      const inflight = this.inflightResolves.get(options.sessionId);
+      if (inflight && inflight.project === options.project) {
+        log.info("session.resolve_inflight_join", { sessionId: options.sessionId });
+        return inflight.promise;
+      }
+      const promise = this.resolveColdEntry(options).finally(() => {
+        this.inflightResolves.delete(options.sessionId!);
+      });
+      this.inflightResolves.set(options.sessionId, { project: options.project, promise });
+      return promise;
+    }
+
+    // No sessionId: each caller generates its own id, so there is nothing to
+    // dedupe — every call is its own new session.
+    return this.resolveColdEntry(options);
+  }
+
+  /** Cold path of `resolveSessionEntry`: disk load, then a fresh create. */
+  private async resolveColdEntry(options: GetOrCreateSessionOptions): Promise<SessionEntry> {
+    const log = getTraceLogger("worker");
+
     if (options.sessionId) {
       const loaded = await this.loadSessionFromDisk(
         options.sessionId,
@@ -217,6 +250,16 @@ export class SessionRegistry {
       sessionManager,
     });
     stop();
+
+    // Loser guard: a direct `loadSessionFromDisk` (snapshot/messages readers)
+    // may have registered an entry for this session while our runtime was
+    // being built. Release the runtime we just built instead of abandoning it.
+    const raced = this.sessions.get(sessionId);
+    if (raced) {
+      log.info("session.create_race_loser_released", { sessionId });
+      runtime.session.dispose();
+      return raced;
+    }
 
     const entry: SessionEntry = {
       sessionId,
