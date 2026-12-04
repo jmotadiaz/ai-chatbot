@@ -1,8 +1,6 @@
 import "server-only";
 import { openWorkerClient } from "./worker";
-import {
-  authorizeCodingAgentSession as authorizeSession,
-} from "@/lib/features/code/session-auth";
+import { authorizeCodingAgentSession } from "./session-auth";
 import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
 
 /**
@@ -44,7 +42,7 @@ export async function handleQueuePost(
     }
     text = body.text;
   }
-  const access = await authorizeSession({ userId, sessionId: body.sessionId });
+  const access = await authorizeCodingAgentSession({ userId, sessionId: body.sessionId });
   if (access.outcome !== "owner") {
     return new Response("Session not found", { status: 404 });
   }

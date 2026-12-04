@@ -8,7 +8,7 @@ import {
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
 import {
   openWorkerClient,
-  authorizeSession,
+  authorizeCodingAgentSession,
   resolveRunRequest,
   labelFromFirstPrompt,
 } from "@/lib/features/code/bridge";
@@ -114,7 +114,7 @@ export const POST = withAuth(async (user, req) => {
         messageCount: messages.length,
       });
 
-      const access = await authorizeSession({ userId: user.id, sessionId });
+      const access = await authorizeCodingAgentSession({ userId: user.id, sessionId });
       log.info("db.lookup", {
         found: access.outcome !== "not-found",
         sessionId,
