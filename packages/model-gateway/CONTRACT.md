@@ -99,7 +99,6 @@ They are accepted as `model` in the LiteLLM routes and are re-pointed in
 | `mimo-flash` | `MiMo V2.6 Flash` |
 | `mimo-pro` | `MiMo V2.6 Pro` |
 | `meta-muse-spark` | `Muse Spark 1.3` |
-| `free` | `Beam Free` |
 
 There is no `deepseek-pro` alias because the Gateway does not declare a Pro tier
 for Deepseek (only `deepseek-v4.1-flash`).

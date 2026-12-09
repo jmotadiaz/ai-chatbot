@@ -25,10 +25,10 @@ CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 # alphabetical (case-insensitive). It is independent of the `model_list` order.
 INVOCABLE_IDS = [
     "Deepseek v4.1 Flash",
-    "Beam Free",
     "Claude Haiku",
     "Gemini 4 Carbon",
     "Gemini 4 Hydrogen",
+    "Gemini 4 Neon",
     "GLM 5.3",
     "GLM 5.3 Flash",
     "GLM 5.4",
@@ -38,8 +38,8 @@ INVOCABLE_IDS = [
     "Kimi K3.1 Pro",
     "MiMo V2.6 Flash",
     "MiMo V2.6 Pro",
-    "MiniMax M3",
     "MiniMax M3.1 Flash",
+    "MiniMax M4",
     "Muse Spark 1.3",
     "Qwen 3.8 Flash",
     "Qwen4 Max",
@@ -67,7 +67,6 @@ MODEL_ALIASES = {
     "mimo-flash": "MiMo V2.6 Flash",
     "mimo-pro": "MiMo V2.6 Pro",
     "meta-muse-spark": "Muse Spark 1.3",
-    "free": "Beam Free",
 }
 
 ENTRY_KEYS = {
@@ -184,6 +183,7 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
         "Hy4 flash": {"input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
         "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
+        "MiniMax M4": {"input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
     }
     costs = {m["id"]: m["cost"] for m in catalog["models"]}
@@ -196,12 +196,12 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     # retention" per model): `0 days` is zero-retention, `30 days` and `Not
     # ZDR` are not. Free tiers are in both groups — never infer this from cost.
     retained = {
-        "Beam Free", "Claude Haiku", "Muse Spark 1.3",
+        "Claude Haiku", "Muse Spark 1.3",
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash", "GLM 5.4",
         "Hy4", "Hy4 flash", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
-        "MiMo V2.6 Pro", "MiniMax M3", "MiniMax M3.1 Flash", "Qwen 3.8 Flash",
+        "MiMo V2.6 Pro", "MiniMax M3.1 Flash", "MiniMax M4", "Qwen 3.8 Flash",
         "Qwen4 Max", "Step 5",
     }
     go_ids = {
@@ -226,9 +226,33 @@ def test_minimax_m31_flash_is_no_longer_free(catalog):
     assert model["cost"] == {"input": 0.15, "output": 0.6, "cacheRead": 0.015, "cacheWrite": 0}
 
 
-def test_beam_free_is_free(catalog):
-    model = next(m for m in catalog["models"] if m["id"] == "Beam Free")
-    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+def test_minimax_m4_matches_opencode_go_metadata(catalog, config):
+    # MiniMax M3 was replaced by M4 on the recommended chat-completions
+    # endpoint (`openai/minimax-m4`, api_base /v1), not the old anthropic one.
+    params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
+    assert params["MiniMax M4"]["model"] == "openai/minimax-m4"
+    assert params["MiniMax M4"]["api_base"] == "https://opencode.ai/zen/go/v1"
+    assert "MiniMax M3" not in params
+
+    model = next(m for m in catalog["models"] if m["id"] == "MiniMax M4")
+    assert model["company"] == "minimax"
+    assert model["isDefault"] is False
+    # 1M provider window → the 400k cap; 262144 is the provider output cap.
+    assert model["contextWindow"] == 400000
+    assert model["maxTokens"] == 262144
+    assert model["reasoning"] is True
+    assert model["thinkingLevels"] == ["low", "medium", "high", "xhigh", "max"]
+    assert model["defaultThinkingLevel"] == "max"
+    assert model["supportedFiles"] == ["img"]
+    assert model["supportedOutput"] == ["text"]
+    # Go privacy table: 0 days, corroborated by `go.zdr: true`.
+    assert model["zeroDataRetention"] is True
+    # OpenCode Go rates: $0.80 input / $3.10 output / $0.05 cache read.
+    assert model["cost"] == {"input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0}
+    # The upstream declares no temperature/top_p/top_k support: no defaults.
+    assert model["temperature"] is None
+    assert model["topP"] is None
+    assert model["topK"] is None
 
 
 def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
@@ -237,8 +261,8 @@ def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
     # like the other vendorless entries.
     assert model["company"] == "opencode"
     assert model["isDefault"] is False
-    # Free tier on OpenCode Go: the same 400k cap as Beam Free (half of the 1M
-    # window, see the budget policy in `config.yaml`).
+    # Free tier on OpenCode Go: the same 400k cap as other 1M-window models
+    # (half of the provider window, see the budget policy in `config.yaml`).
     assert model["contextWindow"] == 400000
     assert model["maxTokens"] == 65536
     assert model["reasoning"] is True
@@ -251,7 +275,7 @@ def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
     assert model["supportedOutput"] == ["text"]
     # Go docs ("No data training") and the models endpoint (`zdr: true`).
     assert model["zeroDataRetention"] is True
-    # Free for a limited time, like Beam Free.
+    # Free for a limited time.
     assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
     # The model does not declare temperature/top_p/top_k: no sampling default.
     assert model["temperature"] is None
@@ -398,6 +422,23 @@ def test_gemini_4_carbon_is_a_user_invocable_ai_studio_model(catalog):
     assert model["zeroDataRetention"] is False
 
 
+def test_gemini_4_neon_is_a_user_invocable_ai_studio_model(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Neon")
+    assert model["company"] == "google"
+    assert model["isDefault"] is False
+    assert model["contextWindow"] == 160000
+    assert model["maxTokens"] == 65536
+    assert model["reasoning"] is True
+    assert model["thinkingLevels"] == ["low", "medium", "high"]
+    assert model["defaultThinkingLevel"] == "high"
+    assert model["supportedFiles"] == ["img", "pdf"]
+    assert model["supportedOutput"] == ["text"]
+    assert model["zeroDataRetention"] is False
+    assert model["temperature"] is None
+    assert model["topP"] is None
+    assert model["topK"] is None
+
+
 def test_thinking_levels_derived_and_defaults_supported(catalog):
     hy4 = next(m for m in catalog["models"] if m["id"] == "Hy4")
     assert hy4["thinkingLevels"] == ["off", "high"]
@@ -439,8 +480,8 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     params = {m["model_name"]: m["litellm_params"]["model"] for m in config["model_list"]}
     # MiniMax M3.1 Flash is no longer free: the `-free` slug disappeared.
     assert params["MiniMax M3.1 Flash"] == "openai/minimax-m3.1-flash"
-    # Beam Free is free on OpenCode Go (slug `beam-free`).
-    assert params["Beam Free"] == "openai/beam-free"
+    # M4 replaces M3 on the recommended chat-completions endpoint.
+    assert params["MiniMax M4"] == "openai/minimax-m4"
     # Kimi K3.1 Pro replaces Kimi K3 on the same OpenAI-compatible endpoint.
     assert params["Kimi K3.1 Pro"] == "openai/kimi-k3.1-pro"
     # OpenCode Go serves Muse Spark only through /v1/responses: the
@@ -459,21 +500,16 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["GLM 5.4"] == "openai/glm-5.4"
 
 
-def test_free_default_contract_is_beam_free_on_opencode_go(config):
-    # The free contract reuses the free picker model (zero cost) so evals and
-    # smoke runs do not depend on a second provider credential.
+def test_free_default_contract_is_beam_contributor_on_opencode_go(config):
+    # Beam Free is gone (the upstream `beam-free` slug was retired): the free
+    # contract moves to its free successor so evals and smoke runs keep their
+    # zero-cost upstream without a second provider credential.
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
     free = params["free-default"]
-    assert free["model"] == "openai/beam-free"
+    assert free["model"] == "openai/beam-contributor"
     assert free["api_base"] == "https://opencode.ai/zen/go/v1"
     assert free["api_key"] == "os.environ/OPENCODE_API_KEY"
-    # It is the same upstream as the picker entry, so the two cannot drift.
-    picker = params["Beam Free"]
-    assert (free["model"], free["api_base"], free["api_key"]) == (
-        picker["model"],
-        picker["api_base"],
-        picker["api_key"],
-    )
+    assert "Beam Free" not in params
 
 
 # --- default contract entry metadata --------------------------------------
@@ -485,9 +521,9 @@ def test_free_default_entry_matches_its_upstream_metadata(config):
     )
     assert entry["company"] == "reflection"
     assert entry["reasoning"] is True
-    # Beam Free is free: the contract must not introduce a cost for evals.
+    # Beam Contributor is free: the contract must not introduce a cost for evals.
     assert entry["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
-    # Same disclosure as the picker entry: the provider is NOT zero-retention.
+    # `go.zdr: false` and `training: true` upstream: NOT zero-retention.
     assert entry["zeroDataRetention"] is False
 
 
@@ -531,11 +567,12 @@ def test_gemini_models_route_through_the_expected_provider(config):
     assert image["model"] == "gemini/gemini-3.1-flash-lite-image"
     assert image["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
     assert "api_base" not in image
-    # Gemini 4 Carbon and Hydrogen go to Google AI Studio: the `gemini/`
+    # Gemini 4 Carbon, Hydrogen and Neon go to Google AI Studio: the `gemini/`
     # provider with the Google Generative AI key and no custom api_base, so
     # the slugs resolve through the Generative Language API directly.
     for name, slug in (("Gemini 4 Carbon", "gemini-4-carbon"),
-                       ("Gemini 4 Hydrogen", "gemini-4-hydrogen")):
+                       ("Gemini 4 Hydrogen", "gemini-4-hydrogen"),
+                       ("Gemini 4 Neon", "gemini-4-neon")):
         model = params[name]
         assert model["model"] == f"gemini/{slug}"
         assert model["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
@@ -553,7 +590,7 @@ def test_flash_default_routes_to_deepseek_flash_with_minimum_reasoning(config):
         m for m in build_catalog(copy.deepcopy(config), include_internal=True)["models"]
         if m["id"] == "flash-default"
     )
-    # Deepseek on OpenCode Go is zero-retention, unlike the previous Beam Free.
+    # Deepseek on OpenCode Go is zero-retention, unlike the free contract.
     assert flash_entry["zeroDataRetention"] is True
     assert flash_entry["company"] == "deepseek"
 
