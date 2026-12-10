@@ -33,16 +33,18 @@ vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
     hasPreviousMessage: false,
   }),
 }));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({
-    skills: [
-      { name: "code-review", description: "Review code changes" },
-      { name: "find-docs", description: "Find current documentation" },
-    ],
-    isLoading: false,
-    error: null,
-  }),
-}));
+import {
+  IDLE_SESSION_CAPABILITIES,
+  type SessionCapabilities,
+} from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
+
+const capabilities: SessionCapabilities = {
+  ...IDLE_SESSION_CAPABILITIES,
+  skills: [
+    { name: "code-review", description: "Review code changes" },
+    { name: "find-docs", description: "Find current documentation" },
+  ],
+};
 vi.mock("@/components/code/agent-conversation", () => ({
   AgentConversation: () => null,
 }));
@@ -69,7 +71,7 @@ afterEach(() => {
 });
 
 const renderChat = () =>
-  render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />);
+  render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
 
 describe("AgentCodeChat cancel", () => {
   it("cancels the running turn when the loading submit button is clicked", () => {

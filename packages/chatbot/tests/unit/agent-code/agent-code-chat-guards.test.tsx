@@ -3,6 +3,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
 import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
+import {
+  IDLE_SESSION_CAPABILITIES,
+  type SessionCapabilities,
+} from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 
 const mocks = vi.hoisted(() => ({
   cancel: vi.fn((): Promise<string | null> => Promise.resolve(null)),
@@ -37,27 +41,6 @@ vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
     refinePrompt: vi.fn(),
     undo: vi.fn(),
     hasPreviousMessage: false,
-  }),
-}));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({
-    skills: [],
-    isLoading: false,
-    error: null,
-  }),
-}));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-prompts", () => ({
-  useCodingAgentPrompts: () => ({
-    prompts: [],
-    sessions: [],
-    isLoading: false,
-    error: null,
-  }),
-}));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-session-thinking-level", () => ({
-  useCodingAgentSessionThinkingLevel: () => ({
-    level: "low",
-    setLevel: vi.fn(),
   }),
 }));
 vi.mock("@/components/code/agent-conversation", () => ({
@@ -98,13 +81,19 @@ afterEach(() => {
   mocks.hookResult.pendingQueues = { steering: [], followUp: [] };
 });
 
+const capabilities: SessionCapabilities = {
+  ...IDLE_SESSION_CAPABILITIES,
+  level: "low",
+  setLevel: () => {},
+};
+
 const modelThinking = new Map([
   ["m", { levels: ["low", "high"] as ("low" | "high")[], defaultLevel: "low" as const }],
 ]);
 
 const renderChat = () =>
   render(
-    <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={modelThinking} />,
+    <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={modelThinking} capabilities={capabilities} />,
   );
 
 const isDisabled = (el: Element | null) =>

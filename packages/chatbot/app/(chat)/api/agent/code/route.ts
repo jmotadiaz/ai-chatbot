@@ -1,5 +1,3 @@
-import { config } from "config";
-import { WorkerClient } from "coding-agent/client";
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import {
   FileTraceSink,
@@ -7,25 +5,20 @@ import {
   runWithTraceContext,
   getTraceLogger,
 } from "tracing";
-import {
-  getDefaultThinkingLevel,
-  isKnownModelId,
-  isThinkingLevel,
-} from "@/lib/features/foundation-model/config";
-import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
+import {
+  openWorkerClient,
+  authorizeCodingAgentSession,
+  resolveRunRequest,
+  labelFromFirstPrompt,
+} from "@/lib/features/code/bridge";
 import {
   emitAguiSseEvent,
   relayLoggedAguiNdjsonToSse,
   type RelaySummary,
 } from "@/lib/features/code/agui-stream-relay";
-import {
-  getSession,
-  touchSession,
-  updateSessionLabel,
-} from "@/lib/features/code/session-store";
+import { touchSession, updateSessionLabel } from "@/lib/features/code/session-store";
 import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
-import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import {
   promptTextFromContent,
   stripNonTailAttachmentData,
@@ -61,19 +54,16 @@ export const POST = withAuth(async (user, req) => {
     );
   }
 
-  // The reasoning control is lazy like the model picker: the level the UI is
-  // showing travels with the prompt. Only when the client sends nothing (an
-  // older client, or a run started elsewhere) do we fall back to the model's
-  // catalog default.
+  // The effective thinking level and the catalog-accepted model are decided
+  // in one place (`resolveRunRequest`), shared with the detached initial run
+  // in `actions.ts`.
   const requestedThinkingLevel =
     context.find((c) => c.description === "thinkingLevel")?.value ??
     forwardedProps.thinkingLevel;
-  const catalog = await fetchPublicModelCatalog();
-  const thinkingLevel = isThinkingLevel(requestedThinkingLevel)
-    ? requestedThinkingLevel
-    : isKnownModelId(catalog, modelId)
-      ? getDefaultThinkingLevel(catalog, modelId)
-      : undefined;
+  const { piModelId, thinkingLevel } = await resolveRunRequest({
+    modelId,
+    requestedThinkingLevel,
+  });
 
   if (!project) {
     return new Response(
@@ -124,22 +114,22 @@ export const POST = withAuth(async (user, req) => {
         messageCount: messages.length,
       });
 
-      const dbSession = await getSession({ userId: user.id, sessionId });
-      log.info("db.lookup", { found: !!dbSession, sessionId });
-      if (!dbSession) {
+      const access = await authorizeCodingAgentSession({ userId: user.id, sessionId });
+      log.info("db.lookup", {
+        found: access.outcome !== "not-found",
+        sessionId,
+      });
+      if (access.outcome !== "owner") {
         await closeSink();
         return new Response("Session not found", { status: 404 });
       }
-      if (dbSession.project !== project) {
+      if (access.project !== project) {
         await closeSink();
         return new Response("Session project mismatch", { status: 400 });
       }
 
-      const client = new WorkerClient(config.codingAgentWorkerUrl());
+      const client = openWorkerClient();
 
-      // Single Gateway provider: Pi's id is the catalog id, validated
-      // at runtime (a retired id is not sent to the worker).
-      const piModelId = isKnownModelId(catalog, modelId) ? modelId : undefined;
       log.info("model.mapping", { from: modelId, to: piModelId });
 
       const initStop = log.startTimer("worker.initialize");
@@ -150,7 +140,7 @@ export const POST = withAuth(async (user, req) => {
           userId: user.id,
           sessionId,
           project,
-          modelId: piModelId ?? undefined,
+          modelId: piModelId,
           _traceRunId: runId,
         });
         initStop();
@@ -162,7 +152,7 @@ export const POST = withAuth(async (user, req) => {
           sessionId,
           prompt,
           messages: stripNonTailAttachmentData(messages),
-          modelId: piModelId ?? undefined,
+          modelId: piModelId,
           thinkingLevel,
           branchFromMessageId,
           _traceRunId: runId,
@@ -182,13 +172,12 @@ export const POST = withAuth(async (user, req) => {
       await touchSession({ userId: user.id, sessionId });
 
       // Save first user message as session label (if not already set)
-      if (!dbSession.label) {
+      if (!access.session.label) {
         const firstUserMsg = messages.find((m) => m.role === "user");
-        const label = parseLeadingSkillCommands(
+        const finalLabel = labelFromFirstPrompt(
           promptTextFromContent(firstUserMsg?.content),
-        ).text.trim();
-        if (label) {
-          const finalLabel = label.split("\n")[0]!.slice(0, 80);
+        );
+        if (finalLabel) {
           await updateSessionLabel({
             userId: user.id,
             sessionId,

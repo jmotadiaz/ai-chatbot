@@ -2,6 +2,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitForElementToBeRemoved } from "@testing-library/react";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
+import {
+  IDLE_SESSION_CAPABILITIES,
+} from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 
 const mocks = vi.hoisted(() => ({
   promptsResult: {
@@ -35,6 +38,12 @@ vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
     cancel: undefined as unknown as () => Promise<void>,
   }),
 }));
+const capabilities = {
+  ...IDLE_SESSION_CAPABILITIES,
+  prompts: mocks.promptsResult.prompts,
+  sessions: mocks.promptsResult.sessions,
+};
+
 vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
   usePromptRefiner: () => ({
     isLoadingRefinedPrompt: false,
@@ -42,12 +51,6 @@ vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
     undo: vi.fn(),
     hasPreviousMessage: false,
   }),
-}));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({ skills: [], isLoading: false, error: null }),
-}));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-prompts", () => ({
-  useCodingAgentPrompts: () => mocks.promptsResult,
 }));
 vi.mock("@/components/code/agent-conversation", () => ({
   AgentConversation: () => null,
@@ -76,7 +79,7 @@ afterEach(() => {
 
 describe("AgentCodeChat prompt modal", () => {
   it("passes the labeled sessions into the session select of the prompt form", async () => {
-    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />);
+    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
 
     // The dropdown popup opens via startTransition: use async queries
     // (findBy*) instead of getBy* to wait for the flush.
@@ -92,7 +95,7 @@ describe("AgentCodeChat prompt modal", () => {
   });
 
   it("keeps the dropdown open when the prompt modal is cancelled", async () => {
-    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />);
+    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
 
     fireEvent.click(screen.getByLabelText("Select skills"));
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
@@ -116,7 +119,7 @@ describe("AgentCodeChat prompt modal", () => {
         json: async () => ({ text: "resolved text" }),
       })),
     );
-    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />);
+    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
 
     fireEvent.click(screen.getByLabelText("Select skills"));
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));

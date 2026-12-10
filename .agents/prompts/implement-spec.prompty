@@ -1,57 +1,57 @@
 ---
-# `kind: model` inputs are populated from the live Gateway catalog by the chat
-# UI; never pin model ids here (see writing-prompties/SKILL.md).
+# Los inputs `kind: model` se rellenan desde el catálogo vivo del Gateway en la UI;
+# no fijes IDs de modelos aquí (ver writing-prompties/SKILL.md).
 name: implement-spec
-description: Implementa una spec en una rama feat nueva, delegando la implementación y la revisión a subagentes con los modelos elegidos
+description: Implementa una spec en una rama feat nueva delegando implementación y revisión a subagentes
 inputs:
   - name: spec
     kind: string
-    description: Spec a implementar (ruta o referencia de issue); déjala vacía para usar la spec que ya está en la conversación
+    description: Ruta o referencia de la spec (vacío para usar la de la conversación)
     required: false
     placeholder: .scratch/<feature-slug>/spec.md
   - name: branch_name
     kind: string
-    description: Rama feat nueva para el trabajo; déjala vacía para que el agente cree una
+    description: Nombre de la rama feat (vacío para generarlo automáticamente)
     required: false
     placeholder: feat/<spec-slug>
   - name: implementer
     kind: model
-    description: Modelo para los subagentes implementadores
+    description: Modelo para subagentes implementadores
     required: true
-    placeholder: Model id from /v1/models/catalog
+    placeholder: ID de modelo de /v1/models/catalog
   - name: reviewer
     kind: model
-    description: Modelo para los subagentes de revisión
+    description: Modelo para subagentes revisores
     required: true
-    placeholder: Model id from /v1/models/catalog
+    placeholder: ID de modelo de /v1/models/catalog
 ---
 
 /skill:implement-spec
 {% if spec %}
 ## Spec
 
-Implementa la spec de `{{ spec }}` junto con sus tickets. Lee primero la spec y los tickets: los tickets forman un grafo de tareas con una frontera de trabajo listo, no una lista lineal de pasos.
+Implementa `{{ spec }}` y sus tickets como un grafo de tareas con frontera de trabajo listo, no como pasos secuenciales.
 {% endif %}
 
 ## Rama — obligatorio
 
 {% if branch_name %}
-- Antes de tocar código, crea una **rama nueva** llamada `{{ branch_name }}` desde la rama por defecto del repositorio (`main`) y haz todo el desarrollo ahí.
+- Crea la rama `{{ branch_name }}` desde `main` antes de tocar código y trabaja ahí.
 {% else %}
-- Antes de tocar código, crea una **rama nueva** desde la rama por defecto del repositorio (`main`) y haz todo el desarrollo ahí. Elige un nombre descriptivo (por ejemplo `feat/<slug>`).
+- Crea una rama nueva desde `main` (p. ej. `feat/<slug>`) antes de tocar código y trabaja ahí.
 {% endif %}
-- Al terminar el trabajo **no abras un PR**: deja la rama lista y para. El operador probará el trabajo en local y abrirá el PR manualmente.
+- **No abras un PR**: al terminar, deja la rama lista y para.
 
-## Modelos de subagentes — obligatorio
+## Subagentes — obligatorio
 
-Pasa siempre el parámetro `model` en cada llamada a `subagent`; un subagente nunca debe heredar el modelo de la sesión por omisión.
-
-- Subagentes implementadores (implementación de tickets, resolución de merges/conflictos, exploración): `model: "model-gateway/{{ implementer }}"`
-- Subagentes revisores (los dos subagentes de `/code-review` — Standards y Spec — y cualquier otro subagente de revisión o auditoría): `model: "model-gateway/{{ reviewer }}"`
-
-## Subagent execution discipline
-
-Include these two rules verbatim in every subagent `task` prompt:
-
-- **Batch independent tool calls**: issue independent reads, searches, and inspections in the same assistant turn rather than one tool call per turn.
-- **Avoid redundant verification**: do not re-run `pnpm verify:fast` (or other full verification suites) after docs-only edits, staging, or committing once code verification has already passed.
+- **Modelos** (pasa siempre `model`, nunca heredes):
+  - Implementadores, merges y exploración: `model: "model-gateway/{{ implementer }}"`
+  - Revisores (`/code-review` y auditorías): `model: "model-gateway/{{ reviewer }}"`
+- **Ámbito de verificación**:
+  - **Implementadores (worktrees)**: solo checks del paquete tocado (`pnpm --filter <pkg> test:unit`, `lint`, `type:check`). Nunca `test:e2e`, `test:infra` ni `verify:full` (comparten puertos únicos `:3001`, `:3017`, `:4001`, `:5434`).
+  - **Revisores**: solo lectura; sin editar archivos ni correr tests.
+  - **Orquestador (rama integrada)**: corre `pnpm verify:fast` / `verify:full` **una sola vez** al integrar todos los tickets (y solo otra vez si los fixes de revisión cambian código).
+- **Incluye estas reglas en cada `task` de subagente**:
+  - Agrupa lecturas, búsquedas e inspecciones independientes en el mismo turno.
+  - En worktrees, corre solo los checks del paquete tocado; nunca `test:e2e`, `test:infra` ni `verify:full`.
+  - Redirige verificaciones largas a un log imprimiendo el exit code (`cmd > /tmp/verify.log 2>&1; echo "EXIT=$?"`) en vez de encadenar `| tail`/`| grep`, y no repitas la verificación tras cambios solo de docs, staging o commits si el código ya pasó.

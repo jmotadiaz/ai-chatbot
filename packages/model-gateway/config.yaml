@@ -60,9 +60,6 @@ router_settings:
     meta-muse-spark:
       model: Muse Spark 1.3
       hidden: true
-    free:
-      model: Beam Free
-      hidden: true
 
 model_list:
   # ---------- 20 user_invocable: true models (model selector) --------------
@@ -133,34 +130,6 @@ model_list:
       zero_data_retention: true
       default_temperature: 1
       default_top_p: 0.95
-      default_top_k: null
-
-  # Beam Free — free for a limited time on OpenCode Go (limited regions).
-  # It goes through the OpenAI-compatible endpoint (not anthropic-messages) and
-  # the provider declares "Not used" / 30 days (no zero-retention).
-  - model_name: Beam Free
-    litellm_params:
-      model: openai/beam-free
-      api_base: https://opencode.ai/zen/go/v1
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: reflection
-      context_window: 400000
-      max_output_tokens: 131072
-      input_cost_per_token: 0
-      output_cost_per_token: 0
-      cache_read_input_token_cost: 0
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: ["low", "medium", "high", "xhigh", "max"]
-      default_thinking_level: "high"
-      supported_files: []
-      supported_output: [text]
-      zero_data_retention: false
-      default_temperature: null
-      default_top_p: null
       default_top_k: null
 
   - model_name: Claude Haiku
@@ -236,6 +205,39 @@ model_list:
   - model_name: Gemini 4 Hydrogen
     litellm_params:
       model: gemini/gemini-4-hydrogen
+      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: google
+      context_window: 160000
+      max_output_tokens: 65536
+      input_cost_per_token: 1.25e-6
+      output_cost_per_token: 1.0e-5
+      cache_read_input_token_cost: 1.25e-7
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["low", "medium", "high"]
+      default_thinking_level: "high"
+      supported_files: [img, pdf]
+      supported_output: [text]
+      zero_data_retention: false
+      # The provider does not imply a temperature default, so it stays null
+      # instead of guessing a sampling default.
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # Gemini 4 Neon — Google AI Studio (Google Generative AI key), no api_base:
+  # LiteLLM's `gemini/` provider talks to the default Generative Language API.
+  # Same 160k effective window (Tier 1: 2M input TPM shared by the Gemini
+  # models) and img/pdf inputs as Carbon and Hydrogen; not zero-retention in
+  # this Gateway's accounting.
+  # Costs are a placeholder at Gemini Pro rates: confirm them against the AI
+  # Studio price sheet before trusting the picker's numbers.
+  - model_name: Gemini 4 Neon
+    litellm_params:
+      model: gemini/gemini-4-neon
       api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
     model_info:
       user_invocable: true
@@ -352,7 +354,7 @@ model_list:
   # no value to send as `reasoning_effort`: `thinking_levels` stays empty and
   # the model runs at its provider default. It does not declare temperature,
   # top_p nor top_k either, so no sampling default is imposed.
-  # Free tier, so half of its 1M window is the cap: 400k, like Beam Free.
+  # Free tier, so half of its 1M window is the cap: 400k, like other free tiers.
   # Privacy (Go docs + models endpoint): "Free for a limited
   # time. No data training: your prompts and completions are not used to train
   # models" and `zdr: true` → zero-retention.
@@ -519,32 +521,6 @@ model_list:
       default_top_p: 0.95
       default_top_k: null
 
-  # MiniMax M3 — limits/cost inherited from the Pi built-in (anthropic-messages).
-  - model_name: MiniMax M3
-    litellm_params:
-      model: anthropic/minimax-m3
-      api_base: https://opencode.ai/zen/go
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: minimax
-      context_window: 400000
-      max_output_tokens: 131072
-      input_cost_per_token: 3.0e-7
-      output_cost_per_token: 1.2e-6
-      cache_read_input_token_cost: 6.0e-8
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: ["off", "minimal", "low", "medium", "high"]
-      default_thinking_level: "high"
-      supported_files: [img]
-      supported_output: [text]
-      zero_data_retention: true
-      default_temperature: 1
-      default_top_p: 0.95
-      default_top_k: null
-
   # MiniMax M3.1 Flash — no longer free: OpenCode Go serves it as
   # `minimax-m3.1-flash` (the `-free` slug no longer exists) at $0.15 input /
   # $0.60 output / $0.015 cache read per million. It goes through the
@@ -568,6 +544,38 @@ model_list:
       reasoning: true
       thinking_levels: ["low", "medium", "high", "xhigh", "max"]
       default_thinking_level: "high"
+      supported_files: [img]
+      supported_output: [text]
+      zero_data_retention: true
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # MiniMax M4 — replaces MiniMax M3 in the catalog. `GET /v1/models` (2026-12-03)
+  # gives `minimax-m4` (canonical `minimax/MiniMax-M4`) a 1M window, 262144
+  # output tokens, $0.80 input / $3.10 output / $0.05 cache read per million,
+  # efforts low/medium/high/xhigh/max (default max), image input, and `zdr: true`
+  # (Go privacy table: 0 days). Recommended API is chat-completions, so it uses
+  # the OpenAI-compatible endpoint rather than M3's anthropic-messages one.
+  # Temperature, top_p and top_k are unsupported upstream: no sampling defaults.
+  - model_name: MiniMax M4
+    litellm_params:
+      model: openai/minimax-m4
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: minimax
+      context_window: 400000
+      max_output_tokens: 262144
+      input_cost_per_token: 8.0e-7
+      output_cost_per_token: 3.1e-6
+      cache_read_input_token_cost: 5.0e-8
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["low", "medium", "high", "xhigh", "max"]
+      default_thinking_level: "max"
       supported_files: [img]
       supported_output: [text]
       zero_data_retention: true
@@ -761,14 +769,15 @@ model_list:
       supported_output: [text]
       zero_data_retention: true
 
-  # free-default — Beam Free via OpenCode Go (evals / smoke).
-  # Same upstream as the `Beam Free` picker entry (zero cost) so the free
-  # contract does not spend a second provider credential nor depend on
-  # OpenRouter availability. Like its picker twin it is NOT zero-retention:
-  # the provider declares "Not used" / 30 days.
+  # free-default — Beam Contributor via OpenCode Go (evals / smoke).
+  # `GET /v1/models` (2026-12-01): `beam-contributor`, canonical
+  # `reflection/beam-1.0-501b-a23b`, is the free successor to the retired
+  # `beam-free` slug (same vendor, $0 cost, 1M context / 131072 output,
+  # efforts low..max). It keeps the contract free without a second credential.
+  # `go.zdr: false` and `training: true` → NOT zero-retention, as before.
   - model_name: free-default
     litellm_params:
-      model: openai/beam-free
+      model: openai/beam-contributor
       api_base: https://opencode.ai/zen/go/v1
       api_key: os.environ/OPENCODE_API_KEY
     model_info:

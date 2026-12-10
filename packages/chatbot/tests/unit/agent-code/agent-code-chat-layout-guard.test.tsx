@@ -15,11 +15,20 @@ vi.mock("@/components/code/agent-code-chat", () => ({
     return null;
   },
 }));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-session-model", () => ({
-  useCodingAgentSessionModel: () => ({
+vi.mock("@/lib/features/code/hooks/use-coding-agent-session-capabilities", () => ({
+  useCodingAgentSessionCapabilities: () => ({
     modelId: "model-a",
     setModelId: vi.fn(),
-    isLoading: false,
+    isLoadingModel: false,
+    level: null,
+    setLevel: vi.fn(),
+    skills: [],
+    isLoadingSkills: false,
+    skillsError: null,
+    prompts: [],
+    sessions: [],
+    isLoadingPrompts: false,
+    promptsError: null,
   }),
 }));
 vi.mock("@/lib/features/code/hooks/use-create-coding-agent-session", () => ({

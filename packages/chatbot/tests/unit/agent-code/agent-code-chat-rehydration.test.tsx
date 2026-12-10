@@ -45,13 +45,6 @@ vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
     hasPreviousMessage: false,
   }),
 }));
-vi.mock("@/lib/features/code/hooks/use-coding-agent-skills", () => ({
-  useCodingAgentSkills: () => ({
-    skills: [],
-    isLoading: false,
-    error: null,
-  }),
-}));
 vi.mock("@/components/code/agent-conversation", () => ({
   // Spy: the steering bubble is a prop derived from the rehydrated queues.
   AgentConversation: (props: unknown) => {

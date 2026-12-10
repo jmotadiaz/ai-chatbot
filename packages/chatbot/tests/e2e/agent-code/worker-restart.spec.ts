@@ -44,8 +44,8 @@ test.describe("Coding Agent — worker restart during a reconnect", () => {
     await expect(page.locator("[data-testid='chat-container'] [role='alert']")).toHaveCount(0);
 
     // The restarted worker reports the turn as finished.
-    const status = await page.request.get(`/api/agent/code/sessions/${sessionId}/status`);
-    expect(status.ok()).toBeTruthy();
-    expect(((await status.json()) as { running: boolean }).running).toBe(false);
+    const snapshot = await page.request.get(`/api/agent/code/sessions/${sessionId}/snapshot`);
+    expect(snapshot.ok()).toBeTruthy();
+    expect(((await snapshot.json()) as { running: boolean }).running).toBe(false);
   });
 });

@@ -81,7 +81,7 @@ the `/v1/responses` bridge for Muse Spark) live in
 | `*_cost_per_token` | Provider price per million ÷ `1_000_000` (the catalog re-expresses per million). A tiered cache write (`{5m, 1h}`) takes the 5m rate; write `0` when the provider bills none. |
 | `thinking_levels` | From `capabilities.reasoning.effort`, with `none` → `off`. Expose Pi's ladder names, and when the upstream word differs (`max`), map it in `prepare_opencode_deployment_kwargs` instead of renaming the level. No `effort` array and no `toggle` → `[]` + `default_thinking_level: null` (nothing to send as `reasoning_effort`); `toggle` only → `[]`. |
 | `supported_files` | `img` / `pdf` only. Image input → `[img]`; video input has no representation: publish `[img]` and record the video support in the comment. |
-| `zero_data_retention` | Each provider has its own source, and none of them is implied by the other: OpenCode Go → its [privacy table](https://opencode.ai/docs/console/go#privacy) (model → data retention: `0 days` = ZDR, `30 days` = not, `Not ZDR` = never), corroborated by `go.zdr`; OpenRouter → the request lever `extra_body.provider.zdr: true`, which a `true` claim must actually send (the test suite enforces that pair); Google AI Studio and OpenAI → not zero-retention in this Gateway's accounting (their contracts are `false`). Free proves nothing either way: `Beam Free` is 30 days and `Muse Spark 1.3` is *Not ZDR*; both are `false`. |
+| `zero_data_retention` | Each provider has its own source, and none of them is implied by the other: OpenCode Go → its [privacy table](https://opencode.ai/docs/console/go#privacy) (model → data retention: `0 days` = ZDR, `30 days` = not, `Not ZDR` = never), corroborated by `go.zdr`; OpenRouter → the request lever `extra_body.provider.zdr: true`, which a `true` claim must actually send (the test suite enforces that pair); Google AI Studio and OpenAI → not zero-retention in this Gateway's accounting (their contracts are `false`). Free proves nothing either way: `Muse Spark 1.3` is *Not ZDR* and the free contracts set `false`. |
 | `default_temperature` / `top_p` / `top_k` | The provider's documented default; `null` when the model declares no support (`temperature: false` or the key absent). |
 | `company` | Free-form string the picker maps to an icon, falling back to the logo. A stealth model with no public vendor is `opencode`. |
 
@@ -90,7 +90,7 @@ fix it in the same change instead of copying the neighbouring value.
 
 ## Alias, not entry
 
-A stable family/tier name (`deepseek-flash`, `free`) is a
+A stable family/tier name (`deepseek-flash`, `glm-pro`) is a
 `router_settings.model_group_alias` pointing at a canonical id. It is routing
 only: `hidden: true` keeps it out of the catalog and the picker, and a version
 bump re-points it without touching consumers. Add one only for a family the

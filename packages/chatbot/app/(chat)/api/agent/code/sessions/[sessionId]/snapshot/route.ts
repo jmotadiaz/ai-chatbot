@@ -1,11 +1,5 @@
+import { loadCodingAgentSnapshot } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { loadCodingAgentSnapshot } from "@/lib/features/code/session-bootstrap";
-
-function getSessionIdFromUrl(url: URL): string {
-  const parts = url.pathname.split("/");
-  // /api/agent/code/sessions/[sessionId]/snapshot
-  return decodeURIComponent(parts[parts.length - 2] ?? "");
-}
 
 /**
  * The worker owns both the rendered message snapshot and its resume cursor.
@@ -14,15 +8,15 @@ function getSessionIdFromUrl(url: URL): string {
  * too. This route remains the client's recovery path (cursor reset, missing
  * cursor) even when the initial snapshot arrived with the SSR payload.
  */
-export const GET = withAuth(async (user, req) => {
-  const url = new URL(req.url);
-  const sessionId = getSessionIdFromUrl(url);
+export const GET = withAuth<{ sessionId: string }>(async (user, req, ctx) => {
+  const { sessionId } = await ctx.params;
+  const parentSessionId =
+    new URL(req.url).searchParams.get("parentSessionId") ?? undefined;
 
   const result = await loadCodingAgentSnapshot({
     userId: user.id,
     sessionId,
-    parentSessionId: url.searchParams.get("parentSessionId") ?? undefined,
-    project: url.searchParams.get("project") ?? undefined,
+    parentSessionId,
   });
 
   if (!result.ok) {

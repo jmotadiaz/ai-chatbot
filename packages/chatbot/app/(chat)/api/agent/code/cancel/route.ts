@@ -1,18 +1,11 @@
-import { config } from "config";
-import { WorkerClient } from "coding-agent/client";
+import { handleQueuePost } from "@/lib/features/code/bridge";
 import { withAuth } from "@/lib/features/auth/with-auth/handler";
-import { getSession } from "@/lib/features/code/session-store";
 
-export const POST = withAuth(async (user, req) => {
-  const { sessionId } = (await req.json()) as { sessionId: string };
-  const dbSession = await getSession({ userId: user.id, sessionId });
-  if (!dbSession) {
-    return new Response("Session not found", { status: 404 });
-  }
-  const client = new WorkerClient(config.codingAgentWorkerUrl());
-  const result = await client.cancelRun({
-    sessionId,
-    _traceRunId: crypto.randomUUID(),
-  });
-  return Response.json(result);
-});
+/**
+ * Cancel the active turn. The worker clears the queues it armed with the
+ * cancelled run; the chip is driven by the worker's queue-update event
+ * arriving over the already-open run stream, not by this response.
+ */
+export const POST = withAuth((user, req) =>
+  handleQueuePost(req, user.id, "cancel"),
+);

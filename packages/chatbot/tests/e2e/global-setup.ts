@@ -1,4 +1,5 @@
 import path from "path";
+import { mkdir } from "fs/promises";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -36,6 +37,14 @@ async function globalSetup() {
   const postgresUrl = config.postgresUrl();
 
   await waitForPostgres(postgresUrl);
+
+  // D5 (coding-agent-bridge-consolidation): the projects listing reads the real
+  // `codingAgentProjectsRoot` — the test-only `config.environment() === "test"`
+  // branch in `getCodingAgentProjects` is gone — so the project directory the
+  // journeys create sessions in must exist. Idempotent.
+  await mkdir(path.join(config.codingAgentProjectsRoot(), "ai-chatbot"), {
+    recursive: true,
+  });
 
   // Mock Model Gateway (ADR 0010, ticket 02): .env.test points
   // MODEL_GATEWAY_URL to http://127.0.0.1:4001; make sure the mock is up before

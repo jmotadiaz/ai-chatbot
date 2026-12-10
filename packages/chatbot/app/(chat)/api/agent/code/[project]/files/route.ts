@@ -61,12 +61,6 @@ function languageFromPath(filePath: string): string {
   return LANGUAGE_BY_EXTENSION[ext] ?? "plaintext";
 }
 
-function getProjectFromUrl(url: URL): string {
-  const parts = url.pathname.split("/");
-  // /api/agent/code/[project]/files
-  return decodeURIComponent(parts[parts.length - 2] ?? "");
-}
-
 function looksBinary(buffer: Buffer): boolean {
   const len = Math.min(buffer.length, BINARY_SNIFF_BYTES);
   for (let i = 0; i < len; i++) {
@@ -92,7 +86,7 @@ async function listDir(absPath: string, relPath: string): Promise<FileEntry[]> {
   return entries;
 }
 
-export const GET = withAuth(async (_user, req: Request) => {
+export const GET = withAuth<{ project: string }>(async (_user, req, ctx) => {
   if (!config.codingAgentEnabled()) {
     return new Response("Not found", { status: 404 });
   }
@@ -102,7 +96,7 @@ export const GET = withAuth(async (_user, req: Request) => {
   }
 
   const url = new URL(req.url);
-  const project = getProjectFromUrl(url);
+  const { project } = await ctx.params;
   const relPath = url.searchParams.get("path") ?? "";
 
   let absPath: string;
