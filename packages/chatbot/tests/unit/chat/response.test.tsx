@@ -50,4 +50,18 @@ describe("markdown table cells", () => {
     );
     expect(css).toMatch(/\[data-streamdown="table"\] :is\(th, td\) \*/);
   });
+
+  it("wraps long inline code so it cannot widen the page", () => {
+    const globalsPath = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../app/globals.css",
+    );
+    const css = readFileSync(globalsPath, "utf8");
+
+    // Long paths and commands inside inline code must be breakable on mobile;
+    // the table rule is more specific and keeps cells' words whole.
+    expect(css).toMatch(
+      /\[data-streamdown="inline-code"\][^{}]*\{[^}]*overflow-wrap: anywhere/,
+    );
+  });
 });

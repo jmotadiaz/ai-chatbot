@@ -93,6 +93,15 @@ html, body {
   word-break: normal;
 }
 
+/* Inline code often carries file paths, commands or identifiers longer than a
+   phone viewport. Without a break opportunity it widens the Markdown block
+   and the preview's scroll container, producing horizontal page scroll. The
+   table rule above is more specific, so cells still keep their words whole
+   and scroll inside the table wrapper. */
+[data-streamdown="inline-code"] {
+  overflow-wrap: anywhere;
+}
+
 /* Hide native number input spinners for consistent UX */
 input[type=number]::-webkit-outer-spin-button,
 input[type=number]::-webkit-inner-spin-button {
