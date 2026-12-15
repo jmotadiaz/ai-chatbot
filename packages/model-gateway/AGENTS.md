@@ -50,7 +50,7 @@ curl -s https://opencode.ai/inference/go/v1/models \
 
 Per-slug quirks the proxy rewrites at request time (Deepseek needs
 `reasoning_content` echoed back and `xhigh`→`max`, OpenCode's session header,
-the `/v1/responses` bridge for Muse Spark) live in
+the `/v1/responses` bridge for Muse Spark and Muse Ember) live in
 `catalog.py:prepare_opencode_deployment_kwargs` and `reasoning.py`.
 
 ## Adding or updating a model

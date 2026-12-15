@@ -21,7 +21,7 @@ Environment=CONFIG_FILE_PATH=/opt/model-gateway/config.yaml
 Environment=HOME=%S/model-gateway
 Environment=PYTHONDONTWRITEBYTECODE=1
 
-# Responses-bridged models (Muse Spark 1.3) request `reasoning: {effort}` without a
+# Responses-bridged models (Muse Spark 1.3, Muse Ember 1.1 Free) request `reasoning: {effort}` without a
 # `summary` unless this flag is on. Without it the upstream has no reason to return
 # the reasoning text, so the model thinks (and bills reasoning tokens) but consumers
 # receive no `reasoning_content` to show. LiteLLM only reads it as an env var or the

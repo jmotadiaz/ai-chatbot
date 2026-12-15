@@ -105,8 +105,8 @@ for Deepseek (only `deepseek-v4.1-flash`).
 
 ## Reasoning round-trip on Responses-bridged models
 
-`Muse Spark 1.3` is the only model served through `/v1/responses`
-(`litellm_params.model: openai/responses/…`). Its provider does not expose
+`Muse Spark 1.3` and `Muse Ember 1.1 Free` are served through `/v1/responses`
+(`litellm_params.model: openai/responses/…`). Their provider does not expose
 readable reasoning: the `reasoning` output item arrives with an empty `summary`
 and an opaque `encrypted_content`, so `reasoning_content` is always empty for
 this model. **Consumers must not expect thinking text from it.**

@@ -1,7 +1,7 @@
 """Round-trip of an opaque reasoning chain through LiteLLM's Responses bridge.
 
-`Muse Spark 1.3` is served only through `/v1/responses` and reaches chat clients
-through LiteLLM's completion->Responses bridge (`openai/responses/<model>`). That
+The Responses-only models (`Muse Spark 1.3`, `Muse Ember 1.1 Free`) reach chat
+clients through LiteLLM's completion->Responses bridge (`openai/responses/<model>`). That
 provider does not expose readable reasoning: it returns a `reasoning` output item
 carrying `encrypted_content` and an empty `summary` (verified against the live
 upstream). The encrypted blob is the *only* artifact that can restore the model's
