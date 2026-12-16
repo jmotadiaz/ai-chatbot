@@ -1,3 +1,4 @@
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { getTraceLogger } from "tracing";
 import type { ThinkingLevel } from "../runtime/gateway-catalog";
 import { type Cursor, type LoggedAguiEvent, type SessionEventLog } from "../agui/event-log";
@@ -100,6 +101,34 @@ function assertQueueFreeForSteer(pending: PendingQueues, text: string): void {
     return;
   }
   throw new QueueConflictError();
+}
+
+type QueuedInputDisposition = Awaited<ReturnType<AgentSession["followUp"]>>;
+
+function assertQueuedDisposition(
+  disposition: QueuedInputDisposition,
+  operation: "follow-up" | "steering",
+  sessionId: string,
+  log: ReturnType<typeof getTraceLogger>,
+): void {
+  if (disposition === "queued") return;
+  const eventName =
+    operation === "follow-up"
+      ? "session.followup_not_queued"
+      : "session.steer_not_queued";
+  log.warn(eventName, { sessionId, disposition });
+  switch (disposition) {
+    case "handled":
+      throw new ConflictError(
+        `The ${operation} message was handled by an extension and not queued`,
+      );
+    default: {
+      const unexpected: never = disposition;
+      throw new ConflictError(
+        `The ${operation} message was not queued (disposition: ${String(unexpected)})`,
+      );
+    }
+  }
 }
 
 export class TurnRunner {
@@ -437,23 +466,10 @@ export class TurnRunner {
       throw new SessionNotFoundError("Message not found in the active session history");
     }
 
-    if (manager.getLeafId() === target.entryId) {
-      // `navigateTree` is a no-op when the target is already the leaf, and the
-      // prompt would then append a duplicate of the edited message instead of
-      // replacing it. This happens when a Turn failed before producing any
-      // assistant message, leaving the user message as the leaf.
-      if (target.parentId === null) {
-        manager.resetLeaf();
-      } else {
-        manager.branch(target.parentId);
-      }
-      session.agent.state.messages = manager.buildSessionContext().messages;
-    } else {
-      const result = await session.navigateTree(target.entryId, { summarize: false });
-      if (result.cancelled) {
-        log.warn("session.message_edit_cancelled", { sessionId, runId });
-        throw new ConflictError("The message edit was cancelled by an extension");
-      }
+    const result = await session.navigateTree(target.entryId, { summarize: false });
+    if (result.cancelled) {
+      log.warn("session.message_edit_cancelled", { sessionId, runId });
+      throw new ConflictError("The message edit was cancelled by an extension");
     }
 
     // Park the resume cursor at the current tail so a later reconnect never
@@ -515,7 +531,8 @@ export class TurnRunner {
       throw new ConflictError("Cannot queue a follow-up while no turn is running");
     }
     assertQueueFree(readPendingQueues(entry.runtime.session));
-    await entry.runtime.session.followUp(text);
+    const disposition = await entry.runtime.session.followUp(text);
+    assertQueuedDisposition(disposition, "follow-up", sessionId, log);
     const pending = readPendingQueues(entry.runtime.session);
     log.info("session.followup_queued", {
       sessionId,
@@ -586,7 +603,8 @@ export class TurnRunner {
     }
     assertQueueFreeForSteer(readPendingQueues(entry.runtime.session), text);
     const cleared = pendingQueuesOf(entry.runtime.session.clearQueue());
-    await entry.runtime.session.steer(text);
+    const disposition = await entry.runtime.session.steer(text);
+    assertQueuedDisposition(disposition, "steering", sessionId, log);
     const pending = readPendingQueues(entry.runtime.session);
     log.info("session.steer_queued", {
       sessionId,

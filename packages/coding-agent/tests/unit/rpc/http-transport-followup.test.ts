@@ -34,6 +34,7 @@ function seedFollowUpSession(
     isStreaming: opts?.running ?? true,
     followUp: vi.fn(async (text: string) => {
       followUpMessages.push(text);
+      return "queued" as const;
     }),
     getSteeringMessages: () => [...steeringMessages],
     getFollowUpMessages: () => [...followUpMessages],
@@ -131,6 +132,16 @@ describe("followUp RPC", () => {
       queued: true,
       pending: { steering: [], followUp: ["also fix the typo"] },
     });
+  });
+
+  it("answers 409 when an extension handles the follow-up instead of queueing it", async () => {
+    const { session } = seedFollowUpSession("s-handled");
+    session.followUp = vi.fn(async () => "handled" as const);
+    const { status, body } = await rpc("followUp", { sessionId: "s-handled", text: "intercepted" });
+    expect(status).toBe(409);
+    expect(body.result).toBeUndefined();
+    expect(body.error?.code).toBe(409);
+    expect(body.error?.message).toMatch(/handled by an extension/);
   });
 });
 

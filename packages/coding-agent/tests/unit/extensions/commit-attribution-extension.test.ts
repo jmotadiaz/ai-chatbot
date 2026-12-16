@@ -67,14 +67,29 @@ describe("commit-attribution extension", () => {
       modelRuntime.checkAuth = async () => "dummy-key";
     }
 
+    // Pi 1.10.0 scopes before_agent_start systemPrompt overrides to the active run
+    // (`_runSystemPromptOptions` is cleared in `_startRun`'s finally block), so observe
+    // `session.systemPrompt` while the run is active.
+    let activeRunSystemPrompt: string | undefined;
+    const unsubscribe = session.subscribe((event) => {
+      if (event.type === "agent_start") {
+        activeRunSystemPrompt = session.systemPrompt;
+      }
+    });
+
     try {
       await session.prompt("Initial message");
     } catch {
       // Expected to fail streaming without real network, but before_agent_start runs before streaming
+    } finally {
+      unsubscribe();
     }
 
-    expect(session.systemPrompt).toContain("## Commit Attribution");
-    expect(session.systemPrompt).toContain("Co-Authored-By: Deepseek v4.1 Flash\n```");
+    expect(activeRunSystemPrompt).toBeDefined();
+    expect(activeRunSystemPrompt).toContain("## Commit Attribution");
+    expect(activeRunSystemPrompt).toContain("Co-Authored-By: Deepseek v4.1 Flash\n```");
+    // After the run finishes, Pi restores the base prompt without leaking per-turn overrides.
+    expect(session.systemPrompt).not.toContain("Co-Authored-By: Deepseek v4.1 Flash\n```");
 
     session.dispose();
   });

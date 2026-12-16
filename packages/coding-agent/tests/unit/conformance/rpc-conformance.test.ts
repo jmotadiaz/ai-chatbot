@@ -120,7 +120,7 @@ function seedBusySession(sessionId: string) {
   const followUpMessages = ["first instruction"];
   const session = {
     isStreaming: true,
-    followUp: vi.fn(async () => {}),
+    followUp: vi.fn(async () => "queued" as const),
     getSteeringMessages: () => [],
     getFollowUpMessages: () => [...followUpMessages],
   };

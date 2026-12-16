@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  SessionManager,
+  type Model,
+} from "@earendil-works/pi-coding-agent";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -221,24 +226,145 @@ describe("Message Edit (rewind before prompting)", () => {
     expect(mock.session.navigateTree).not.toHaveBeenCalled();
   });
 
-  it("moves to the parent directly when the edited message is already the leaf", async () => {
+  it("delegates to navigateTree when the edited message is already the leaf", async () => {
     const mock = createBranchableSession();
     mock.appendTurn(1000, "first question", "client-1");
     const answerId = mock.manager.getLeafId();
     const failing: Message = { role: "user", content: "boom", timestamp: 3000, clientMessageId: "client-3" };
-    mock.manager.appendMessage(failing as never);
+    const leafEntryId = mock.manager.appendMessage(failing as never);
     seed("s6", mock);
 
     const stream = await runner.sendPrompt("s6", "edited boom", undefined, "r6", {
       branchFromMessageId: "client-3",
     });
 
-    // `navigateTree` would be a no-op here; the leaf must still move to the
-    // parent so the prompt replaces the edited message instead of duplicating it.
-    expect(mock.session.navigateTree).not.toHaveBeenCalled();
+    // Pi 1.10.0 navigateTree moves a leaf user message to its parent directly.
+    expect(mock.session.navigateTree).toHaveBeenCalledTimes(1);
+    expect(mock.session.navigateTree).toHaveBeenCalledWith(leafEntryId, { summarize: false });
     expect(mock.session.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
     expect(mock.manager.getLeafId()).toBe(answerId);
 
     await stream.cancel();
+  });
+});
+
+describe("Pi 1.10.0 real AgentSession navigateTree at leaf", () => {
+  const dummyModel: Model<any> = {
+    id: "test-model",
+    name: "Test Model",
+    provider: "model-gateway",
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:4000/v1",
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128_000,
+    maxTokens: 16_384,
+  };
+
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "pi-navigate-tree-leaf-"));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  async function createRealSession(manager: SessionManager) {
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: tempDir,
+      agentDir: tempDir,
+      noSkills: true,
+    });
+    await resourceLoader.reload();
+    const { session } = await createAgentSession({
+      cwd: tempDir,
+      agentDir: tempDir,
+      resourceLoader,
+      sessionManager: manager,
+      model: dummyModel,
+      noTools: "all",
+    });
+    await session.bindExtensions({ mode: "rpc" });
+    return session;
+  }
+
+  it("rewinds a leaf user message with a parent (parentId !== null) via real navigateTree", async () => {
+    const manager = SessionManager.inMemory(tempDir);
+    manager.appendMessage({
+      role: "user",
+      content: "first question",
+      timestamp: 1000,
+      clientMessageId: "client-1",
+    } as never);
+    const answerId = manager.appendMessage(assistantMessage(1001) as never);
+    const leafUserId = manager.appendMessage({
+      role: "user",
+      content: "failed turn question",
+      timestamp: 2000,
+      clientMessageId: "client-2",
+    } as never);
+
+    expect(manager.getLeafId()).toBe(leafUserId);
+    expect(manager.getEntry(leafUserId)?.parentId).toBe(answerId);
+
+    const session = await createRealSession(manager);
+    const registry = new SessionRegistry(undefined, { projectsRoot: tempDir });
+    const runner = new TurnRunner(registry);
+    // Stub prompt on the real AgentSession so TurnRunner runs real rewindForMessageEdit -> real navigateTree
+    // without attempting a network LLM request.
+    vi.spyOn(session, "prompt").mockResolvedValue(undefined);
+    registry.set("real-leaf-parent", {
+      sessionId: "real-leaf-parent",
+      project: "p",
+      runtime: { session } as never,
+      eventLog: new SessionEventLog(),
+    });
+
+    const stream = await runner.sendPrompt("real-leaf-parent", "edited question", undefined, "r-leaf-1", {
+      branchFromMessageId: "client-2",
+    });
+
+    expect(manager.getLeafId()).toBe(answerId);
+    expect(session.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+
+    await stream.cancel();
+    session.dispose();
+  });
+
+  it("resets leaf to null when the first user message in the session is at the leaf (parentId === null)", async () => {
+    const manager = SessionManager.inMemory(tempDir);
+    const firstUserId = manager.appendMessage({
+      role: "user",
+      content: "only question",
+      timestamp: 1000,
+      clientMessageId: "client-first",
+    } as never);
+
+    expect(manager.getLeafId()).toBe(firstUserId);
+    expect(manager.getEntry(firstUserId)?.parentId).toBeNull();
+
+    const session = await createRealSession(manager);
+    const registry = new SessionRegistry(undefined, { projectsRoot: tempDir });
+    const runner = new TurnRunner(registry);
+    vi.spyOn(session, "prompt").mockResolvedValue(undefined);
+    registry.set("real-leaf-root", {
+      sessionId: "real-leaf-root",
+      project: "p",
+      runtime: { session } as never,
+      eventLog: new SessionEventLog(),
+    });
+
+    const stream = await runner.sendPrompt("real-leaf-root", "edited first question", undefined, "r-leaf-root", {
+      branchFromMessageId: "client-first",
+    });
+
+    expect(manager.getLeafId()).toBeNull();
+    expect(session.messages).toEqual([]);
+
+    await stream.cancel();
+    session.dispose();
   });
 });
