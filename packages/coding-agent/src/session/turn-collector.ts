@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { stripFrontmatter } from "@earendil-works/pi-coding-agent";
 import { getTraceLogger, retainTraceSink } from "tracing";
 import { PiToAguiTranslator } from "../agui/pi-to-agui-translator";
 import {
@@ -21,10 +19,7 @@ import {
   readPersistedMessageId,
   type PersistedMessageEntryLike,
 } from "./message-identity";
-import {
-  extractUserContentParts,
-  inlineAttachedFiles,
-} from "../runtime/attached-files";
+import { prepareClientPrompt, type PreparedPrompt } from "./prompt-assembler";
 import type { CodingAgentEvent } from "../index";
 import {
   type SessionEntry,
@@ -33,7 +28,12 @@ import {
   incrementCount,
   sessionCwd,
 } from "./session-entry";
-import { captureGitFileState, diffTurnFiles, type GitFileState } from "./turn-git-state";
+import {
+  captureGitFileState,
+  diffTurnFiles,
+  type GitFileState,
+  type TurnChangedFile,
+} from "./turn-git-state";
 
 const REASONING_SUFFIX = "-reason";
 
@@ -147,67 +147,105 @@ function normalizeSnapshotMessages(messages: SnapshotMessage[] | undefined): Sna
     }));
 }
 
-const LEADING_SKILL_COMMANDS =
-  /^((?:\/skill:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:[ \t]+|(?=\r?\n|$)))+)([\s\S]*)$/;
-const SKILL_NAME = /\/skill:([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)/g;
-
-function expandLeadingSkillCommands(runtime: SessionEntry["runtime"], text: string): string {
-  const match = text.match(LEADING_SKILL_COMMANDS);
-  if (!match) return text;
-
-  const availableSkills = runtime.session.resourceLoader.getSkills().skills;
-  const names = Array.from(match[1]!.matchAll(SKILL_NAME), (command) => command[1]!);
-  const blocks = names.map((name) => {
-    const skill = availableSkills.find((candidate) => candidate.name === name);
-    if (!skill) {
-      throw new Error(`Unknown skill: ${name}`);
-    }
-    const content = readFileSync(skill.filePath, "utf8");
-    const body = stripFrontmatter(content).trim();
-    return `<skill name="${skill.name}" location="${skill.filePath}">
-References are relative to ${skill.baseDir}.
-
-${body}
-</skill>`;
-  });
-  const userText = match[2]!.replace(/^\s+/, "");
-  return userText ? `${blocks.join("\n\n")}\n\n${userText}` : blocks.join("\n\n");
+export interface TurnFinalizerDeps {
+  entry: SessionEntry;
+  runId: string;
+  turnBaseline: GitFileState | null;
+  projectsRoot?: string;
+  getLastRenderableAssistantId: () => string | undefined;
+  sessionManager?: {
+    appendCustomEntry?: (customType: string, data?: unknown) => string;
+  };
+  aguiEventCounts: Record<string, number>;
+  onEventAppended?: () => void;
+  verifyPostcondition?: (terminalEvent: AguiEvent) => void;
+  captureGitState?: (cwd: string) => Promise<GitFileState | null>;
+  diffFiles?: (before: GitFileState | null, after: GitFileState | null) => TurnChangedFile[];
 }
 
-interface PiImage {
-  type: "image";
-  data: string;
-  mimeType: string;
+export interface TurnFinalizer {
+  finalizeTurn: (terminalEvent: AguiEvent) => Promise<void>;
+  getFlush: () => Promise<void> | undefined;
 }
 
-interface PreparedPrompt {
-  text: string;
-  images: PiImage[];
-  docCount: number;
-  /** Original client text, stamped onto Pi's user message for later snapshots. */
-  clientPromptText: string;
-}
+/**
+ * Builds the single-shot, serialized turn finalizer latch.
+ *
+ * Once `finalizeTurn` is entered, `finalizeStarted` stays `true` permanently —
+ * even if git diff capture, diffing, or `appendCustomEntry("turn_files", ...)`
+ * throws. Any error in the turn-files path is logged as a warning
+ * (`session.turn_files_failed`), the single `terminalEvent` is still appended
+ * to `SessionEventLog`, and concurrent or later callers await the same flush
+ * instead of appending a second terminal event.
+ */
+export function createTurnFinalizer(deps: TurnFinalizerDeps): TurnFinalizer {
+  const {
+    entry,
+    runId,
+    turnBaseline,
+    projectsRoot,
+    getLastRenderableAssistantId,
+    sessionManager,
+    aguiEventCounts,
+    onEventAppended,
+    verifyPostcondition,
+    captureGitState = captureGitFileState,
+    diffFiles = diffTurnFiles,
+  } = deps;
+  const log = getTraceLogger("worker");
+  const { sessionId } = entry;
+  let terminalFlush: Promise<void> | undefined;
+  let finalizeStarted = false;
 
-function prepareClientPrompt(
-  runtime: SessionEntry["runtime"],
-  prompt: string,
-  clientContent: unknown,
-): PreparedPrompt {
-  const extracted = extractUserContentParts(clientContent ?? prompt);
-  const inlinedText = inlineAttachedFiles(extracted.text, extracted.docs);
-  const unexpandedPromptText =
-    inlinedText.length > 0 ? inlinedText : extracted.images.length > 0 ? " " : prompt;
-  const text = expandLeadingSkillCommands(runtime, unexpandedPromptText);
-  const images = extracted.images.map((img): PiImage => ({
-    type: "image",
-    data: img.data,
-    mimeType: img.mimeType,
-  }));
+  const finalizeTurn = (terminalEvent: AguiEvent): Promise<void> => {
+    // True one-way latch: only the first terminal of a turn may be appended.
+    // Concurrent or subsequent callers (e.g. a fallback terminal path) await
+    // the same flush instead of appending a second terminal — a double
+    // terminal in the event log poisons every later reconnect ("The run has
+    // already finished with 'RUN_FINISHED'").
+    if (finalizeStarted) return terminalFlush ?? Promise.resolve();
+    finalizeStarted = true;
+    const flush = (async () => {
+      try {
+        const lastRenderableAssistantId = getLastRenderableAssistantId();
+        if (turnBaseline && lastRenderableAssistantId) {
+          const cwd = projectsRoot ? sessionCwd(entry, projectsRoot) : null;
+          const after = cwd ? await captureGitState(cwd) : null;
+          const files = diffFiles(turnBaseline, after);
+          if (files.length > 0) {
+            const payload = {
+              runId,
+              assistantMessageId: lastRenderableAssistantId,
+              files,
+            } satisfies TurnFilesCustomEntryData;
+            sessionManager?.appendCustomEntry?.(TURN_FILES_CUSTOM_TYPE, payload);
+            appendAguiEvent(
+              entry,
+              {
+                type: EventType.CUSTOM,
+                name: FILES_CHANGED_EVENT,
+                value: payload,
+                timestamp: Date.now(),
+              },
+              aguiEventCounts,
+            );
+            onEventAppended?.();
+          }
+        }
+      } catch (err) {
+        log.warn("session.turn_files_failed", { sessionId, runId, error: String(err) });
+      }
+      verifyPostcondition?.(terminalEvent);
+      appendAguiEvent(entry, terminalEvent, aguiEventCounts);
+      onEventAppended?.();
+    })();
+    terminalFlush = flush;
+    return flush;
+  };
+
   return {
-    text,
-    images,
-    docCount: extracted.docs.length,
-    clientPromptText: extracted.text,
+    finalizeTurn,
+    getFlush: () => terminalFlush,
   };
 }
 
@@ -295,7 +333,9 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     : [];
 
   const prepared: PreparedPrompt = expandPrompt
-    ? prepareClientPrompt(runtime, prompt, userTail[0]?.content)
+    ? prepareClientPrompt(prompt, userTail[0]?.content, {
+        skills: runtime.session.resourceLoader?.getSkills().skills ?? [],
+      })
     : { text: prompt, images: [], docCount: 0, clientPromptText: prompt };
 
   const sessionManager = (
@@ -338,8 +378,6 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
   let currentStreamedAssistantId: string | undefined;
   let currentStreamedHasRenderableContent = false;
   let collectorClosed = false;
-  let terminalFlush: Promise<void> | undefined;
-  let finalizeStarted = false;
 
   const verifyTurnMessageIdentityPostcondition = (terminalEvent: AguiEvent) => {
     if (emittedMessageIds.size === 0) return;
@@ -387,51 +425,19 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     }
   };
 
-  const finalizeTurn = (terminalEvent: AguiEvent): Promise<void> => {
-    // Idempotent and serialized: only the first terminal of a turn may be
-    // appended. Concurrent callers (e.g. a translator terminal racing the
-    // prompt-promise fallback) await the same flush instead of appending a
-    // second terminal — a double terminal in the event log poisons every
-    // later reconnect ("The run has already finished with 'RUN_FINISHED'").
-    if (finalizeStarted) return terminalFlush ?? Promise.resolve();
-    finalizeStarted = true;
-    const flush = (async () => {
-      try {
-        if (turnBaseline && lastRenderableAssistantId) {
-          const cwd = projectsRoot ? sessionCwd(entry, projectsRoot) : null;
-          const after = cwd ? await captureGitFileState(cwd) : null;
-          const files = diffTurnFiles(turnBaseline, after);
-          if (files.length > 0) {
-            const payload = {
-              runId,
-              assistantMessageId: lastRenderableAssistantId,
-              files,
-            } satisfies TurnFilesCustomEntryData;
-            sessionManager?.appendCustomEntry?.(TURN_FILES_CUSTOM_TYPE, payload);
-            appendAguiEvent(
-              entry,
-              {
-                type: EventType.CUSTOM,
-                name: FILES_CHANGED_EVENT,
-                value: payload,
-                timestamp: Date.now(),
-              },
-              aguiEventCounts,
-            );
-            appendedAguiEventCount += 1;
-          }
-        }
-      } catch (err) {
-        finalizeStarted = false;
-        log.warn("session.turn_files_failed", { sessionId, runId, error: String(err) });
-      }
-      verifyTurnMessageIdentityPostcondition(terminalEvent);
-      appendAguiEvent(entry, terminalEvent, aguiEventCounts);
+  const { finalizeTurn, getFlush } = createTurnFinalizer({
+    entry,
+    runId,
+    turnBaseline,
+    projectsRoot,
+    getLastRenderableAssistantId: () => lastRenderableAssistantId,
+    sessionManager,
+    aguiEventCounts,
+    onEventAppended: () => {
       appendedAguiEventCount += 1;
-    })();
-    terminalFlush = flush;
-    return flush;
-  };
+    },
+    verifyPostcondition: verifyTurnMessageIdentityPostcondition,
+  });
 
   const logCollectorSummary = (reason: string) => {
     if (collectorClosed) return;
@@ -618,7 +624,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
         promptStop();
       }
       log.info("session.prompt_complete", { sessionId, runId });
-      await terminalFlush;
+      await getFlush();
       if (!entry.activeRun?.sawTerminal) {
         await finalizeTurn(
           pendingTerminalEvent ?? {
@@ -633,7 +639,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
       failed = true;
       error = err;
       log.error("session.prompt_error", { sessionId, runId, message: String(err) });
-      await terminalFlush;
+      await getFlush();
       if (!entry.activeRun?.sawTerminal) {
         await finalizeTurn({
           type: EventType.RUN_ERROR,
