@@ -5,6 +5,7 @@ import {
   QUEUE_UPDATE_EVENT,
   PiToAguiTranslator,
 } from "../../src/agui/pi-to-agui-translator";
+import { SessionMessageIdentity } from "../../src/session/message-identity";
 
 const ctx = { threadId: "thread-1", runId: "run-1" };
 
@@ -687,14 +688,17 @@ describe("hydrateState (reconnect)", () => {
 
 });
 
-describe("deterministic message ids from Pi timestamp (fixes cross-run id collisions)", () => {
-  it("derives the assistant messageId as a-<timestamp> from the Pi message", () => {
-    const t = new PiToAguiTranslator(ctx);
+describe("message identity integration (no live timestamp/toolCallId derivation)", () => {
+  it("reads the active assistant messageId from SessionMessageIdentity instead of deriving a-<timestamp>", () => {
+    const identity = new SessionMessageIdentity();
+    const assistantId = identity.startAssistant("worker-assistant-uuid-1");
+    const t = new PiToAguiTranslator({ ...ctx, identity });
+
     t.translate({
       type: "message_start",
       message: { role: "assistant", timestamp: 1_700_000_000_000 },
     });
-    const events = t.translate({
+    const textEvents = t.translate({
       type: "message_update",
       assistantMessageEvent: {
         type: "text_delta",
@@ -702,42 +706,24 @@ describe("deterministic message ids from Pi timestamp (fixes cross-run id collis
         delta: "x",
       },
     });
+    const reasoningEvents = t.translate({
+      type: "message_update",
+      assistantMessageEvent: {
+        type: "thinking_delta",
+        contentIndex: 0,
+        delta: "hmm",
+      },
+    });
 
-    expect((events[0] as any).messageId).toBe("a-1700000000000");
+    expect((textEvents[0] as any).messageId).toBe(assistantId);
+    expect((reasoningEvents[0] as any).messageId).toBe(`${assistantId}-reason`);
   });
 
-  it("two separate translator instances (two runs) with different timestamps produce different messageIds (regression: cross-run id collision)", () => {
-    const runOne = new PiToAguiTranslator(ctx);
-    const runTwo = new PiToAguiTranslator(ctx);
+  it("assigns distinct opaque UUIDs across consecutive assistant messages sharing a millisecond timestamp", () => {
+    const identity = new SessionMessageIdentity();
+    const t = new PiToAguiTranslator({ ...ctx, identity });
 
-    runOne.translate({
-      type: "message_start",
-      message: { role: "assistant", timestamp: 1_700_000_000_000 },
-    });
-    const eventsOne = runOne.translate({
-      type: "message_update",
-      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "a" },
-    });
-
-    runTwo.translate({
-      type: "message_start",
-      message: { role: "assistant", timestamp: 1_700_000_005_000 },
-    });
-    const eventsTwo = runTwo.translate({
-      type: "message_update",
-      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "b" },
-    });
-
-    const idOne = (eventsOne[0] as any).messageId;
-    const idTwo = (eventsTwo[0] as any).messageId;
-    expect(idOne).not.toBe(idTwo);
-    expect(idOne).toBe("a-1700000000000");
-    expect(idTwo).toBe("a-1700000005000");
-  });
-
-  it("two assistant messages in the same run sharing a millisecond timestamp get disambiguated ids", () => {
-    const t = new PiToAguiTranslator(ctx);
-
+    const firstExpected = identity.startAssistant();
     t.translate({
       type: "message_start",
       message: { role: "assistant", timestamp: 1_700_000_000_000 },
@@ -746,8 +732,10 @@ describe("deterministic message ids from Pi timestamp (fixes cross-run id collis
       type: "message_update",
       assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "a" },
     });
+    identity.takeActiveAssistantId();
     t.translate({ type: "message_end", message: { role: "assistant" } });
 
+    const secondExpected = identity.startAssistant();
     t.translate({
       type: "message_start",
       message: { role: "assistant", timestamp: 1_700_000_000_000 },
@@ -757,23 +745,103 @@ describe("deterministic message ids from Pi timestamp (fixes cross-run id collis
       assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "b" },
     });
 
-    const firstId = (first[0] as any).messageId;
-    const secondId = (second[0] as any).messageId;
-    expect(firstId).toBe("a-1700000000000");
-    expect(secondId).toBe("a-1700000000000-2");
+    const firstId = (first[0] as any).messageId as string;
+    const secondId = (second[0] as any).messageId as string;
+    expect(firstId).toBe(firstExpected);
+    expect(secondId).toBe(secondExpected);
+    expect(firstId).not.toBe(secondId);
+    expect(firstId).not.toMatch(/^a-/);
+    expect(secondId).not.toMatch(/^a-/);
   });
 
-  it("falls back to a random id (never a counter) when the Pi message has no timestamp", () => {
+  it("reads event.message.messageId when invoked without SessionMessageIdentity, and falls back to a random UUID when isolated", () => {
     const t = new PiToAguiTranslator(ctx);
-    t.translate({ type: "message_start", message: { role: "assistant" } });
-    const events = t.translate({
+    t.translate({
+      type: "message_start",
+      message: { role: "assistant", messageId: "stamped-assistant-1", timestamp: 12345 },
+    });
+    const stamped = t.translate({
       type: "message_update",
       assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "x" },
     });
-    const id = (events[0] as any).messageId as string;
+    expect((stamped[0] as any).messageId).toBe("stamped-assistant-1");
+    t.translate({ type: "message_end", message: { role: "assistant" } });
+
+    t.translate({ type: "message_start", message: { role: "assistant", timestamp: 12345 } });
+    const fallback = t.translate({
+      type: "message_update",
+      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "y" },
+    });
+    const id = (fallback[0] as any).messageId as string;
     expect(id).not.toMatch(/^msg-/);
-    // crypto.randomUUID() format
+    expect(id).not.toMatch(/^a-/);
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("keys tool_execution_end on Pi's raw event.toolCallId even when toolIdMap remapped it to a generated id", () => {
+    const identity = new SessionMessageIdentity();
+    identity.startAssistant("assistant-remap-1");
+    const t = new PiToAguiTranslator({ ...ctx, identity });
+
+    t.translate({ type: "message_start", message: { role: "assistant" } });
+    const startEvents = t.translate({
+      type: "message_update",
+      assistantMessageEvent: {
+        type: "toolcall_start",
+        contentIndex: 0,
+        toolCall: { name: "bash" }, // no id -> translator generates one and maps real -> generated
+      },
+    });
+    const generatedId = (startEvents[0] as any).toolCallId as string;
+
+    t.translate({
+      type: "tool_execution_start",
+      toolCallId: "real_pi_call_99",
+      toolName: "bash",
+    });
+
+    const endEvents = t.translate({
+      type: "tool_execution_end",
+      toolCallId: "real_pi_call_99",
+      toolName: "bash",
+      result: "ok",
+      isError: false,
+    });
+
+    const toolResult = endEvents.find((e) => e.type === EventType.TOOL_CALL_RESULT) as any;
+    expect(toolResult).toBeDefined();
+    // AG-UI toolCallId matches the remapped generatedId from TOOL_CALL_START…
+    expect(toolResult.toolCallId).toBe(generatedId);
+    // …while the persisted messageId is keyed by Pi's raw toolCallId so
+    // message_end's extension hook (`identity.takeToolResultId("real_pi_call_99")`)
+    // stamps the exact same PK!
+    expect(toolResult.messageId).not.toMatch(/^tool-result-/);
+    expect(identity.takeToolResultId("real_pi_call_99")).toBe(toolResult.messageId);
+    expect(identity.takeToolResultId(generatedId)).toBeNull();
+  });
+
+  it("reuses the extension-stamped messageId on the message_end(toolResult) fallback without minting a second UUID", () => {
+    const identity = new SessionMessageIdentity();
+    const t = new PiToAguiTranslator({ ...ctx, identity });
+
+    // Simulate Pi's fallback path where no tool_execution_end ran, so the
+    // message-identity extension already stamped `event.message.messageId` in
+    // `message_end` before `session.subscribe` (F3).
+    const events = t.translate({
+      type: "message_end",
+      message: {
+        role: "toolResult",
+        toolCallId: "truncated-call-1",
+        messageId: "ext-stamped-tool-result-uuid",
+        content: "truncated failure",
+      },
+    });
+
+    expect(types(events)).toEqual([EventType.TOOL_CALL_RESULT]);
+    expect((events[0] as any).messageId).toBe("ext-stamped-tool-result-uuid");
+    expect((events[0] as any).toolCallId).toBe("truncated-call-1");
+    // Must not have minted a separate entry in SessionMessageIdentity.
+    expect(identity.takeToolResultId("truncated-call-1")).toBeNull();
   });
 });
 

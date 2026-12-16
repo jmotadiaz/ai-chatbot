@@ -6,6 +6,7 @@ import {
   IdDeduper,
 } from "./message-ids";
 import { splitAttachedFiles } from "../runtime/attached-files";
+import { readMessageId } from "../session/message-identity";
 
 /**
  * Plain-text extraction for a Pi user message's content. Shared by the
@@ -92,9 +93,11 @@ export function convertPiMessagesToAgui(piMessages: ReadonlyArray<any>): Array<a
   const idDeduper = new IdDeduper();
   piMessages.forEach((msg) => {
     if (msg.role === "user") {
+      const persistedId = readMessageId(msg);
       const baseId =
-        typeof msg.clientMessageId === "string" ? msg.clientMessageId : userMessageId(msg.timestamp);
-      const id = idDeduper.dedupe(baseId);
+        persistedId ??
+        (typeof msg.clientMessageId === "string" ? msg.clientMessageId : userMessageId(msg.timestamp));
+      const id = persistedId ?? idDeduper.dedupe(baseId);
       const rawText = typeof msg.content === "string" ? msg.content : extractUserMessageText(msg.content);
       const piImages = Array.isArray(msg.content)
         ? msg.content.filter((c: any) => c && c.type === "image")
@@ -129,7 +132,7 @@ export function convertPiMessagesToAgui(piMessages: ReadonlyArray<any>): Array<a
         result.push({ id, role: "user", content: parts });
       }
     } else if (msg.role === "assistant") {
-      const id = idDeduper.dedupe(assistantMessageId(msg.timestamp));
+      const id = readMessageId(msg) ?? idDeduper.dedupe(assistantMessageId(msg.timestamp));
 
       if (Array.isArray(msg.content)) {
         const thinking = msg.content
@@ -175,7 +178,7 @@ export function convertPiMessagesToAgui(piMessages: ReadonlyArray<any>): Array<a
       });
     } else if (msg.role === "toolResult") {
       result.push({
-        id: toolResultMessageId(msg.toolCallId),
+        id: readMessageId(msg) ?? toolResultMessageId(msg.toolCallId),
         role: "tool",
         toolCallId: msg.toolCallId,
         content: Array.isArray(msg.content)

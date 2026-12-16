@@ -7,6 +7,8 @@ import {
   IdDeduper,
 } from "../../src/agui/message-ids";
 import { PiToAguiTranslator, type BaseEvent } from "../../src/agui/pi-to-agui-translator";
+import { convertPiMessagesToAgui } from "../../src/agui/agui-messages";
+import { SessionMessageIdentity, stampMessageId } from "../../src/session/message-identity";
 
 type MessageIdEvent = BaseEvent & { messageId: string };
 
@@ -67,14 +69,15 @@ describe("IdDeduper", () => {
   });
 });
 
-describe("translator and history-load derive the same id for the same Pi message", () => {
-  it("the live translator's assistant messageId equals assistantMessageId(msg.timestamp) — the same computation getSessionMessages performs on reload", () => {
-    const timestamp = 1_700_000_123_456;
-    const t = new PiToAguiTranslator({ threadId: "t1", runId: "r1" });
+describe("translator and history-load share the same persisted messageId via SessionMessageIdentity", () => {
+  it("the live translator's assistant messageId matches the persisted messageId returned on history reload", () => {
+    const identity = new SessionMessageIdentity();
+    const expectedId = identity.startAssistant();
+    const t = new PiToAguiTranslator({ threadId: "t1", runId: "r1", identity });
 
     t.translate({
       type: "message_start",
-      message: { role: "assistant", timestamp },
+      message: { role: "assistant", timestamp: 1_700_000_123_456 },
     });
     const events = t.translate({
       type: "message_update",
@@ -82,14 +85,19 @@ describe("translator and history-load derive the same id for the same Pi message
     });
 
     const liveId = (events[0] as MessageIdEvent).messageId;
-    // This is exactly what getSessionMessages (Coding Agent Workspace) computes
-    // for the same Pi message when loading history from disk/memory.
-    const loadId = assistantMessageId(timestamp);
-    expect(liveId).toBe(loadId);
+    expect(liveId).toBe(expectedId);
+
+    const persistedAssistant = stampMessageId(
+      { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 1_700_000_123_456 },
+      identity.takeActiveAssistantId()!,
+    );
+    const [reloaded] = convertPiMessagesToAgui([persistedAssistant]);
+    expect(reloaded.id).toBe(liveId);
   });
 
-  it("the live translator's tool result messageId equals toolResultMessageId(toolCallId) — the same computation getSessionMessages performs on reload", () => {
-    const t = new PiToAguiTranslator({ threadId: "t1", runId: "r1" });
+  it("the live translator's tool result messageId matches the persisted messageId returned on history reload", () => {
+    const identity = new SessionMessageIdentity();
+    const t = new PiToAguiTranslator({ threadId: "t1", runId: "r1", identity });
 
     const events = t.translate({
       type: "tool_execution_end",
@@ -100,6 +108,16 @@ describe("translator and history-load derive the same id for the same Pi message
     });
 
     const toolResult = events.find((e) => e.type === "TOOL_CALL_RESULT") as MessageIdEvent;
-    expect(toolResult.messageId).toBe(toolResultMessageId("call_xyz"));
+    const persistedToolResult = stampMessageId(
+      {
+        role: "toolResult",
+        toolCallId: "call_xyz",
+        content: [{ type: "text", text: "ok" }],
+        timestamp: 1_700_000_123_500,
+      },
+      identity.takeToolResultId("call_xyz")!,
+    );
+    const [reloaded] = convertPiMessagesToAgui([persistedToolResult]);
+    expect(reloaded.id).toBe(toolResult.messageId);
   });
 });

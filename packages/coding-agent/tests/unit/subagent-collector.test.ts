@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { startTurnCollector, type TurnCollectorOptions } from "../../src/session/turn-collector";
+import { attachMessageIdentityGate } from "../../src/session/message-identity";
 import { SessionEventLog } from "../../src/agui/event-log";
 import { AguiEventType as EventType } from "../../src/agui/agui-event";
 
@@ -28,7 +30,7 @@ function startChildCollector(
   overrides: Partial<
     Pick<
       TurnCollectorOptions,
-      "emitMessagesSnapshot" | "expandPrompt" | "trackClientMessages" | "messages"
+      "emitMessagesSnapshot" | "expandPrompt" | "messages"
     >
   > = {},
 ) {
@@ -44,14 +46,13 @@ function startChildCollector(
     activeRun: undefined as undefined | { runId: string },
   };
   // Subagent policy: fixed by runSubagent at instantiation. No snapshot (the
-  // dedicated view starts from getSessionSnapshot), no client prompt handling.
+  // dedicated view starts from getSessionSnapshot), no client prompt expansion.
   const collector = startTurnCollector({
     entry: entry as never,
     runId: "run-1",
     prompt: "do the task",
     emitMessagesSnapshot: false,
     expandPrompt: false,
-    trackClientMessages: false,
     turnBaseline: null,
     ...overrides,
   });
@@ -128,21 +129,55 @@ describe("startTurnCollector (Subagent run)", () => {
     expect(events.some((event) => event.type === EventType.MESSAGES_SNAPSHOT)).toBe(false);
     expect(entry.activeRun).toBeUndefined();
   });
+  it("registers promptUserId on SessionMessageIdentity even when emitMessagesSnapshot is false and resets on stop()", () => {
+    const manager = SessionManager.inMemory("/tmp/subagent-identity-test");
+    const identity = attachMessageIdentityGate(manager);
+    const session = Object.assign(fakeChildSession(), { sessionManager: manager });
+    const { collector } = startChildCollector(session);
+
+    const pending = identity.consumePendingPromptUser();
+    expect(pending).not.toBeNull();
+    expect(pending!.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(pending!.clientPromptText).toBe("do the task");
+
+    // Seed in-flight assistant & tool state to verify stop() clears everything.
+    identity.startAssistant("in-flight-assistant");
+    identity.getOrCreateToolResultId("in-flight-tool");
+    collector.stop();
+
+    expect(identity.currentAssistantId()).toBeNull();
+    expect(identity.takeToolResultId("in-flight-tool")).toBeNull();
+    expect(identity.consumePendingPromptUser()).toBeNull();
+  });
 });
 
 describe("startTurnCollector (explicit snapshot option)", () => {
-  it("emits MESSAGES_SNAPSHOT on RUN_STARTED when the caller enables it", async () => {
+  it("emits MESSAGES_SNAPSHOT on RUN_STARTED overwriting client optimistic id while preserving content", async () => {
     const session = fakeChildSession(async () => {});
+    const multipartContent = [
+      { type: "text", text: "do the task" },
+      { type: "image", source: { type: "data", value: "aW1n", mimeType: "image/png" } },
+    ];
     const { eventLog, collector } = startChildCollector(session, {
       emitMessagesSnapshot: true,
-      expandPrompt: true,
-      trackClientMessages: true,
-      messages: [{ id: "u1", role: "user", content: "do the task" }],
+      expandPrompt: false,
+      messages: [{ id: "optimistic-client-123", role: "user", content: multipartContent }],
     });
 
     session.__emit({ type: "agent_start" });
     await collector.finished;
 
-    expect(eventTypes(eventLog).filter((type) => type === EventType.MESSAGES_SNAPSHOT)).toHaveLength(1);
+    const snapshots = eventLog
+      .readAfter(0)
+      .map((l) => l.event)
+      .filter((e) => e.type === EventType.MESSAGES_SNAPSHOT) as Array<{
+      messages: Array<{ id: string; role: string; content: unknown }>;
+    }>;
+    expect(snapshots).toHaveLength(1);
+    const lastUser = snapshots[0]!.messages.at(-1)!;
+    expect(lastUser.id).not.toBe("optimistic-client-123");
+    expect(lastUser.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(lastUser.role).toBe("user");
+    expect(lastUser.content).toEqual(multipartContent);
   });
 });
