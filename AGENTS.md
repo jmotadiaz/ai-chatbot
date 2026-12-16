@@ -170,10 +170,11 @@ integration, image editing and project management.
 HTTP worker wrapping `@earendil-works/pi-coding-agent`. It manages coding sessions,
 translates Pi events into AG-UI events and exposes `/rpc` to the chatbot. First-party
 extensions are implemented under `packages/coding-agent/src/extensions/` (the
-`extensions/` files are compatibility entrypoints) and are registered as named
-in-process `extensionFactories` that capture the workspace; external Pi packages keep
-`additionalExtensionPaths` (jiti is deliberate for them). See
-`packages/coding-agent/AGENTS.md`.
+`extensions/` files are compatibility entrypoints for the five workspace-capturing
+extensions) and are registered as named in-process `extensionFactories` — five capturing
+the workspace at boot plus `<inline:message-identity>` registered unconditionally in
+`makeCreateRuntime` (ADR 0019); external Pi packages keep `additionalExtensionPaths`
+(jiti is deliberate for them). See `packages/coding-agent/AGENTS.md`.
 
 One boot-time `CodingAgentWorkspace` owns the worker's state (ADR 0017): the frozen
 resolved config, the Gateway catalog (hot reload on every models read), the shared
@@ -185,6 +186,12 @@ config is passed explicitly downstream, so there is no process-wide override bus
 test reset hook. Its boot-time factory closures inject frozen paths, the synced
 catalog and Subagent dispatch into the first-party extensions — no `globalThis`
 runner bridge. Tests build their own workspace and inject it into the transport.
+
+Every Coding Agent Session treats its Pi JSONL tree as an append-only message database
+with Worker-minted immutable primary keys (`messageId`, enforced `NOT NULL UNIQUE` by
+`attachMessageIdentityGate` and coordinated by `SessionMessageIdentity`), projected in
+one pass by `BranchTranscriptProjector` alongside persisted `custom("turn_files")`
+entries exposed in `SessionSnapshot.turnFiles` (ADR 0019).
 
 ### `tracing` — Shared Library
 
