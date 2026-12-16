@@ -8,6 +8,7 @@ import {
   useCodingAgent,
   type SessionSnapshot,
 } from "@/lib/features/code/hooks/use-coding-agent";
+import { FILES_CHANGED_EVENT } from "@/lib/features/code/turn-files";
 
 function makeSseResponse(events: object[]): Response {
   const encoder = new TextEncoder();
@@ -29,19 +30,27 @@ const connectUrl = "*/api/agent/code/connect";
 const traceUrl = "*/api/agent/code/trace";
 
 let snapshotCallCount = 0;
+let snapshotResponse: Record<string, unknown> = {
+  messages: [],
+  cursor: null,
+  running: false,
+};
+let connectEvents: object[] | null = null;
 let connectBodies: Record<string, unknown>[] = [];
 
 setupMswServer(
   http.get(snapshotUrl, () => {
     snapshotCallCount += 1;
-    return HttpResponse.json({ messages: [], cursor: null, running: false });
+    return HttpResponse.json(snapshotResponse);
   }),
   http.post(connectUrl, async ({ request }) => {
     connectBodies.push((await request.json()) as Record<string, unknown>);
-    return makeSseResponse([
-      { type: "RUN_STARTED", threadId: "s", runId: "connect-r" },
-      { type: "RUN_FINISHED", threadId: "s", runId: "connect-r" },
-    ]);
+    return makeSseResponse(
+      connectEvents ?? [
+        { type: "RUN_STARTED", threadId: "s", runId: "connect-r" },
+        { type: "RUN_FINISHED", threadId: "s", runId: "connect-r" },
+      ],
+    );
   }),
   http.post(traceUrl, () => new HttpResponse(null, { status: 204 })),
 );
@@ -65,15 +74,19 @@ function Harness({
 }: {
   initialSnapshot?: SessionSnapshot | null;
 }) {
-  const { messages, isLoading } = useCodingAgent({
+  const { messages, isLoading, turnFiles } = useCodingAgent({
     project: "p",
     sessionId: "s",
     modelId: "m",
     initialSnapshot,
   });
+  const serializedTurnFiles = [...turnFiles.entries()]
+    .map(([id, files]) => `${id}:${files.map((f) => `${f.path}(${f.status})`).join("+")}`)
+    .join("|");
   return (
     <div>
       <p data-testid="is-loading">{String(isLoading)}</p>
+      <p data-testid="turn-files">{serializedTurnFiles}</p>
       {messages.map((m) => (
         <p key={m.id} data-testid={`m-${m.role}`}>
           {String(m.content)}
@@ -86,6 +99,8 @@ function Harness({
 describe("useCodingAgent seeded from the server render", () => {
   beforeEach(() => {
     snapshotCallCount = 0;
+    snapshotResponse = { messages: [], cursor: null, running: false };
+    connectEvents = null;
     connectBodies = [];
     window.localStorage.clear();
   });
@@ -125,9 +140,70 @@ describe("useCodingAgent seeded from the server render", () => {
   });
 
   it("falls back to fetching the snapshot when the server render produced none", async () => {
+    snapshotResponse = {
+      messages: SEEDED_MESSAGES,
+      cursor: { epoch: "epoch-1", seq: 10 },
+      running: false,
+      turnFiles: {
+        a1: [{ path: "src/detached.ts", status: "added" }],
+      },
+    };
     render(<Harness initialSnapshot={null} />);
 
     await waitFor(() => expect(snapshotCallCount).toBe(1));
     expect(screen.getByTestId("is-loading").textContent).toBe("false");
+    expect(screen.getByTestId("turn-files").textContent).toBe(
+      "a1:src/detached.ts(added)",
+    );
+  });
+
+  it("hydrates turnFiles directly from the SSR seed without localStorage", () => {
+    render(
+      <Harness
+        initialSnapshot={seed({
+          turnFiles: {
+            a1: [{ path: "src/ssr.ts", status: "modified" }],
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId("turn-files").textContent).toBe(
+      "a1:src/ssr.ts(modified)",
+    );
+    expect(snapshotCallCount).toBe(0);
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it("anchors live FILES_CHANGED_EVENT by explicit assistantMessageId (with fallback when omitted)", async () => {
+    connectEvents = [
+      { type: "RUN_STARTED", threadId: "s", runId: "connect-r" },
+      {
+        type: "CUSTOM",
+        name: FILES_CHANGED_EVENT,
+        value: {
+          runId: "connect-r",
+          assistantMessageId: "explicit-anchor-id",
+          files: [{ path: "src/live.ts", status: "modified" }],
+        },
+      },
+      {
+        type: "CUSTOM",
+        name: FILES_CHANGED_EVENT,
+        value: {
+          runId: "connect-r",
+          files: [{ path: "src/legacy.ts", status: "untracked" }],
+        },
+      },
+      { type: "RUN_FINISHED", threadId: "s", runId: "connect-r" },
+    ];
+    render(<Harness initialSnapshot={seed({ running: true })} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("turn-files").textContent).toBe(
+        "explicit-anchor-id:src/live.ts(modified)|a1:src/legacy.ts(untracked)",
+      ),
+    );
+    expect(window.localStorage.length).toBe(0);
   });
 });

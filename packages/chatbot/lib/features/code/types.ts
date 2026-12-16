@@ -4,7 +4,7 @@ import type {
   SessionSummary,
   WorkerSkill,
 } from "coding-agent/client";
-import type { PendingQueues } from "coding-agent/protocol";
+import type { PendingQueues, TurnChangedFile } from "coding-agent/protocol";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 
 /**
@@ -40,6 +40,12 @@ export interface SessionSnapshot {
    * queue-update event stays the source of truth afterwards.
    */
   pending?: PendingQueues;
+  /**
+   * Per-turn changed files persisted in the Pi session on the active branch,
+   * keyed by the anchored `assistantMessageId`. Optional for rollout
+   * compatibility with older workers.
+   */
+  turnFiles?: Record<string, TurnChangedFile[]>;
 }
 
 /**

@@ -22,23 +22,16 @@ const VALID_STATUSES: ReadonlySet<string> = new Set([
   "untracked",
 ]);
 
-/**
- * Extract and validate the changed-file list from a worker CUSTOM event.
- * Returns null for any other event; invalid entries are dropped.
- */
-export function filesChangedFromEvent(event: BaseEvent): TurnChangedFile[] | null {
-  if (
-    event.type !== EventType.CUSTOM ||
-    (event as { name?: string }).name !== FILES_CHANGED_EVENT
-  ) {
-    return null;
-  }
-  const value = (event as { value?: unknown }).value;
-  if (!value || typeof value !== "object") return null;
-  const files = (value as { files?: unknown }).files;
-  if (!Array.isArray(files)) return null;
+export interface FilesChangedPayload {
+  /** Anchored assistant message id emitted by the worker (optional during rollout). */
+  assistantMessageId?: string;
+  files: TurnChangedFile[];
+}
+
+function sanitizeTurnChangedFiles(raw: unknown): TurnChangedFile[] | null {
+  if (!Array.isArray(raw)) return null;
   const result: TurnChangedFile[] = [];
-  for (const file of files) {
+  for (const file of raw) {
     if (!file || typeof file !== "object") continue;
     const { path, status } = file as { path?: unknown; status?: unknown };
     if (typeof path !== "string" || !isSafeRelativePath(path)) continue;
@@ -53,53 +46,69 @@ export function filesChangedFromEvent(event: BaseEvent): TurnChangedFile[] | nul
   return result;
 }
 
-interface StoredTurnFiles {
-  messageId: string;
-  files: TurnChangedFile[];
-}
-
-const MAX_STORED_TURNS = 50;
-
-function storageKey(sessionId: string): string {
-  return `coding-agent:turn-files:${sessionId}`;
+/**
+ * Extract and validate the changed-file payload from a worker CUSTOM event.
+ * Returns null for any other event; invalid entries are dropped.
+ */
+export function filesChangedFromEvent(
+  event: BaseEvent,
+): FilesChangedPayload | null {
+  if (
+    event.type !== EventType.CUSTOM ||
+    (event as { name?: string }).name !== FILES_CHANGED_EVENT
+  ) {
+    return null;
+  }
+  const value = (event as { value?: unknown }).value;
+  if (!value || typeof value !== "object") return null;
+  const record = value as { assistantMessageId?: unknown; files?: unknown };
+  const files = sanitizeTurnChangedFiles(record.files);
+  if (!files) return null;
+  const assistantMessageId =
+    typeof record.assistantMessageId === "string" &&
+    record.assistantMessageId.trim().length > 0
+      ? record.assistantMessageId
+      : undefined;
+  return assistantMessageId ? { assistantMessageId, files } : { files };
 }
 
 /**
- * The worker's in-memory event log doesn't survive reconnect-after-restart
- * and Pi history has no custom events, so received blocks are mirrored to
- * localStorage to keep them across page reloads.
+ * Hydrate a `TurnFilesMap` from the JSON-serializable `SessionSnapshot.turnFiles`
+ * record returned by the worker. Unsafe paths and malformed entries are dropped.
  */
-export function loadTurnFiles(sessionId: string): Map<string, TurnChangedFile[]> {
+export function turnFilesMapFromRecord(raw: unknown): TurnFilesMap {
   const result = new Map<string, TurnChangedFile[]>();
-  if (typeof window === "undefined") return result;
-  try {
-    const raw = window.localStorage.getItem(storageKey(sessionId));
-    if (!raw) return result;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return result;
-    for (const entry of parsed) {
-      const { messageId, files } = (entry ?? {}) as StoredTurnFiles;
-      if (typeof messageId === "string" && Array.isArray(files)) {
-        result.set(messageId, files);
-      }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
+  for (const [messageId, rawFiles] of Object.entries(
+    raw as Record<string, unknown>,
+  )) {
+    if (messageId.trim().length === 0) continue;
+    const files = sanitizeTurnChangedFiles(rawFiles);
+    if (files && files.length > 0) {
+      result.set(messageId, files);
     }
-  } catch {
-    // Corrupt storage: start over with an empty map.
   }
   return result;
 }
 
-export function persistTurnFiles(
-  sessionId: string,
-  turnFiles: TurnFilesMap,
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    const entries: StoredTurnFiles[] = [...turnFiles.entries()]
-      .slice(-MAX_STORED_TURNS)
-      .map(([messageId, files]) => ({ messageId, files }));
-    window.localStorage.setItem(storageKey(sessionId), JSON.stringify(entries));
-  } catch {
-    // Storage full or unavailable: blocks just won't survive a refresh.
+/**
+ * Drop entries anchored to message ids that are no longer on the active branch
+ * (e.g. after a live Message Edit `MESSAGES_SNAPSHOT`). Returns `prev` unchanged
+ * when nothing was pruned so subscribers keep reference stability.
+ */
+export function pruneTurnFilesMap(
+  prev: TurnFilesMap,
+  survivingIds: ReadonlySet<string>,
+): TurnFilesMap {
+  if (prev.size === 0) return prev;
+  let pruned = false;
+  const next = new Map<string, TurnChangedFile[]>();
+  for (const [messageId, files] of prev) {
+    if (survivingIds.has(messageId)) {
+      next.set(messageId, files);
+    } else {
+      pruned = true;
+    }
   }
+  return pruned ? next : prev;
 }

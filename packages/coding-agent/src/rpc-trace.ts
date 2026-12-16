@@ -166,6 +166,15 @@ export const RPC_TRACE: Record<RpcMethod, RpcTraceSpec> = {
     summarizeResult: resultOf((r) => {
       const cursor = r.cursor as { epoch?: unknown; seq?: unknown } | null;
       const pending = r.pending as PendingQueues | undefined;
+      const turnFiles =
+        r.turnFiles && typeof r.turnFiles === "object" && !Array.isArray(r.turnFiles)
+          ? (r.turnFiles as Record<string, unknown>)
+          : null;
+      const turnFileEntries = turnFiles ? Object.values(turnFiles) : [];
+      const turnFileCount = turnFileEntries.reduce<number>(
+        (total, files) => total + countOf(files),
+        0,
+      );
       return {
         messageCount: countOf(r.messages),
         running: r.running === true,
@@ -173,6 +182,8 @@ export const RPC_TRACE: Record<RpcMethod, RpcTraceSpec> = {
           cursor && typeof cursor.seq === "number" ? cursor.seq : undefined,
         steeringCount: countOf(pending?.steering),
         followUpCount: countOf(pending?.followUp),
+        turnFileTurnCount: turnFileEntries.length,
+        turnFileCount,
       };
     }),
   },

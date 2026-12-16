@@ -10,8 +10,10 @@ import {
   type AguiEvent,
 } from "../agui/agui-event";
 import {
+  TURN_FILES_CUSTOM_TYPE,
   extractUserMessageText,
   projectBranchTranscript,
+  type TurnFilesCustomEntryData,
 } from "../agui/branch-transcript-projector";
 import {
   getSessionMessageIdentity,
@@ -34,6 +36,47 @@ import {
 import { captureGitFileState, diffTurnFiles, type GitFileState } from "./turn-git-state";
 
 const REASONING_SUFFIX = "-reason";
+
+/**
+ * Whether a persisted Pi `assistant` message produces at least one visible
+ * block in the UI (`buildConversationBlocks`): non-empty trimmed text,
+ * non-empty trimmed thinking, or at least one tool call. Empty error/aborted
+ * assistant messages return false so `turn_files` never anchors to an
+ * invisible row.
+ */
+function isRenderableAssistantMessage(message: unknown): boolean {
+  if (!message || typeof message !== "object") return false;
+  const msg = message as { role?: unknown; content?: unknown };
+  if (msg.role !== "assistant") return false;
+  if (typeof msg.content === "string") {
+    return msg.content.trim().length > 0;
+  }
+  if (!Array.isArray(msg.content)) return false;
+  for (const block of msg.content) {
+    if (!block || typeof block !== "object") continue;
+    const candidate = block as {
+      type?: unknown;
+      text?: unknown;
+      thinking?: unknown;
+    };
+    if (candidate.type === "toolCall") return true;
+    if (
+      candidate.type === "text" &&
+      typeof candidate.text === "string" &&
+      candidate.text.trim().length > 0
+    ) {
+      return true;
+    }
+    if (
+      candidate.type === "thinking" &&
+      typeof candidate.thinking === "string" &&
+      candidate.thinking.trim().length > 0
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Extract the real persisted row `messageId` referenced by an emitted AG-UI
@@ -259,6 +302,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     runtime.session as unknown as {
       sessionManager?: {
         getBranch?: () => ReadonlyArray<{ type: string } & PersistedMessageEntryLike>;
+        appendCustomEntry?: (customType: string, data?: unknown) => string;
       };
     }
   ).sessionManager;
@@ -288,6 +332,11 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
   };
   let appendedAguiEventCount = 0;
   let snapshotAppended = false;
+  let runStartedEmitted = false;
+  let pendingTerminalEvent: AguiEvent | undefined;
+  let lastRenderableAssistantId: string | undefined;
+  let currentStreamedAssistantId: string | undefined;
+  let currentStreamedHasRenderableContent = false;
   let collectorClosed = false;
   let terminalFlush: Promise<void> | undefined;
   let finalizeStarted = false;
@@ -348,17 +397,23 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     finalizeStarted = true;
     const flush = (async () => {
       try {
-        if (turnBaseline) {
+        if (turnBaseline && lastRenderableAssistantId) {
           const cwd = projectsRoot ? sessionCwd(entry, projectsRoot) : null;
           const after = cwd ? await captureGitFileState(cwd) : null;
           const files = diffTurnFiles(turnBaseline, after);
           if (files.length > 0) {
+            const payload = {
+              runId,
+              assistantMessageId: lastRenderableAssistantId,
+              files,
+            } satisfies TurnFilesCustomEntryData;
+            sessionManager?.appendCustomEntry?.(TURN_FILES_CUSTOM_TYPE, payload);
             appendAguiEvent(
               entry,
               {
                 type: EventType.CUSTOM,
                 name: FILES_CHANGED_EVENT,
-                value: { runId, files },
+                value: payload,
                 timestamp: Date.now(),
               },
               aguiEventCounts,
@@ -406,10 +461,32 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
       log.debug("pi.event", { type: event.type });
     }
 
+    if (event.type === "message_start" && event.message?.role === "assistant") {
+      currentStreamedAssistantId = undefined;
+      currentStreamedHasRenderableContent = false;
+    }
+
     if (event.type === "message_end") {
       const endedId = readMessageId(event.message);
       if (endedId) {
         completedMessageIds.add(endedId);
+      }
+      if (event.message?.role === "assistant") {
+        const assistantId = endedId ?? currentStreamedAssistantId;
+        const hasExplicitContent =
+          event.message !== undefined &&
+          event.message !== null &&
+          typeof event.message === "object" &&
+          "content" in event.message &&
+          event.message.content !== undefined;
+        const renderable = hasExplicitContent
+          ? isRenderableAssistantMessage(event.message)
+          : currentStreamedHasRenderableContent;
+        if (renderable && assistantId) {
+          lastRenderableAssistantId = assistantId;
+        }
+        currentStreamedAssistantId = undefined;
+        currentStreamedHasRenderableContent = false;
       }
       if (event.message?.role === "user" && endedId && endedId !== promptUserId) {
         // A queued message delivered mid-turn (followUp at end-of-turn,
@@ -432,8 +509,49 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     const aguiEvents = translator.translate(event);
     for (const aguiEvent of aguiEvents) {
       if (isTerminal(aguiEvent)) {
-        void finalizeTurn(aguiEvent);
+        // Defer finalization until `runtime.session.prompt()` settles. In Pi
+        // 1.10+, `_handlePostAgentRun()` runs after `agent_end` and may trigger
+        // overflow-compaction recovery (`agent_end` carries `willRetry: false`
+        // for context overflow / recoverable length, then `_checkCompaction`
+        // compacts and calls `agent.continue()`), threshold compaction, or
+        // `agent_before_settle` continuations. Holding the terminal prevents
+        // closing the Turn prematurely or racing `appendCustomEntry("turn_files")`
+        // against auto-compaction.
+        pendingTerminalEvent = aguiEvent;
         continue;
+      }
+      if (aguiEvent.type === EventType.RUN_STARTED) {
+        if (runStartedEmitted) {
+          // Pi resumed the same Turn (e.g. overflow-compaction retry or
+          // before-settle continuation): clear the held terminal and suppress
+          // the duplicate RUN_STARTED.
+          pendingTerminalEvent = undefined;
+          continue;
+        }
+        runStartedEmitted = true;
+      }
+      if (
+        aguiEvent.type === EventType.TEXT_MESSAGE_CHUNK &&
+        aguiEvent.role === "assistant"
+      ) {
+        currentStreamedAssistantId = aguiEvent.messageId;
+        if (aguiEvent.delta.trim().length > 0) {
+          currentStreamedHasRenderableContent = true;
+        }
+      } else if (aguiEvent.type === EventType.REASONING_MESSAGE_CHUNK) {
+        const normalized = normalizeRealRowMessageId(aguiEvent);
+        if (normalized) {
+          currentStreamedAssistantId = normalized;
+          if (aguiEvent.delta.trim().length > 0) {
+            currentStreamedHasRenderableContent = true;
+          }
+        }
+      } else if (
+        aguiEvent.type === EventType.TOOL_CALL_START &&
+        aguiEvent.parentMessageId
+      ) {
+        currentStreamedAssistantId = aguiEvent.parentMessageId;
+        currentStreamedHasRenderableContent = true;
       }
       recordEmittedEvent(aguiEvent);
       appendAguiEvent(entry, aguiEvent, aguiEventCounts);
@@ -502,12 +620,14 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
       log.info("session.prompt_complete", { sessionId, runId });
       await terminalFlush;
       if (!entry.activeRun?.sawTerminal) {
-        await finalizeTurn({
-          type: EventType.RUN_FINISHED,
-          threadId: sessionId,
-          runId,
-          timestamp: Date.now(),
-        });
+        await finalizeTurn(
+          pendingTerminalEvent ?? {
+            type: EventType.RUN_FINISHED,
+            threadId: sessionId,
+            runId,
+            timestamp: Date.now(),
+          },
+        );
       }
     } catch (err) {
       failed = true;

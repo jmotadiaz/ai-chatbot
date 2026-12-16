@@ -180,7 +180,7 @@ function turnEvents(
         },
         {
           type: "TOOL_CALL_RESULT",
-          messageId: `tool-result-${call.toolCallId}`,
+          messageId: `msg-tool-${turn}-${call.toolCallId}`,
           toolCallId: call.toolCallId,
           role: "tool",
           content: call.toolCallId === "tc-1" ? "README.md\nsrc/" : "# AI Chatbot",
@@ -325,6 +325,7 @@ export function e2eWorkerResponders(): Record<string, WorkerScenarioResponder> {
           cursor: null,
           running: false,
           pending: emptyPendingQueues(),
+          turnFiles: {},
         });
       }
       return rpcResult({
@@ -332,6 +333,7 @@ export function e2eWorkerResponders(): Record<string, WorkerScenarioResponder> {
         cursor: { epoch: state.epoch, seq: state.seq },
         running: state.running,
         pending: emptyPendingQueues(),
+        turnFiles: {},
       });
     },
 

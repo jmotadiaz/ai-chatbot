@@ -2,22 +2,12 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { TurnChangedFile, TurnFileStatus } from "../protocol";
+
+export type { TurnChangedFile, TurnFileStatus };
 
 const execFileAsync = promisify(execFile);
 const GIT_OUTPUT_MAX_BUFFER = 10 * 1024 * 1024;
-
-export type TurnFileStatus =
-  | "modified"
-  | "added"
-  | "deleted"
-  | "renamed"
-  | "untracked";
-
-export interface TurnChangedFile {
-  /** POSIX path relative to the project root. */
-  path: string;
-  status: TurnFileStatus;
-}
 
 interface DirtyFileEntry {
   /** Two-letter XY code from `git status --porcelain=v1`. */

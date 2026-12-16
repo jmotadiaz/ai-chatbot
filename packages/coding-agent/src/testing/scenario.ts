@@ -17,7 +17,7 @@
  * Neither layer knows about a transport, a test runner or a listening socket.
  */
 
-import { RpcErrorCode, emptyPendingQueues } from "../protocol";
+import { RpcErrorCode, emptyPendingQueues, type TurnChangedFile } from "../protocol";
 import { QUEUE_OCCUPIED_MESSAGE } from "../session/pending-queues";
 import {
   RPC_PATH,
@@ -57,6 +57,7 @@ export const DEFAULT_SNAPSHOT = {
   cursor: null,
   running: false,
   pending: emptyPendingQueues(),
+  turnFiles: {} as Record<string, TurnChangedFile[]>,
 };
 
 export const DEFAULT_MODEL = { providerId: "model-gateway", modelId: "basicChat" };

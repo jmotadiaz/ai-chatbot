@@ -19,6 +19,7 @@ import {
   type RpcErrorObject,
   type RpcRequest,
   type RpcResponse,
+  type TurnChangedFile,
 } from "../protocol";
 import { summarizeRpcParams } from "../rpc-trace";
 
@@ -32,6 +33,8 @@ export type {
   RpcErrorObject,
   RpcRequest,
   RpcResponse,
+  TurnChangedFile,
+  TurnFileStatus,
 } from "../protocol";
 
 /** Pre-`protocol` names, kept for existing importers. */
@@ -137,6 +140,8 @@ export interface WorkerSessionSnapshot {
   running: boolean;
   /** Mirrors the worker snapshot's pending queues (ticket 04); optional for old workers. */
   pending?: PendingQueues;
+  /** Per-turn changed files keyed by anchored `assistantMessageId`; optional for old workers. */
+  turnFiles?: Record<string, TurnChangedFile[]>;
 }
 
 export class WorkerClient {
