@@ -17,7 +17,6 @@ import {
   type PendingQueues,
 } from "./pending-queues";
 import { captureGitFileState, type GitFileState } from "./turn-git-state";
-import { resolveUserMessageEntry } from "./message-edit-target";
 import {
   type SessionEntry,
   appendAguiEvent,
@@ -27,7 +26,10 @@ import {
   sessionCwd,
 } from "./session-entry";
 import { resolveProjectsRoot } from "../runtime/paths";
-import { getTranscriptMessages } from "../agui/agui-messages";
+import {
+  countBranchMessages,
+  findUserEntryById,
+} from "../agui/branch-transcript-projector";
 import { splitModelReference, unknownModelMessage } from "../runtime/runtime-factory";
 import type { SessionRegistry } from "./session-registry";
 import { type SnapshotMessage, startTurnCollector } from "./turn-collector";
@@ -214,8 +216,7 @@ export class TurnRunner {
       start: (controller) => {
         const shouldCloseOnTerminal = (event: AguiEvent) => {
           if (!isTerminal(event)) return false;
-          const eventRunId = (event as { runId?: string }).runId;
-          return !entry.activeRun || eventRunId === entry.activeRun.runId;
+          return !entry.activeRun || event.runId === entry.activeRun.runId;
         };
 
         const close = (reason: string) => {
@@ -433,7 +434,7 @@ export class TurnRunner {
    * summary entry, no navigation surface, and no revert of the working tree.
    *
    * Must run before the turn collector, which builds the run's
-   * `MESSAGES_SNAPSHOT` from the active branch (`getTranscriptMessages`) —
+   * `MESSAGES_SNAPSHOT` from the active branch (`projectBranchTranscript`) —
    * the list `navigateTree` shortens to end at the edit point.
    */
   private async rewindForMessageEdit(
@@ -457,7 +458,7 @@ export class TurnRunner {
     }
 
     const manager = session.sessionManager;
-    const target = resolveUserMessageEntry(manager, messageId);
+    const target = findUserEntryById(manager, messageId);
     if (!target) {
       // Compacted away, part of an Abandoned Branch, or not a user message at
       // all: refuse rather than rewind to a guessed position.
@@ -477,7 +478,7 @@ export class TurnRunner {
     log.info("session.message_edit", {
       sessionId,
       runId,
-      messageCount: getTranscriptMessages(session).length,
+      messageCount: countBranchMessages(manager),
     });
   }
 

@@ -53,7 +53,14 @@ describe("compactReplayEvents", () => {
       logged({ type: EventType.REASONING_MESSAGE_CHUNK, messageId: "r1", delta: "c" }),
     ]);
 
-    expect(result.map((e) => [e.event.messageId, e.event.delta])).toEqual([
+    expect(
+      result.map((e) => {
+        if (e.event.type !== EventType.REASONING_MESSAGE_CHUNK) {
+          throw new Error(`Unexpected event type: ${e.event.type}`);
+        }
+        return [e.event.messageId, e.event.delta];
+      }),
+    ).toEqual([
       ["r1", "a"],
       ["r2", "b"],
       ["r1", "c"],
@@ -105,8 +112,8 @@ describe("compactReplayEvents", () => {
       EventType.TOOL_CALL_START,
       EventType.TEXT_MESSAGE_CHUNK,
     ]);
-    expect(result[0].event.delta).toBe("a");
-    expect(result[2].event.delta).toBe("b");
+    expect(result[0]!.event).toMatchObject({ delta: "a" });
+    expect(result[2]!.event).toMatchObject({ delta: "b" });
   });
 
   it("passes non-delta events through untouched", () => {
@@ -124,6 +131,6 @@ describe("compactReplayEvents", () => {
     ]);
 
     expect(result).toHaveLength(2);
-    expect(result[0].event.delta).toBe("a");
+    expect(result[0]!.event).toMatchObject({ delta: "a" });
   });
 });

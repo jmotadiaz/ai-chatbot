@@ -10,10 +10,9 @@ import {
   type AguiEvent,
 } from "../agui/agui-event";
 import {
-  convertPiMessagesToAgui,
   extractUserMessageText,
-  getTranscriptMessages,
-} from "../agui/agui-messages";
+  projectBranchTranscript,
+} from "../agui/branch-transcript-projector";
 import {
   getSessionMessageIdentity,
   readMessageId,
@@ -47,23 +46,34 @@ function normalizeRealRowMessageId(event: AguiEvent): string | undefined {
     case EventType.TEXT_MESSAGE_CONTENT:
     case EventType.TEXT_MESSAGE_END:
     case EventType.TEXT_MESSAGE_CHUNK:
-    case EventType.TOOL_CALL_RESULT: {
-      const id = (event as { messageId?: unknown }).messageId;
-      return typeof id === "string" && id.length > 0 ? id : undefined;
-    }
+    case EventType.TOOL_CALL_RESULT:
+      return event.messageId.length > 0 ? event.messageId : undefined;
     case EventType.REASONING_MESSAGE_CHUNK: {
-      const id = (event as { messageId?: unknown }).messageId;
-      if (typeof id !== "string" || id.length === 0) return undefined;
+      const id = event.messageId;
+      if (id.length === 0) return undefined;
       return id.endsWith(REASONING_SUFFIX) && id.length > REASONING_SUFFIX.length
         ? id.slice(0, -REASONING_SUFFIX.length)
         : id;
     }
-    case EventType.TOOL_CALL_START: {
-      const id = (event as { parentMessageId?: unknown }).parentMessageId;
-      return typeof id === "string" && id.length > 0 ? id : undefined;
-    }
-    default:
+    case EventType.TOOL_CALL_START:
+      return event.parentMessageId && event.parentMessageId.length > 0
+        ? event.parentMessageId
+        : undefined;
+    case EventType.RUN_STARTED:
+    case EventType.RUN_FINISHED:
+    case EventType.RUN_ERROR:
+    case EventType.MESSAGES_SNAPSHOT:
+    case EventType.TOOL_CALL_ARGS:
+    case EventType.TOOL_CALL_END:
+    case EventType.STEP_STARTED:
+    case EventType.STEP_FINISHED:
+    case EventType.CUSTOM:
       return undefined;
+    default: {
+      const _exhaustive: never = event;
+      void _exhaustive;
+      return undefined;
+    }
   }
 }
 
@@ -238,7 +248,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
   // `session.messages` has already collapsed the pre-compaction turns into a
   // summary, and a snapshot built from it would erase them from the UI.
   const snapshotMessages = emitMessagesSnapshot
-    ? [...convertPiMessagesToAgui(getTranscriptMessages(runtime.session)), ...userTail]
+    ? [...projectBranchTranscript(runtime.session).messages, ...userTail]
     : [];
 
   const prepared: PreparedPrompt = expandPrompt
