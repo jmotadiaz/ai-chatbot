@@ -32,7 +32,7 @@ change between model versions (`router_settings.model_group_alias`; see
 | `mimo-flash` | `MiMo V2.6 Flash` |
 | `mimo-pro` | `MiMo V2.6 Pro` |
 | `meta-muse-spark` | `Muse Spark 1.3` |
-| `muse` | `Muse Ember 1.1 Free` |
+| `muse` | `Muse Ember 1.1` |
 
 - They are accepted as `model` in `/v1/chat/completions` and the rest of the LiteLLM
   routes, but **do not** appear in `GET /v1/models/catalog` (nor in the picker);

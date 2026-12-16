@@ -61,7 +61,7 @@ router_settings:
       model: Muse Spark 1.3
       hidden: true
     muse:
-      model: Muse Ember 1.1 Free
+      model: Muse Ember 1.1
       hidden: true
 
 model_list:
@@ -586,22 +586,24 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  # Muse Ember 1.1 Free — Meta's efficient reasoning model on OpenCode Go, free
-  # for a limited time. One provider window of 1_048_576 -> the 400k effective
-  # budget; output cap 270_000. OpenCode Go serves it ONLY through the Responses
-  # API (`recommended_api: responses`, no chat-completions): the `responses/`
+  # Muse Ember 1.1 — Meta's efficient reasoning model for agent work on
+  # OpenCode Go. The free promo ended: Go serves it as `muse-ember-1.1` (the
+  # `-free` slug no longer exists) at $0.07 / $0.35 / $0.002 per million.
+  # One provider window of 1_048_576 -> the 400k effective budget; output cap
+  # 270_000. OpenCode Go serves it ONLY through the Responses API
+  # (`recommended_api: responses`, no chat-completions): the `responses/`
   # prefix enables LiteLLM's completion->Responses bridge, like Muse Spark 1.3.
-  # `GET /v1/models` (2026-12-09): $0 cost, efforts
+  # `GET /v1/models` (2026-12-16): efforts
   # minimal/low/medium/high/xhigh/max (both xhigh and max are upstream rungs,
   # so no rewrite is needed), temperature and top_p supported, top_k not;
   # sampling defaults follow the Muse family. Modalities: text + image + video
   # + pdf input; the schema only carries `img`/`pdf`, so video is recorded here.
-  # Go privacy table: "Not used for model training. Data is retained for 30
-  # days." (`go.zdr: false` corroborates) -> NOT zero-retention. Availability is
+  # Go privacy table: "No data training ... Data is retained for 30 days."
+  # (`go.zdr: false` corroborates) -> NOT zero-retention. Availability is
   # limited to regions permitted by Meta's Geographic Use Policy.
-  - model_name: Muse Ember 1.1 Free
+  - model_name: Muse Ember 1.1
     litellm_params:
-      model: openai/responses/muse-ember-1.1-free
+      model: openai/responses/muse-ember-1.1
       api_base: https://opencode.ai/zen/go/v1
       api_key: os.environ/OPENCODE_API_KEY
     model_info:
@@ -610,9 +612,9 @@ model_list:
       company: meta
       context_window: 400000
       max_output_tokens: 270000
-      input_cost_per_token: 0
-      output_cost_per_token: 0
-      cache_read_input_token_cost: 0
+      input_cost_per_token: 7.0e-8
+      output_cost_per_token: 3.5e-7
+      cache_read_input_token_cost: 2.0e-9
       cache_creation_input_token_cost: 0
       reasoning: true
       thinking_levels: ["minimal", "low", "medium", "high", "xhigh", "max"]

@@ -40,7 +40,7 @@ INVOCABLE_IDS = [
     "MiMo V2.6 Pro",
     "MiniMax M3.1 Flash",
     "MiniMax M4",
-    "Muse Ember 1.1 Free",
+    "Muse Ember 1.1",
     "Muse Spark 1.3",
     "Qwen 3.8 Flash",
     "Qwen4 Max",
@@ -68,7 +68,7 @@ MODEL_ALIASES = {
     "mimo-flash": "MiMo V2.6 Flash",
     "mimo-pro": "MiMo V2.6 Pro",
     "meta-muse-spark": "Muse Spark 1.3",
-    "muse": "Muse Ember 1.1 Free",
+    "muse": "Muse Ember 1.1",
 }
 
 ENTRY_KEYS = {
@@ -184,7 +184,7 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
         "GLM 5.4": {"input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0},
         "Hy4 flash": {"input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
-        "Muse Ember 1.1 Free": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+        "Muse Ember 1.1": {"input": 0.07, "output": 0.35, "cacheRead": 0.002, "cacheWrite": 0},
         "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
         "MiniMax M4": {"input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
@@ -199,7 +199,7 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     # retention" per model): `0 days` is zero-retention, `30 days` and `Not
     # ZDR` are not. Free tiers are in both groups — never infer this from cost.
     retained = {
-        "Claude Haiku", "Muse Ember 1.1 Free", "Muse Spark 1.3",
+        "Claude Haiku", "Muse Ember 1.1", "Muse Spark 1.3",
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash", "GLM 5.4",
@@ -258,15 +258,15 @@ def test_minimax_m4_matches_opencode_go_metadata(catalog, config):
     assert model["topK"] is None
 
 
-def test_muse_ember_11_free_matches_opencode_go_metadata(catalog, config):
-    # Meta's efficient reasoning model, free for a limited time and served on
-    # OpenCode Go ONLY through the Responses API (`recommended_api: responses`),
-    # so it uses the bridge prefix like Muse Spark 1.3.
+def test_muse_ember_11_matches_opencode_go_metadata(catalog, config):
+    # Meta's efficient reasoning model, served on OpenCode Go ONLY through the
+    # Responses API (`recommended_api: responses`), so it uses the bridge prefix
+    # like Muse Spark 1.3.
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
-    assert params["Muse Ember 1.1 Free"]["model"] == "openai/responses/muse-ember-1.1-free"
-    assert params["Muse Ember 1.1 Free"]["api_base"] == "https://opencode.ai/zen/go/v1"
+    assert params["Muse Ember 1.1"]["model"] == "openai/responses/muse-ember-1.1"
+    assert params["Muse Ember 1.1"]["api_base"] == "https://opencode.ai/zen/go/v1"
 
-    model = next(m for m in catalog["models"] if m["id"] == "Muse Ember 1.1 Free")
+    model = next(m for m in catalog["models"] if m["id"] == "Muse Ember 1.1")
     assert model["company"] == "meta"
     assert model["isDefault"] is False
     # 1M provider window -> the 400k cap; 270000 is the provider output cap.
@@ -279,11 +279,11 @@ def test_muse_ember_11_free_matches_opencode_go_metadata(catalog, config):
     # Text + image + video + pdf input: the schema only carries img/pdf.
     assert model["supportedFiles"] == ["img", "pdf"]
     assert model["supportedOutput"] == ["text"]
-    # Go privacy table: "Not used for model training. Data is retained for 30
-    # days." (`go.zdr: false` corroborates) -> NOT zero-retention.
+    # Go privacy table: "No data training ... Data is retained for 30 days."
+    # (`go.zdr: false` corroborates) -> NOT zero-retention.
     assert model["zeroDataRetention"] is False
-    # Free for a limited time.
-    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+    # OpenCode Go rates: $0.07 input / $0.35 output / $0.002 cache read.
+    assert model["cost"] == {"input": 0.07, "output": 0.35, "cacheRead": 0.002, "cacheWrite": 0}
     # temperature/top_p supported (Muse family defaults), top_k unsupported.
     assert model["temperature"] == 1
     assert model["topP"] == 0.95
@@ -523,8 +523,8 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     # `responses/` prefix forces LiteLLM's bridge and avoids the
     # "Model does not support this protocol" error from chat/completions.
     assert params["Muse Spark 1.3"] == "openai/responses/muse-spark-1.3-contributor"
-    # Muse Ember 1.1 Free is Responses-only as well.
-    assert params["Muse Ember 1.1 Free"] == "openai/responses/muse-ember-1.1-free"
+    # Muse Ember 1.1 is Responses-only as well.
+    assert params["Muse Ember 1.1"] == "openai/responses/muse-ember-1.1"
     # Hy4 is served as a plain OpenAI-compatible chat/completions model.
     assert params["Hy4"] == "openai/hy4"
     # HungerG Free keeps its OpenCode Go slug as-is.
