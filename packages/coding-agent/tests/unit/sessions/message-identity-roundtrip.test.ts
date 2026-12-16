@@ -41,8 +41,8 @@ vi.mock("tracing", () => {
 const { AguiEventType: EventType, AUTO_RETRY_EVENT } = await import(
   "../../../src/agui/agui-event"
 );
-const { convertPiMessagesToAgui, getTranscriptMessages } = await import(
-  "../../../src/agui/agui-messages"
+const { projectBranchTranscript } = await import(
+  "../../../src/agui/branch-transcript-projector"
 );
 const { SessionEventLog } = await import("../../../src/agui/event-log");
 const { reasoningMessageId } = await import("../../../src/agui/message-ids");
@@ -597,9 +597,10 @@ describe("TurnCollector + PiToAguiTranslator message identity round-trip (real P
 
     // Also verify AG-UI transcript projection from disk preserves every live id
     // (including `${assistantId}-reason` for both assistant turns).
-    const reloadedParentAgui = convertPiMessagesToAgui(
-      getTranscriptMessages({ messages: [], sessionManager: reopenedParent }),
-    ) as Array<{ id: string; role: string; toolCallId?: string }>;
+    const reloadedParentAgui = projectBranchTranscript({
+      messages: [],
+      sessionManager: reopenedParent,
+    }).messages as Array<{ id: string; role: string; toolCallId?: string }>;
     expect(reloadedParentAgui.find((m) => m.role === "user")?.id).toBe(livePromptUserId);
     expect(
       reloadedParentAgui.filter((m) => m.role === "reasoning").map((m) => m.id),

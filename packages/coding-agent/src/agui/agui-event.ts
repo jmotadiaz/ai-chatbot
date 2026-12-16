@@ -1,15 +1,14 @@
 /**
- * Central AG-UI vocabulary. Single source of truth for event shapes and the
- * four dispersed knowledges now owned here:
+ * Central AG-UI vocabulary. Single source of truth for the closed event union
+ * and the four dispersed knowledges owned here:
  *
  * - isTerminal
  * - deltaKey
  * - trackOpen + OpenEventsState
  * - isSyncPoint
  *
- * The translator *produces* the closed KnownAguiEvent union (never Unknown);
- * the other modules *consume* AguiEvent (Known | Unknown) through the pure
- * helpers. Unknown is the escape hatch for the external AG-UI protocol.
+ * `AguiEvent` is strictly equal to the closed `KnownAguiEvent` union so
+ * helpers and consumers get compile-time exhaustiveness via `assertNever`.
  */
 
 export const AguiEventType = {
@@ -159,13 +158,6 @@ export interface QueueUpdateCustomEvent extends AguiEventBase {
   value: { steering: string[]; followUp: string[] };
 }
 
-export type UnknownAguiEvent = AguiEventBase & {
-  type: string;
-  name?: string;
-  value?: unknown;
-  [key: string]: unknown;
-};
-
 export type KnownAguiEvent =
   | RunStartedEvent
   | RunFinishedEvent
@@ -187,11 +179,11 @@ export type KnownAguiEvent =
   | AutoRetryCustomEvent
   | QueueUpdateCustomEvent;
 
-export type AguiEvent = KnownAguiEvent | UnknownAguiEvent;
+export type AguiEvent = KnownAguiEvent;
 
 // ---------------------------------------------------------------------------
 // Type-level check that AguiEventType keys coincide with the union's `type`.
-// For CUSTOM, the union has two variants sharing the same discriminant value,
+// For CUSTOM, the union has four variants sharing the same discriminant value,
 // so we check set inclusion rather than one-to-one.
 // ---------------------------------------------------------------------------
 type _AguiEventTypeCheck = AguiEventTypeValue extends KnownAguiEvent["type"]
@@ -203,41 +195,29 @@ const _aguiEventTypeCheck: _AguiEventTypeCheck = true;
 void _aguiEventTypeCheck;
 
 // ---------------------------------------------------------------------------
-// Guards for the two typed CUSTOM variants
+// Guards for the typed CUSTOM variants
 // ---------------------------------------------------------------------------
 export function isFilesChangedCustom(event: AguiEvent): event is FilesChangedCustomEvent {
-  return (
-    event.type === AguiEventType.CUSTOM &&
-    (event as { name?: unknown }).name === FILES_CHANGED_EVENT
-  );
+  return event.type === AguiEventType.CUSTOM && event.name === FILES_CHANGED_EVENT;
 }
 
 export function isCursorCustom(event: AguiEvent): event is CursorCustomEvent {
-  return (
-    event.type === AguiEventType.CUSTOM &&
-    (event as { name?: unknown }).name === CODING_AGENT_CURSOR_EVENT
-  );
+  return event.type === AguiEventType.CUSTOM && event.name === CODING_AGENT_CURSOR_EVENT;
 }
 
 export function isAutoRetryCustom(event: AguiEvent): event is AutoRetryCustomEvent {
-  return (
-    event.type === AguiEventType.CUSTOM &&
-    (event as { name?: unknown }).name === AUTO_RETRY_EVENT
-  );
+  return event.type === AguiEventType.CUSTOM && event.name === AUTO_RETRY_EVENT;
 }
 
 export function isQueueUpdateCustom(event: AguiEvent): event is QueueUpdateCustomEvent {
-  return (
-    event.type === AguiEventType.CUSTOM &&
-    (event as { name?: unknown }).name === QUEUE_UPDATE_EVENT
-  );
+  return event.type === AguiEventType.CUSTOM && event.name === QUEUE_UPDATE_EVENT;
 }
 
 // ---------------------------------------------------------------------------
 // Pure helpers — the four dispersed knowledges
 // ---------------------------------------------------------------------------
 
-export function isTerminal(event: AguiEvent): boolean {
+export function isTerminal(event: AguiEvent): event is RunFinishedEvent | RunErrorEvent {
   return (
     event.type === AguiEventType.RUN_FINISHED ||
     event.type === AguiEventType.RUN_ERROR
@@ -248,71 +228,89 @@ export function isTerminal(event: AguiEvent): boolean {
  * Identifies a run of mergeable deltas: same event type plus same target
  * (message or tool call), with a string delta to concatenate. Anything else
  * (structural events, malformed deltas) breaks the run.
- *
- * Mirrors the former `deltaRunKey` in replay-compaction, now without casts.
  */
 export function deltaKey(event: AguiEvent): string | null {
-  const delta = (event as { delta?: unknown }).delta;
-  if (typeof delta !== "string") return null;
   switch (event.type) {
     case AguiEventType.TEXT_MESSAGE_CHUNK:
-    case AguiEventType.REASONING_MESSAGE_CHUNK: {
-      const messageId = (event as { messageId?: unknown }).messageId;
-      return typeof messageId === "string" ? `${event.type}:${messageId}` : null;
-    }
-    case AguiEventType.TOOL_CALL_ARGS: {
-      const toolCallId = (event as { toolCallId?: unknown }).toolCallId;
-      return typeof toolCallId === "string" ? `${event.type}:${toolCallId}` : null;
-    }
-    default:
+    case AguiEventType.REASONING_MESSAGE_CHUNK:
+      return typeof event.delta === "string" && typeof event.messageId === "string"
+        ? `${event.type}:${event.messageId}`
+        : null;
+    case AguiEventType.TOOL_CALL_ARGS:
+      return typeof event.delta === "string" && typeof event.toolCallId === "string"
+        ? `${event.type}:${event.toolCallId}`
+        : null;
+    case AguiEventType.RUN_STARTED:
+    case AguiEventType.RUN_FINISHED:
+    case AguiEventType.RUN_ERROR:
+    case AguiEventType.MESSAGES_SNAPSHOT:
+    case AguiEventType.TEXT_MESSAGE_START:
+    case AguiEventType.TEXT_MESSAGE_CONTENT:
+    case AguiEventType.TEXT_MESSAGE_END:
+    case AguiEventType.TOOL_CALL_START:
+    case AguiEventType.TOOL_CALL_END:
+    case AguiEventType.TOOL_CALL_RESULT:
+    case AguiEventType.STEP_STARTED:
+    case AguiEventType.STEP_FINISHED:
+    case AguiEventType.CUSTOM:
       return null;
+    default: {
+      const _exhaustive: never = event;
+      void _exhaustive;
+      return null;
+    }
   }
 }
 
 export interface OpenEventsState {
   openToolCalls: Map<string, { toolCallName?: string; parentMessageId?: string }>;
-  openSteps: Map<string, AguiEvent>;
+  openSteps: Map<string, StepStartedEvent>;
 }
 
 /**
  * Pure state tracker — absorbs the machine formerly in reconnect-prelude.
  * Mutates `state` according to the event's open/close effect.
- * Unknown and non-structural events are no-ops (policy "no tocar").
+ * Non-structural events are explicit no-ops with compile-time exhaustiveness.
  */
 export function trackOpen(event: AguiEvent, state: OpenEventsState): void {
   switch (event.type) {
-    case AguiEventType.TOOL_CALL_START: {
-      const e = event as ToolCallStartEvent;
-      if (e.toolCallId) {
-        state.openToolCalls.set(e.toolCallId, {
-          toolCallName: e.toolCallName,
-          parentMessageId: e.parentMessageId,
+    case AguiEventType.TOOL_CALL_START:
+      if (event.toolCallId) {
+        state.openToolCalls.set(event.toolCallId, {
+          toolCallName: event.toolCallName,
+          parentMessageId: event.parentMessageId,
         });
       }
-      break;
-    }
-    case AguiEventType.TOOL_CALL_END: {
-      const e = event as ToolCallEndEvent;
-      if (e.toolCallId) state.openToolCalls.delete(e.toolCallId);
-      break;
-    }
-    case AguiEventType.STEP_STARTED: {
-      const e = event as StepStartedEvent;
-      if (e.stepName) state.openSteps.set(e.stepName, event);
-      break;
-    }
-    case AguiEventType.STEP_FINISHED: {
-      const e = event as StepFinishedEvent;
-      if (e.stepName) state.openSteps.delete(e.stepName);
-      break;
-    }
+      return;
+    case AguiEventType.TOOL_CALL_END:
+      if (event.toolCallId) state.openToolCalls.delete(event.toolCallId);
+      return;
+    case AguiEventType.STEP_STARTED:
+      if (event.stepName) state.openSteps.set(event.stepName, event);
+      return;
+    case AguiEventType.STEP_FINISHED:
+      if (event.stepName) state.openSteps.delete(event.stepName);
+      return;
     case AguiEventType.RUN_FINISHED:
     case AguiEventType.RUN_ERROR:
       state.openToolCalls.clear();
       state.openSteps.clear();
-      break;
-    default:
-      break;
+      return;
+    case AguiEventType.RUN_STARTED:
+    case AguiEventType.MESSAGES_SNAPSHOT:
+    case AguiEventType.TEXT_MESSAGE_START:
+    case AguiEventType.TEXT_MESSAGE_CONTENT:
+    case AguiEventType.TEXT_MESSAGE_END:
+    case AguiEventType.TEXT_MESSAGE_CHUNK:
+    case AguiEventType.REASONING_MESSAGE_CHUNK:
+    case AguiEventType.TOOL_CALL_ARGS:
+    case AguiEventType.TOOL_CALL_RESULT:
+    case AguiEventType.CUSTOM:
+      return;
+    default: {
+      const _exhaustive: never = event;
+      void _exhaustive;
+    }
   }
 }
 

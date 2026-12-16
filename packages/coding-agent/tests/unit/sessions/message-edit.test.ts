@@ -11,11 +11,17 @@ import { join } from "node:path";
 import { SessionEventLog } from "../../../src/agui/event-log";
 import { AguiEventType as EventType } from "../../../src/agui/agui-event";
 import { SessionRegistry } from "../../../src/session/session-registry";
-import { resolveUserMessageEntry } from "../../../src/session/message-edit-target";
+import { findUserEntryById } from "../../../src/agui/branch-transcript-projector";
 import { TurnRunner } from "../../../src/session/turn-runner";
 import type { SessionEntry } from "../../../src/session/session-entry";
 
-type Message = { role: string; content: unknown; timestamp: number; clientMessageId?: string };
+type Message = {
+  role: string;
+  content: unknown;
+  timestamp: number;
+  messageId?: string;
+  clientMessageId?: string;
+};
 
 const assistantMessage = (timestamp: number): Message => ({
   role: "assistant",
@@ -71,42 +77,52 @@ function createBranchableSession() {
   };
   Object.defineProperty(session, "messages", { get: visibleMessages });
 
-  /** Append a user/assistant pair; returns the user message's AG-UI id. */
-  const appendTurn = (timestamp: number, text: string, clientMessageId?: string) => {
+  /** Append a user/assistant pair; returns the user message's persisted id. */
+  const appendTurn = (timestamp: number, text: string, messageId?: string) => {
     const user: Message = { role: "user", content: text, timestamp };
-    if (clientMessageId) user.clientMessageId = clientMessageId;
-    manager.appendMessage(user as never);
+    if (messageId) user.messageId = messageId;
+    const userEntryId = manager.appendMessage(user as never);
     manager.appendMessage(assistantMessage(timestamp + 1) as never);
-    return clientMessageId ?? `u-${timestamp}`;
+    return messageId ?? userEntryId;
   };
 
   return { manager, session, appendTurn };
 }
-describe("resolveUserMessageEntry", () => {
-  it("falls back to the derived u-<timestamp> id and disambiguates collisions", () => {
+describe("findUserEntryById", () => {
+  it("resolves persisted messageId, falls back to clientMessageId, and then Pi entry.id", () => {
     const manager = SessionManager.inMemory("/tmp/message-edit-project");
-    const first = manager.appendMessage({ role: "user", content: "a", timestamp: 1000 } as never);
-    const second = manager.appendMessage({ role: "user", content: "b", timestamp: 1000 } as never);
-    const answered = manager.appendMessage(assistantMessage(2000) as never);
-
-    expect(resolveUserMessageEntry(manager, "u-1000")?.entryId).toBe(first);
-    expect(resolveUserMessageEntry(manager, "u-1000-2")?.entryId).toBe(second);
-    // Assistant messages are not Message Edit targets.
-    expect(resolveUserMessageEntry(manager, "a-2000")).toBeUndefined();
-    expect(answered).toBeTruthy();
-  });
-
-  it("prefers the clientMessageId stamped on the message over the derived id", () => {
-    const manager = SessionManager.inMemory("/tmp/message-edit-project");
-    const entryId = manager.appendMessage({
+    const first = manager.appendMessage({
       role: "user",
-      content: "typed by the user",
+      content: "persisted pk",
       timestamp: 1000,
-      clientMessageId: "2f1c-uuid",
+      messageId: "pk-user-1",
+      clientMessageId: "legacy-ignored",
+    } as never);
+    const second = manager.appendMessage({
+      role: "user",
+      content: "historical client id",
+      timestamp: 1000,
+      clientMessageId: "client-legacy-2",
+    } as never);
+    const third = manager.appendMessage({
+      role: "user",
+      content: "oldest entry without ids",
+      timestamp: 1000,
+    } as never);
+    const answered = manager.appendMessage({
+      ...assistantMessage(2000),
+      messageId: "pk-assistant-1",
     } as never);
 
-    expect(resolveUserMessageEntry(manager, "2f1c-uuid")?.entryId).toBe(entryId);
-    expect(resolveUserMessageEntry(manager, "u-1000")).toBeUndefined();
+    expect(findUserEntryById(manager, "pk-user-1")?.entryId).toBe(first);
+    expect(findUserEntryById(manager, "legacy-ignored")).toBeUndefined();
+    expect(findUserEntryById(manager, "client-legacy-2")?.entryId).toBe(second);
+    expect(findUserEntryById(manager, third)?.entryId).toBe(third);
+    // Timestamp-derived ids are never accepted.
+    expect(findUserEntryById(manager, "u-1000")).toBeUndefined();
+    // Assistant messages are not Message Edit targets.
+    expect(findUserEntryById(manager, "pk-assistant-1")).toBeUndefined();
+    expect(findUserEntryById(manager, answered)).toBeUndefined();
   });
 });
 

@@ -17,8 +17,8 @@ import {
  */
 export function buildReconnectPrelude(events: LoggedAguiEvent[]): AguiEvent[] {
   const state: OpenEventsState = {
-    openToolCalls: new Map<string, { toolCallName?: string; parentMessageId?: string }>(),
-    openSteps: new Map<string, AguiEvent>(),
+    openToolCalls: new Map(),
+    openSteps: new Map(),
   };
 
   for (const { event } of events) {
@@ -36,11 +36,10 @@ export function buildReconnectPrelude(events: LoggedAguiEvent[]): AguiEvent[] {
     });
   }
   for (const [, started] of state.openSteps) {
-    const e = started as { stepName?: string; rawEvent?: unknown };
     prelude.push({
       type: EventType.STEP_STARTED,
-      stepName: e.stepName!,
-      ...(e.rawEvent !== undefined ? { rawEvent: e.rawEvent } : { rawEvent: undefined }),
+      stepName: started.stepName,
+      rawEvent: started.rawEvent,
       timestamp: Date.now(),
     });
   }

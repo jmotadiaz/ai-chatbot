@@ -72,37 +72,6 @@ export class PiToAguiTranslator {
 
   constructor(private readonly context: TranslatorContext) {}
 
-  hydrateState(state: {
-    currentMessageId?: string | null;
-    activeToolCalls?: ReadonlyMap<number, ActiveToolCall>;
-    emittedToolResultIds?: ReadonlySet<string>;
-    stepNames?: ReadonlyMap<string, string>;
-    unmappedToolCalls?: Array<{ generatedId: string; name: string }>;
-  }): void {
-    if (state.currentMessageId) {
-      this.currentMessageId = state.currentMessageId;
-    }
-    if (state.activeToolCalls && state.activeToolCalls.size > 0) {
-      for (const [idx, tool] of state.activeToolCalls) {
-        this.activeToolCalls.set(idx, { ...tool });
-      }
-    }
-    if (state.emittedToolResultIds) {
-      for (const id of state.emittedToolResultIds) {
-        this.emittedToolResults.add(id);
-        this.toolResultBuffer.delete(id);
-      }
-    }
-    if (state.stepNames) {
-      for (const [id, name] of state.stepNames) {
-        this.stepNames.set(id, name);
-      }
-    }
-    if (state.unmappedToolCalls) {
-      this.unmappedToolCalls = [...state.unmappedToolCalls];
-    }
-  }
-
   private now(): number {
     return Date.now();
   }
@@ -548,10 +517,10 @@ export class PiToAguiTranslator {
           type: EventType.CUSTOM,
           name: AUTO_RETRY_EVENT,
           value: {
-            attempt: event.attempt,
-            maxAttempts: event.maxAttempts,
-            delayMs: event.delayMs,
-            errorMessage: event.errorMessage,
+            attempt: event.attempt ?? 0,
+            maxAttempts: event.maxAttempts ?? 0,
+            delayMs: event.delayMs ?? 0,
+            errorMessage: event.errorMessage ?? "",
           },
           timestamp: this.now(),
         });
