@@ -9,12 +9,17 @@ import {
   isTerminal,
   type AguiEvent,
 } from "../agui/agui-event";
-import { userMessageId } from "../agui/message-ids";
 import {
   convertPiMessagesToAgui,
   extractUserMessageText,
   getTranscriptMessages,
 } from "../agui/agui-messages";
+import {
+  getSessionMessageIdentity,
+  readMessageId,
+  readPersistedMessageId,
+  type PersistedMessageEntryLike,
+} from "./message-identity";
 import {
   extractUserContentParts,
   inlineAttachedFiles,
@@ -28,6 +33,39 @@ import {
   sessionCwd,
 } from "./session-entry";
 import { captureGitFileState, diffTurnFiles, type GitFileState } from "./turn-git-state";
+
+const REASONING_SUFFIX = "-reason";
+
+/**
+ * Extract the real persisted row `messageId` referenced by an emitted AG-UI
+ * event, normalizing reasoning sub-block ids (`${assistantId}-reason` ->
+ * `assistantId`) so the turn post-condition only checks persisted DB rows.
+ */
+function normalizeRealRowMessageId(event: AguiEvent): string | undefined {
+  switch (event.type) {
+    case EventType.TEXT_MESSAGE_START:
+    case EventType.TEXT_MESSAGE_CONTENT:
+    case EventType.TEXT_MESSAGE_END:
+    case EventType.TEXT_MESSAGE_CHUNK:
+    case EventType.TOOL_CALL_RESULT: {
+      const id = (event as { messageId?: unknown }).messageId;
+      return typeof id === "string" && id.length > 0 ? id : undefined;
+    }
+    case EventType.REASONING_MESSAGE_CHUNK: {
+      const id = (event as { messageId?: unknown }).messageId;
+      if (typeof id !== "string" || id.length === 0) return undefined;
+      return id.endsWith(REASONING_SUFFIX) && id.length > REASONING_SUFFIX.length
+        ? id.slice(0, -REASONING_SUFFIX.length)
+        : id;
+    }
+    case EventType.TOOL_CALL_START: {
+      const id = (event as { parentMessageId?: unknown }).parentMessageId;
+      return typeof id === "string" && id.length > 0 ? id : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
 
 export interface SnapshotMessage {
   id?: string;
@@ -141,8 +179,6 @@ export interface TurnCollectorOptions {
   emitMessagesSnapshot: boolean;
   /** Inline attached files, expand skill commands and carry images to Pi. */
   expandPrompt: boolean;
-  /** Stamp the client message id and surface mid-turn queued user messages. */
-  trackClientMessages: boolean;
   /** Git baseline for the files-changed diff; null disables the diff. */
   turnBaseline: GitFileState | null;
   /** Root used to resolve the diff's cwd; only needed with a baseline. */
@@ -182,20 +218,22 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     messages,
     emitMessagesSnapshot,
     expandPrompt,
-    trackClientMessages,
     turnBaseline,
     projectsRoot,
   } = options;
   const log = getTraceLogger("worker");
   const { sessionId, runtime } = entry;
 
+  // The Worker is the sole generator of persisted message primary keys: mint
+  // `promptUserId` here, preserving the client's attachment/image content while
+  // discarding any ephemeral client-local id (`optimistic-...`).
+  const promptUserId = crypto.randomUUID();
   const clientMessages = normalizeSnapshotMessages(messages);
   const lastClientMessage = clientMessages[clientMessages.length - 1];
-  const userTail =
+  const userTail: SnapshotMessage[] =
     lastClientMessage && lastClientMessage.role === "user"
-      ? [lastClientMessage]
-      : [{ id: crypto.randomUUID(), role: "user", content: prompt }];
-  const userMessageClientId = userTail[0]!.id as string;
+      ? [{ ...lastClientMessage, id: promptUserId }]
+      : [{ id: promptUserId, role: "user", content: prompt }];
   // Transcript-level history, not the LLM context: after a compaction
   // `session.messages` has already collapsed the pre-compaction turns into a
   // summary, and a snapshot built from it would erase them from the UI.
@@ -207,6 +245,19 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     ? prepareClientPrompt(runtime, prompt, userTail[0]?.content)
     : { text: prompt, images: [], docCount: 0, clientPromptText: prompt };
 
+  const sessionManager = (
+    runtime.session as unknown as {
+      sessionManager?: {
+        getBranch?: () => ReadonlyArray<{ type: string } & PersistedMessageEntryLike>;
+      };
+    }
+  ).sessionManager;
+  const identity = getSessionMessageIdentity(sessionManager as never);
+  // Register unconditionally for both parent sessions and Subagents so the
+  // message-identity extension stamps `promptUserId` and `clientPromptText` on
+  // the turn's initial user message before persistence.
+  identity?.setPendingPromptUser(promptUserId, prepared.clientPromptText);
+
   log.info("session.prompt", {
     sessionId,
     runId,
@@ -216,15 +267,66 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     historyMessageCount: messages?.length ?? 0,
   });
   const startSeq = ensureEventLog(entry).lastSeq + 1;
-  const translator = new PiToAguiTranslator({ threadId: sessionId, runId });
+  const translator = new PiToAguiTranslator({ threadId: sessionId, runId, identity });
   const piEventCounts: Record<string, number> = {};
   const aguiEventCounts: Record<string, number> = {};
+  const emittedMessageIds = new Set<string>();
+  const completedMessageIds = new Set<string>();
+  const recordEmittedEvent = (aguiEvent: AguiEvent) => {
+    const realId = normalizeRealRowMessageId(aguiEvent);
+    if (realId) emittedMessageIds.add(realId);
+  };
   let appendedAguiEventCount = 0;
   let snapshotAppended = false;
   let collectorClosed = false;
-  let userMessageStamped = false;
   let terminalFlush: Promise<void> | undefined;
   let finalizeStarted = false;
+
+  const verifyTurnMessageIdentityPostcondition = (terminalEvent: AguiEvent) => {
+    if (emittedMessageIds.size === 0) return;
+    if (!sessionManager || typeof sessionManager.getBranch !== "function") return;
+    try {
+      const branch = sessionManager.getBranch();
+      const persistedIds = new Set<string>();
+      for (const branchEntry of branch) {
+        if (branchEntry && branchEntry.type === "message") {
+          persistedIds.add(readPersistedMessageId(branchEntry));
+        }
+      }
+      const missingMessageIds: string[] = [];
+      for (const id of emittedMessageIds) {
+        if (!persistedIds.has(id)) {
+          missingMessageIds.push(id);
+        }
+      }
+      if (missingMessageIds.length === 0) return;
+
+      const payload = {
+        sessionId,
+        runId,
+        terminalType: terminalEvent.type,
+        missingMessageIds,
+        emittedCount: emittedMessageIds.size,
+        persistedCount: persistedIds.size,
+      };
+      if (terminalEvent.type === EventType.RUN_FINISHED) {
+        log.error("session.turn_message_identity_mismatch", payload);
+      } else {
+        log.warn("session.turn_message_identity_mismatch", {
+          ...payload,
+          incompleteMessageIds: missingMessageIds.filter(
+            (id) => !completedMessageIds.has(id),
+          ),
+        });
+      }
+    } catch (err) {
+      log.warn("session.turn_postcondition_failed", {
+        sessionId,
+        runId,
+        error: String(err),
+      });
+    }
+  };
 
   const finalizeTurn = (terminalEvent: AguiEvent): Promise<void> => {
     // Idempotent and serialized: only the first terminal of a turn may be
@@ -258,6 +360,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
         finalizeStarted = false;
         log.warn("session.turn_files_failed", { sessionId, runId, error: String(err) });
       }
+      verifyTurnMessageIdentityPostcondition(terminalEvent);
       appendAguiEvent(entry, terminalEvent, aguiEventCounts);
       appendedAguiEventCount += 1;
     })();
@@ -293,34 +396,25 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
       log.debug("pi.event", { type: event.type });
     }
 
-    if (
-      trackClientMessages &&
-      !userMessageStamped &&
-      event.type === "message_end" &&
-      event.message?.role === "user"
-    ) {
-      userMessageStamped = true;
-      (event.message as Record<string, unknown>).clientMessageId = userMessageClientId;
-      (event.message as Record<string, unknown>).clientPromptText = prepared.clientPromptText;
-    } else if (
-      trackClientMessages &&
-      event.type === "message_end" &&
-      event.message?.role === "user"
-    ) {
-      // A queued message delivered mid-turn (followUp at end-of-turn,
-      // steer before the next request). The run stays open under the same
-      // runId: surface it incrementally so the transcript shows it inside
-      // the active turn. Never a MESSAGES_SNAPSHOT here — replacing the
-      // message list would wipe the assistant deltas the client already
-      // applied from the stream.
-      const injectedText = extractUserMessageText(event.message?.content);
-      const timestamp = (event.message as { timestamp?: unknown }).timestamp;
-      const messageId =
-        typeof timestamp === "number" ? userMessageId(timestamp) : crypto.randomUUID();
-      if (injectedText.length > 0) {
-        for (const aguiEvent of translator.userMessageEvents(messageId, injectedText)) {
-          appendAguiEvent(entry, aguiEvent, aguiEventCounts);
-          appendedAguiEventCount += 1;
+    if (event.type === "message_end") {
+      const endedId = readMessageId(event.message);
+      if (endedId) {
+        completedMessageIds.add(endedId);
+      }
+      if (event.message?.role === "user" && endedId && endedId !== promptUserId) {
+        // A queued message delivered mid-turn (followUp at end-of-turn,
+        // steer before the next request). The run stays open under the same
+        // runId: surface it incrementally so the transcript shows it inside
+        // the active turn. Never a MESSAGES_SNAPSHOT here — replacing the
+        // message list would wipe the assistant deltas the client already
+        // applied from the stream.
+        const injectedText = extractUserMessageText(event.message?.content);
+        if (injectedText.length > 0) {
+          for (const aguiEvent of translator.userMessageEvents(endedId, injectedText)) {
+            recordEmittedEvent(aguiEvent);
+            appendAguiEvent(entry, aguiEvent, aguiEventCounts);
+            appendedAguiEventCount += 1;
+          }
         }
       }
     }
@@ -331,6 +425,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
         void finalizeTurn(aguiEvent);
         continue;
       }
+      recordEmittedEvent(aguiEvent);
       appendAguiEvent(entry, aguiEvent, aguiEventCounts);
       appendedAguiEventCount += 1;
       if (
@@ -349,6 +444,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
         );
         appendedAguiEventCount += 1;
         snapshotAppended = true;
+        emittedMessageIds.add(promptUserId);
       }
     }
     if (isSyncPoint(event)) {
@@ -368,6 +464,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     if (stopped) return;
     stopped = true;
     unsubscribe();
+    identity?.resetTurn();
   };
 
   let resolveFinished!: (outcome: TurnOutcome) => void;

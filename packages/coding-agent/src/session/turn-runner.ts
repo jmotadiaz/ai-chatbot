@@ -414,7 +414,6 @@ export class TurnRunner {
       messages,
       emitMessagesSnapshot: true,
       expandPrompt: true,
-      trackClientMessages: true,
       turnBaseline,
       projectsRoot,
     });

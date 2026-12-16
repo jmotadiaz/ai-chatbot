@@ -1,14 +1,10 @@
 import { getTraceLogger } from "tracing";
 import type { CodingAgentEvent, ContentBlock, RelaxedToolCall } from "../index";
-import {
-  assistantMessageId,
-  reasoningMessageId,
-  toolResultMessageId,
-  IdDeduper,
-} from "./message-ids";
+import { reasoningMessageId } from "./message-ids";
 import { AguiEventType, AUTO_RETRY_EVENT, QUEUE_UPDATE_EVENT, type AguiEvent } from "./agui-event";
 export { AguiEventType, AUTO_RETRY_EVENT, QUEUE_UPDATE_EVENT };
 export type { AguiEvent };
+import { readMessageId } from "../session/message-identity";
 import { stringArrayOf } from "../session/pending-queues";
 // Deprecated alias kept for transitional tests — will be removed
 export type BaseEvent = AguiEvent;
@@ -19,9 +15,19 @@ function isToolCall(block: ContentBlock | undefined): block is RelaxedToolCall {
   return block !== undefined && (block.type === "toolCall" || "id" in block || "name" in block);
 }
 
+/**
+ * Minimal per-session identity port consumed by `PiToAguiTranslator`.
+ * Structurally satisfied by `SessionMessageIdentity`.
+ */
+export interface MessageIdentityPort {
+  currentAssistantId(): string | null;
+  getOrCreateToolResultId(realToolCallId: string): string;
+}
+
 export interface TranslatorContext {
   threadId: string;
   runId: string;
+  identity?: MessageIdentityPort;
 }
 
 interface BufferedToolResult {
@@ -57,7 +63,6 @@ export class PiToAguiTranslator {
   private toolResultBuffer = new Map<string, BufferedToolResult>();
   private emittedToolResults = new Set<string>();
   private stepNames = new Map<string, string>();
-  private messageIdDeduper = new IdDeduper();
   private toolIdMap = new Map<string, string>();
   private unmappedToolCalls: Array<{ generatedId: string; name: string }> = [];
   private inputEventCounts = new Map<string, number>();
@@ -232,19 +237,18 @@ export class PiToAguiTranslator {
           log.debug("translate.skip_non_assistant_message_start", { role });
           break;
         }
-        const timestamp = event.message?.timestamp;
-        const baseId =
-          typeof timestamp === "number"
-            ? assistantMessageId(timestamp)
-            : crypto.randomUUID();
-        this.currentMessageId = this.messageIdDeduper.dedupe(baseId);
+        this.currentMessageId =
+          this.context.identity?.currentAssistantId() ??
+          readMessageId(event.message) ??
+          crypto.randomUUID();
         break;
       }
 
       case "message_end": {
         const role = event.message?.role;
         if (role === "toolResult") {
-          let toolCallId = event.message?.toolCallId;
+          const rawToolCallId = event.message?.toolCallId;
+          let toolCallId = rawToolCallId;
           if (toolCallId && this.toolIdMap.has(toolCallId)) {
             toolCallId = this.toolIdMap.get(toolCallId)!;
           }
@@ -255,9 +259,17 @@ export class PiToAguiTranslator {
               this.extractToolResult(event.message?.content, "");
             this.toolResultBuffer.delete(toolCallId);
             this.emittedToolResults.add(toolCallId);
+            // Fallback path when no prior tool_execution_end fired: the
+            // message-identity extension already ran before session.subscribe
+            // (F3) and stamped `event.message.messageId`.
+            const messageId =
+              readMessageId(event.message) ??
+              (rawToolCallId && this.context.identity
+                ? this.context.identity.getOrCreateToolResultId(rawToolCallId)
+                : crypto.randomUUID());
             out.push({
               type: EventType.TOOL_CALL_RESULT,
-              messageId: toolResultMessageId(toolCallId),
+              messageId,
               toolCallId,
               role: "tool",
               content,
@@ -471,7 +483,8 @@ export class PiToAguiTranslator {
         break;
 
       case "tool_execution_end": {
-        let toolCallId = event.toolCallId;
+        const rawToolCallId = event.toolCallId;
+        let toolCallId = rawToolCallId;
         if (toolCallId && this.toolIdMap.has(toolCallId)) {
           toolCallId = this.toolIdMap.get(toolCallId)!;
         }
@@ -486,9 +499,16 @@ export class PiToAguiTranslator {
               : JSON.stringify(event.result ?? ""));
           this.toolResultBuffer.delete(finalId);
           this.emittedToolResults.add(finalId);
+          // Key `SessionMessageIdentity` on Pi's raw `event.toolCallId`
+          // (before `toolIdMap` remapping) so the message-identity extension
+          // matches `event.message.toolCallId` in `message_end`.
+          const messageId =
+            rawToolCallId && this.context.identity
+              ? this.context.identity.getOrCreateToolResultId(rawToolCallId)
+              : crypto.randomUUID();
           out.push({
             type: EventType.TOOL_CALL_RESULT,
-            messageId: toolResultMessageId(finalId),
+            messageId,
             toolCallId: finalId,
             role: "tool",
             content,
@@ -593,9 +613,9 @@ export class PiToAguiTranslator {
    * The run stays open (same runId): START/CONTENT/END appends the message
    * to the live transcript without clobbering the assistant deltas already
    * applied by the client — which a MESSAGES_SNAPSHOT replacement would
-   * wipe. The id must match `convertPiMessagesToAgui` for the same Pi
-   * message (`u-<timestamp>`) so reconnect snapshots dedupe by id instead
-   * of showing the message twice.
+   * wipe. `messageId` is the immutable PK stamped on the Pi message by the
+   * message-identity extension, so live delivery and disk reload share the
+   * exact same id.
    */
   userMessageEvents(messageId: string, text: string): AguiEvent[] {
     const timestamp = this.now();

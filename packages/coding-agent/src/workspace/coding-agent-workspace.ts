@@ -407,7 +407,6 @@ export class CodingAgentWorkspace {
       prompt: params.task,
       emitMessagesSnapshot: false,
       expandPrompt: false,
-      trackClientMessages: false,
       turnBaseline: null,
     });
 

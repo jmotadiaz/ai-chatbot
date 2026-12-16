@@ -30,16 +30,18 @@ export type ContentBlock = RelaxedTextContent | RelaxedThinkingContent | Relaxed
 
 export interface CodingAgentMessage {
   id?: string;
+  /** Worker-minted immutable primary key stamped by the message-identity extension / DB gate. */
+  messageId?: string;
+  /** Legacy pre-ADR-0019 client message id preserved for historical JSONL compatibility. */
+  clientMessageId?: string;
+  /** Original client prompt text before skill/attachment expansion. */
+  clientPromptText?: string;
   role?: string;
   toolCallId?: string;
   content?: string | ContentBlock[];
   stopReason?: string;
   errorMessage?: string;
-  /**
-   * Set once when the Pi message is created and never rewritten afterward —
-   * stable across `message_start`/`message_update`/`message_end` for the
-   * same message. Used to derive deterministic AG-UI message ids.
-   */
+  /** Creation timestamp assigned by Pi when the message object is constructed. */
   timestamp?: number;
 }
 
