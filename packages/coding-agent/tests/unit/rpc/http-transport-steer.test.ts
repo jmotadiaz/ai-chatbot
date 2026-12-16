@@ -46,10 +46,12 @@ function seedQueueSession(
     steer: vi.fn(async (text: string) => {
       callOrder.push("steer");
       steeringMessages.push(text);
+      return "queued" as const;
     }),
     followUp: vi.fn(async (text: string) => {
       callOrder.push("followUp");
       followUpMessages.push(text);
+      return "queued" as const;
     }),
     clearQueue: vi.fn(() => {
       callOrder.push("clearQueue");
@@ -212,6 +214,19 @@ describe("steer RPC (promotion)", () => {
       cleared: { steering: [], followUp: ["also fix the typo"] },
       pending: { steering: ["also fix the typo"], followUp: [] },
     });
+  });
+
+  it("answers 409 when an extension handles the steering input instead of queueing it", async () => {
+    const { session } = seedQueueSession("s-steer-handled");
+    session.steer = vi.fn(async () => "handled" as const);
+    const { status, body } = await rpc("steer", {
+      sessionId: "s-steer-handled",
+      text: "intercepted",
+    });
+    expect(status).toBe(409);
+    expect(body.result).toBeUndefined();
+    expect(body.error?.code).toBe(409);
+    expect(body.error?.message).toMatch(/handled by an extension/);
   });
 });
 

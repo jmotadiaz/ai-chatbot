@@ -61,8 +61,8 @@ interface TranscriptEntry {
  *
  * Only `message` entries are mapped: the converter below renders user /
  * assistant / toolResult roles and ignores everything else (compaction
- * summaries included). Falls back to `session.messages` when no session
- * manager is attached (light test mocks).
+ * summaries and Pi 1.10+ `role: "system"` entries included). Falls back to
+ * `session.messages` when no session manager is attached (light test mocks).
  */
 export function getTranscriptMessages(session: TranscriptSession): ReadonlyArray<any> {
   const branch = session.sessionManager?.getBranch?.() as ReadonlyArray<TranscriptEntry> | undefined;

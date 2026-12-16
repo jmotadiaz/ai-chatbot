@@ -36,10 +36,9 @@ describe("Pi SessionManager persistence contract", () => {
       // worker relies on it surviving persistence verbatim.
       clientMessageId: "client-id-123",
     } as never);
-    // Pi's SessionManager defers writing to disk until an assistant message
-    // is appended (see `_persist` in dist/core/session-manager.js) — append
-    // one purely to force the flush so the user message above is actually
-    // written to the JSONL file.
+    // In Pi 1.10.0, SessionManager flushes on the first user message (#10000),
+    // and continues appending subsequent entries (such as the assistant turn)
+    // to the same JSONL file.
     manager.appendMessage({
       role: "assistant",
       content: [{ type: "text", text: "hi" }],
@@ -71,6 +70,30 @@ describe("Pi SessionManager persistence contract", () => {
     expect(userEntry).toBeDefined();
     expect((userEntry!.message as unknown as { clientMessageId?: string }).clientMessageId).toBe(
       "client-id-123",
+    );
+  });
+
+  it("flushes to disk on the first user message alone in Pi 1.10.0", () => {
+    sessionDir = mkdtempSync(path.join(tmpdir(), "pi-session-first-user-flush-"));
+    const manager = SessionManager.create(sessionDir, sessionDir);
+    manager.appendMessage({
+      role: "user",
+      content: "first user message without assistant yet",
+      timestamp: 1000,
+      clientMessageId: "first-user-only",
+    } as never);
+
+    const sessionFile = manager.getSessionFile();
+    expect(sessionFile).toBeDefined();
+
+    const reloaded = SessionManager.open(sessionFile!);
+    const messageEntries = reloaded
+      .getEntries()
+      .filter((entry): entry is SessionMessageEntry => entry.type === "message");
+    expect(messageEntries).toHaveLength(1);
+    expect(messageEntries[0]!.message.role).toBe("user");
+    expect((messageEntries[0]!.message as unknown as { clientMessageId?: string }).clientMessageId).toBe(
+      "first-user-only",
     );
   });
 });

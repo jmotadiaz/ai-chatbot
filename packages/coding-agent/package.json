@@ -14,7 +14,7 @@
     "./testing/server": "./src/testing/server.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "^0.85.1",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "config": "workspace:*",
     "msw": "^2.12.10",
     "nunjucks": "^3.2.4",

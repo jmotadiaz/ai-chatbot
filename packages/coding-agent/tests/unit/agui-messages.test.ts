@@ -120,6 +120,32 @@ describe("convertPiMessagesToAgui over the full branch", () => {
       "user:client-4",
     ]);
   });
+
+  it("cleanly ignores Pi 1.10+ persisted role: system entries without affecting other messages", () => {
+    const manager = SessionManager.inMemory("/tmp/agui-system-role-project");
+    manager.appendMessage({
+      role: "system",
+      content: "",
+      sections: { tools: "updated tool declarations" },
+      timestamp: 900,
+    } as never);
+    manager.appendMessage(user(1000, "hello", "client-1") as never);
+    manager.appendMessage({
+      role: "system",
+      content: "",
+      sections: { model: "switched model" },
+      timestamp: 1000,
+    } as never);
+    manager.appendMessage(assistant(1001, "hi there") as never);
+
+    const agui = convertPiMessagesToAgui(
+      getTranscriptMessages({ messages: [], sessionManager: manager }),
+    );
+    expect(agui).toEqual([
+      { id: "client-1", role: "user", content: "hello" },
+      { id: "a-1001", role: "assistant", content: "hi there" },
+    ]);
+  });
 });
 
 describe("resolveUserMessageEntry across a compaction boundary", () => {
