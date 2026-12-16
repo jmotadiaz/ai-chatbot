@@ -60,6 +60,9 @@ router_settings:
     meta-muse-spark:
       model: Muse Spark 1.3
       hidden: true
+    muse:
+      model: Muse Ember 1.1 Free
+      hidden: true
 
 model_list:
   # ---------- 21 user_invocable: true models (model selector) --------------

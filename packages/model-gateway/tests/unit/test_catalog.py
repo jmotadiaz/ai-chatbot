@@ -68,6 +68,7 @@ MODEL_ALIASES = {
     "mimo-flash": "MiMo V2.6 Flash",
     "mimo-pro": "MiMo V2.6 Pro",
     "meta-muse-spark": "Muse Spark 1.3",
+    "muse": "Muse Ember 1.1 Free",
 }
 
 ENTRY_KEYS = {
