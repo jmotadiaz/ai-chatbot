@@ -29,6 +29,7 @@ mocks.hookResult.items = [
 ] satisfies AgentItem[];
 mocks.hookResult.toolErrors = new Map();
 mocks.hookResult.turnFiles = new Map();
+mocks.hookResult.renderKeyByMessageId = new Map([["u1", "optimistic-u1"]]);
 mocks.hookResult.isRunning = false;
 mocks.hookResult.isLoading = false;
 mocks.hookResult.sendMessage = mocks.sendMessage;
@@ -207,5 +208,13 @@ describe("AgentCodeChat Message Edit", () => {
     } finally {
       mocks.hookResult.isRunning = false;
     }
+  });
+
+  it("forwards renderKeyByMessageId from useCodingAgent to AgentConversation", () => {
+    renderChat();
+    const props = mocks.conversation.mock.lastCall?.[0] as {
+      renderKeyByMessageId?: ReadonlyMap<string, string>;
+    };
+    expect(props.renderKeyByMessageId).toBe(mocks.hookResult.renderKeyByMessageId);
   });
 });

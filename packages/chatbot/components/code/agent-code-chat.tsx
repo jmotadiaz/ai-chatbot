@@ -101,6 +101,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   const {
     messages,
     items,
+    renderKeyByMessageId,
     turnFiles,
     isRunning,
     isLoading,
@@ -424,6 +425,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     >
       <AgentConversation
         items={items}
+        renderKeyByMessageId={renderKeyByMessageId}
         isRunning={isRunning}
         status={status}
         turnFiles={turnFiles}
