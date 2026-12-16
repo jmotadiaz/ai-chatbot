@@ -1,6 +1,6 @@
 # Identidad de los mensajes del Coding Agent — diseño
 
-**Estado:** diseño revisado (sin tickets todavía).
+**Estado:** diseño revisado, tickets generados en `issues/`.
 **Origen:** oportunidad 6 de la revisión de arquitectura del Coding Agent
 (*"Unify Active-Branch Transcript Projection and Split TurnRunner Concerns"*), reenfocada tratando
 la sesión de Pi como una base de datos append-only donde cada mensaje se persiste siempre con un id
