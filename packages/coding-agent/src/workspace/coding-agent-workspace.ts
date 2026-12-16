@@ -2,7 +2,6 @@ import path from "node:path";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import {
   createAgentSessionRuntime,
-  SessionManager,
   type InlineExtension,
 } from "@earendil-works/pi-coding-agent";
 import { getTraceLogger } from "tracing";
@@ -35,6 +34,7 @@ import { SessionQueries } from "../session/session-queries";
 import type { PromptSummary } from "../runtime/prompts";
 import { resolveProjectPath } from "../session/session-entry";
 import { resolveSessionDir } from "../session/session-file-lookup";
+import { createSessionManager } from "../session/message-identity";
 import { makeCreateRuntime } from "../runtime/runtime-factory";
 import { createExtensionFactories } from "./extension-factories";
 
@@ -348,7 +348,7 @@ export class CodingAgentWorkspace {
 
     const subSessionId = crypto.randomUUID();
     const subagentDir = this.ensureSubagentSessionsDir(resolveSessionsDir(cfg));
-    const sessionManager = SessionManager.create(
+    const sessionManager = createSessionManager(
       subagentDir,
       resolveSessionDir(subagentDir, resolveCodingAgentDir(cfg)),
       { id: subSessionId },

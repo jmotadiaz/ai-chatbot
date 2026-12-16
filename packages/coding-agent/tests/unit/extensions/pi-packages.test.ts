@@ -29,6 +29,7 @@ import {
   createExtensionFactories,
   selectExtensionFactories,
 } from "../../../src/workspace/extension-factories";
+import { MESSAGE_IDENTITY_EXTENSION_NAME } from "../../../src/extensions/message-identity/index";
 
 // Implementations live in the worker's own module graph; `extensions/` holds
 // only compatibility entrypoints and is no longer handed to jiti.
@@ -50,9 +51,13 @@ describe("first-party factories and external extension paths", () => {
       .map((entry) => entry.name)
       .sort();
 
-    // Boot-time closures: the list is built once around the workspace instance.
+    // Boot-time closures cover the workspace-bound extensions, while
+    // `message-identity` is registered unconditionally by `makeCreateRuntime`
+    // so standalone registries and subagents always receive it too.
     const workspace = createCodingAgentWorkspace();
-    expect(factoryNames(workspace.extensionFactories).sort()).toEqual(directories);
+    expect(
+      [...factoryNames(workspace.extensionFactories), MESSAGE_IDENTITY_EXTENSION_NAME].sort(),
+    ).toEqual(directories);
   });
 
   it("keeps first-party paths out of additionalExtensionPaths", () => {

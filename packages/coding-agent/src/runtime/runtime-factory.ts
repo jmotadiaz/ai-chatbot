@@ -19,6 +19,14 @@ import { resolveCodingAgentDir } from "./paths";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { FILE_REFERENCE_PROMPT } from "./file-reference-prompt";
 import { selectExtensionFactories } from "../workspace/extension-factories";
+import registerMessageIdentityExtension, {
+  MESSAGE_IDENTITY_EXTENSION_NAME,
+} from "../extensions/message-identity/index";
+
+const MESSAGE_IDENTITY_EXTENSION: InlineExtension = {
+  name: MESSAGE_IDENTITY_EXTENSION_NAME,
+  factory: registerMessageIdentityExtension,
+};
 
 /**
  * Split a `provider/model-id` reference. Bare catalog ids (no slash, as sent by
@@ -106,11 +114,21 @@ export function makeCreateRuntime(
         // factories below, so each extension loads exactly once.
         additionalExtensionPaths: getPiPackageExtensionPaths(cfg),
         // A fresh loader is built for every session, so the factory list is
-        // assembled here: child (Subagent) sessions drop the delegation tool.
-        extensionFactories: selectExtensionFactories(
-          options?.extensionFactories ?? [],
-          { includeSubagentExtension: options?.includeSubagentExtension ?? true },
-        ),
+        // assembled here: `message-identity` is registered unconditionally so
+        // parent sessions, disk reloads, Subagents and standalone registries
+        // all stamp persistent messageIds; child (Subagent) sessions drop the
+        // delegation tool.
+        extensionFactories: [
+          MESSAGE_IDENTITY_EXTENSION,
+          ...selectExtensionFactories(
+            options?.extensionFactories ?? [],
+            { includeSubagentExtension: options?.includeSubagentExtension ?? true },
+          ).filter(
+            (extension) =>
+              typeof extension === "function" ||
+              extension.name !== MESSAGE_IDENTITY_EXTENSION_NAME,
+          ),
+        ],
         // Skills are discovered from `additionalExtensionPaths` only when the
         // path is a skill package (directory with `skills/`) — and in that
         // case the directory is NOT registered as an extension, so its hooks

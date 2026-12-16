@@ -82,9 +82,10 @@ describe("per-session extension factory assembly", () => {
     return captured.servicesOptions[0]!.resourceLoaderOptions;
   }
 
-  it("hands parent sessions all five named inline factories", async () => {
+  it("hands parent sessions message-identity plus all five workspace factories", async () => {
     const options = await loaderOptions();
     expect(names(options.extensionFactories)).toEqual([
+      "message-identity",
       "artifacts",
       "codegraph",
       "commit-attribution",
@@ -99,14 +100,29 @@ describe("per-session extension factory assembly", () => {
     expect(options.additionalExtensionPaths).toEqual([]);
   });
 
-  it("excludes the subagent factory from a Subagent session", async () => {
+  it("keeps message-identity and excludes the subagent factory from a Subagent session", async () => {
     const options = await loaderOptions(false);
     expect(names(options.extensionFactories)).toEqual([
+      "message-identity",
       "artifacts",
       "codegraph",
       "commit-attribution",
       "rtk",
     ]);
     expect(names(options.extensionFactories)).not.toContain("subagent");
+  });
+
+  it("registers message-identity unconditionally even when no workspace factories are supplied", async () => {
+    const createRuntime = makeCreateRuntime(undefined, {
+      runtimeConfig: ctx.workerConfig,
+      getModelRuntime: async () => ({}) as never,
+    });
+    await createRuntime({
+      cwd: ctx.root,
+      sessionManager: { getSessionId: () => "s-standalone" },
+    } as never);
+    expect(names(captured.servicesOptions[0]!.resourceLoaderOptions.extensionFactories)).toEqual([
+      "message-identity",
+    ]);
   });
 });
