@@ -1,5 +1,5 @@
 import path from "node:path";
-import { createAgentSessionRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import { getTraceLogger } from "tracing";
 import type { ThinkingLevel } from "../runtime/gateway-catalog";
 import { SessionEventLog } from "../agui/event-log";
@@ -17,6 +17,7 @@ import {
 import type { WorkerRuntimeConfig } from "../runtime/runtime-config";
 import { makeCreateRuntime as defaultMakeCreateRuntime } from "../runtime/runtime-factory";
 import { findSessionFile, resolveSessionDir } from "./session-file-lookup";
+import { createSessionManager, openSessionManager } from "./message-identity";
 
 export interface GetOrCreateSessionOptions {
   userId: string;
@@ -128,7 +129,7 @@ export class SessionRegistry {
 
     log.info("session.load_disk_found", { path: sessionFile });
 
-    const sessionManager = SessionManager.open(
+    const sessionManager = openSessionManager(
       sessionFile,
       resolveSessionDir(sessionsScope, resolveCodingAgentDir(cfg)),
     );
@@ -231,7 +232,7 @@ export class SessionRegistry {
     });
 
     const sessionsDir = resolveSessionsDir(cfg);
-    const sessionManager = SessionManager.create(
+    const sessionManager = createSessionManager(
       sessionsDir,
       resolveSessionDir(sessionsDir, resolveCodingAgentDir(cfg)),
       { id: sessionId },
