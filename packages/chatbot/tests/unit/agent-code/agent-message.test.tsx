@@ -169,4 +169,46 @@ describe("AgentMessage Message Edit affordance", () => {
 
     expect(onEditUserMessage).toHaveBeenCalledWith("u-1");
   });
+
+  it("updates onEdit to the reconciled worker UUID without remounting UserMessage", () => {
+    const onEditUserMessage = vi.fn();
+    const optimisticMsg: Message = {
+      id: "optimistic-abc",
+      role: "user",
+      content: "make the tests pass",
+    } as Message;
+    const persistedMsg: Message = {
+      id: "worker-uuid-1",
+      role: "user",
+      content: "make the tests pass",
+    } as Message;
+
+    const { container, getByTestId, rerender } = render(
+      wrap(
+        <AgentMessage
+          message={optimisticMsg}
+          onEditUserMessage={onEditUserMessage}
+        />,
+      ),
+    );
+
+    const userWrapperBefore = container.querySelector('[data-role="user"]');
+    expect(userWrapperBefore).not.toBeNull();
+
+    rerender(
+      wrap(
+        <AgentMessage
+          message={persistedMsg}
+          onEditUserMessage={onEditUserMessage}
+        />,
+      ),
+    );
+
+    expect(container.querySelector('[data-role="user"]')).toBe(
+      userWrapperBefore,
+    );
+
+    getByTestId("edit-user-message").click();
+    expect(onEditUserMessage).toHaveBeenCalledWith("worker-uuid-1");
+  });
 });

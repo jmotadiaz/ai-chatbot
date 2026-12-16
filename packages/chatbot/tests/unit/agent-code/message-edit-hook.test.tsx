@@ -101,25 +101,29 @@ describe("useCodingAgent Message Edit", () => {
     });
 
     // The abandoned branch is gone in the same frame as the submit, and the
-    // edited Message keeps its id.
+    // edited Message renders optimistically with an ephemeral id (never
+    // reusing branchFromMessageId).
     await waitFor(() => {
       const rendered = screen.getAllByTestId("message").map((node) => node.textContent);
-      expect(rendered).toEqual([
-        "u1:first question",
-        "a1:answer one",
-        "u2:edited second question",
-      ]);
+      expect(rendered).toHaveLength(3);
+      expect(rendered[0]).toBe("u1:first question");
+      expect(rendered[1]).toBe("a1:answer one");
+      expect(rendered[2]).toMatch(/^optimistic-[^:]+:edited second question$/);
+      expect(rendered[2]).not.toBe("u2:edited second question");
     });
 
     // The worker is told which Message the Turn rewinds to, and the request
-    // carries the already-truncated list.
+    // carries the already-truncated list ending with the ephemeral optimistic id.
     expect(runRequests).toHaveLength(1);
     const body = runRequests[0]!;
     expect(body.forwardedProps).toEqual({ branchFromMessageId: "u2" });
     const sent = (body.messages as Array<{ id: string; content: unknown }>).map(
       (message) => message.id,
     );
-    expect(sent).toEqual(["u1", "a1", "u2"]);
+    expect(sent).toHaveLength(3);
+    expect(sent.slice(0, 2)).toEqual(["u1", "a1"]);
+    expect(sent[2]).toMatch(/^optimistic-/);
+    expect(sent[2]).not.toBe("u2");
   });
 
   it("drops the changed-files blocks anchored to the abandoned Turns", async () => {

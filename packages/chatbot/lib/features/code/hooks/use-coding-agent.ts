@@ -82,6 +82,14 @@ export interface SendMessageOptions {
 export interface UseCodingAgentResult {
   messages: Message[];
   items: AgentItem[];
+  /**
+   * Ephemeral React key overrides for user messages whose optimistic id was
+   * reconciled to the worker's persisted UUID via `MESSAGES_SNAPSHOT`.
+   * Keyed by persisted `message.id` -> initial `optimistic-...` key so
+   * `AgentConversation` keeps the bubble mounted without re-running its
+   * entrance animation.
+   */
+  renderKeyByMessageId: ReadonlyMap<string, string>;
   toolErrors: ReadonlyMap<string, true>;
   /** Per-turn changed files, keyed by the turn's last assistant message id. */
   turnFiles: TurnFilesMap;
@@ -336,6 +344,7 @@ export function useCodingAgent({
   const cursorRef = useRef<SessionCursor | null>(null);
   const pendingTerminalCursorRef = useRef<SessionCursor | null>(null);
   const shouldReconnectRef = useRef(false);
+  const pendingOptimisticIdRef = useRef<string | null>(null);
 
   // The agent and the resume state are seeded together, keyed on sessionId, so
   // the messages the agent starts with and the cursor they resume from always
@@ -362,6 +371,7 @@ export function useCodingAgent({
     cursorRef.current = seed?.cursor ?? null;
     pendingTerminalCursorRef.current = null;
     shouldReconnectRef.current = seed?.running ?? false;
+    pendingOptimisticIdRef.current = null;
   }
   const agent = agentRef.current.agent;
 
@@ -386,6 +396,7 @@ export function useCodingAgent({
         ? { kind: "thinking" }
         : { kind: "idle" }) as AgentStatus,
       error: null as string | null,
+      renderKeyByMessageId: new Map<string, string>() as ReadonlyMap<string, string>,
       toolErrors: new Map<string, true>() as ReadonlyMap<string, true>,
       toolTimings: new Map<
         string,
@@ -477,7 +488,9 @@ export function useCodingAgent({
               if (isLocalAbortRunError(event)) {
                 // Not a real terminal event: the run is still active on the
                 // worker. Leave shouldReconnectRef/status/cursor untouched so
-                // the next visibility:visible can resume it.
+                // the next visibility:visible can resume it, but clear any
+                // pending optimistic id so a later snapshot cannot cross-bind.
+                pendingOptimisticIdRef.current = null;
                 writeClientTrace({
                   runId: getEventRunId(event) ?? currentTraceRunId ?? sessionId,
                   sessionId,
@@ -526,6 +539,7 @@ export function useCodingAgent({
                 }
                 shouldReconnectRef.current = false;
                 if (event.type === EventType.RUN_ERROR) {
+                  pendingOptimisticIdRef.current = null;
                   // A failed turn ends the run with a defined, visible
                   // state (ticket 04): the spinner stops, the failure shows
                   // in the banner, and the chip is left exactly as the last
@@ -610,6 +624,7 @@ export function useCodingAgent({
               );
             },
             onRunFinishedEvent: () => {
+              pendingOptimisticIdRef.current = null;
               shouldReconnectRef.current = false;
               update(() => ({ isRunning: false, status: { kind: "idle" } }));
             },
@@ -617,6 +632,7 @@ export function useCodingAgent({
               update(() => ({ messages: [...currentAgent.messages] }));
             },
             onRunFailed: ({ error: err }) => {
+              pendingOptimisticIdRef.current = null;
               if (isAbortError(err)) {
                 // Deliberate local cut — keep the running state intact for
                 // the reconnect on visibility:visible.
@@ -654,10 +670,29 @@ export function useCodingAgent({
                 eventName: "client.messages_snapshot_applied",
                 payload: { messageCount: event.messages.length },
               });
-              update(() => ({
-                messages: event.messages,
-                error: null,
-              }));
+              const pendingOptimisticId = pendingOptimisticIdRef.current;
+              pendingOptimisticIdRef.current = null;
+              const lastMessage = event.messages[event.messages.length - 1];
+              const boundMessageId =
+                pendingOptimisticId &&
+                lastMessage?.role === "user" &&
+                lastMessage.id &&
+                lastMessage.id !== pendingOptimisticId
+                  ? lastMessage.id
+                  : null;
+              update((prev) => {
+                let renderKeyByMessageId = prev.renderKeyByMessageId;
+                if (boundMessageId && pendingOptimisticId) {
+                  const next = new Map(prev.renderKeyByMessageId);
+                  next.set(boundMessageId, pendingOptimisticId);
+                  renderKeyByMessageId = next;
+                }
+                return {
+                  messages: event.messages,
+                  renderKeyByMessageId,
+                  error: null,
+                };
+              });
             },
           });
         }
@@ -769,6 +804,7 @@ export function useCodingAgent({
     };
 
     const loadSnapshot = async () => {
+      pendingOptimisticIdRef.current = null;
       try {
         const query = new URLSearchParams();
         if (parentSessionId) query.set("parentSessionId", parentSessionId);
@@ -783,6 +819,7 @@ export function useCodingAgent({
         const snapshot = await response.json() as SessionSnapshot;
         if (cancelled) return;
 
+        pendingOptimisticIdRef.current = null;
         agent.setMessages(snapshot.messages);
         cursorRef.current = snapshot.cursor;
         pendingTerminalCursorRef.current = null;
@@ -864,6 +901,7 @@ export function useCodingAgent({
         });
         await agent.detachActiveRun();
         if (cancelled) return;
+        pendingOptimisticIdRef.current = null;
         await connect(cursor);
       } finally {
         recovering = false;
@@ -873,6 +911,7 @@ export function useCodingAgent({
     const cutStream = (reason: string) => {
       if (!shouldReconnectRef.current) return;
       cancelPendingRetry();
+      pendingOptimisticIdRef.current = null;
       writeClientTrace({
         runId: crypto.randomUUID(),
         sessionId,
@@ -1082,11 +1121,13 @@ export function useCodingAgent({
             store.update(() => ({ turnFiles: prunedTurnFiles as TurnFilesMap }));
           }
         }
-        // The edited Message keeps its id: it is the same Message, rewritten.
-        agent.addMessage({ id: branchFromMessageId, role: "user", content });
-      } else {
-        agent.addMessage({ id: crypto.randomUUID(), role: "user", content });
       }
+      // Both normal sends and Message Edits render optimistically under an
+      // ephemeral client id until the worker's MESSAGES_SNAPSHOT delivers the
+      // persisted UUID (never reusing branchFromMessageId).
+      const optimisticId = `optimistic-${crypto.randomUUID()}`;
+      pendingOptimisticIdRef.current = optimisticId;
+      agent.addMessage({ id: optimisticId, role: "user", content });
       try {
         await agent.runAgent(
           {
@@ -1127,6 +1168,7 @@ export function useCodingAgent({
           eventName: "client.run.complete",
         });
       } catch (err) {
+        pendingOptimisticIdRef.current = null;
         writeClientTrace({
           runId,
           sessionId,
@@ -1208,6 +1250,7 @@ export function useCodingAgent({
   return {
     messages: state.messages,
     items,
+    renderKeyByMessageId: state.renderKeyByMessageId,
     toolErrors: state.toolErrors,
     turnFiles: state.turnFiles,
     isRunning: state.isRunning,

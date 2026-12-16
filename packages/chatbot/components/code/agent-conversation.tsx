@@ -25,6 +25,12 @@ import { ProjectOverview } from "@/components/project/overview";
 
 export interface AgentConversationProps {
   items: AgentItem[];
+  /**
+   * Ephemeral React key overrides mapping a persisted user `message.id` to the
+   * initial `optimistic-...` key it rendered under before `MESSAGES_SNAPSHOT`,
+   * keeping `UserMessage` mounted without replaying its entrance animation.
+   */
+  renderKeyByMessageId?: ReadonlyMap<string, string>;
   isRunning: boolean;
   status: AgentStatus;
   turnFiles?: TurnFilesMap;
@@ -80,6 +86,7 @@ const SteeringPendingBubble: React.FC<SteeringPendingBubbleProps> = ({ text }) =
 
 export const AgentConversation: React.FC<AgentConversationProps> = ({
   items,
+  renderKeyByMessageId,
   isRunning,
   status,
   turnFiles,
@@ -168,9 +175,14 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                   )
                 : undefined;
 
+              const blockKey =
+                block.kind === "user"
+                  ? (renderKeyByMessageId?.get(block.message.id) ?? block.id)
+                  : block.id;
+
               return (
                 <div
-                  key={block.id}
+                  key={blockKey}
                   data-abandoned={isAbandoned ? "true" : undefined}
                   className={
                     isAbandoned ? "opacity-40 transition-opacity" : undefined
