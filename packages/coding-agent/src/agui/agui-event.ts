@@ -137,7 +137,11 @@ export interface StepFinishedEvent extends AguiEventBase {
 export interface FilesChangedCustomEvent extends AguiEventBase {
   type: typeof AguiEventType.CUSTOM;
   name: typeof FILES_CHANGED_EVENT;
-  value: { runId: string; files: Array<{ path: string; status: string }> };
+  value: {
+    runId: string;
+    assistantMessageId?: string;
+    files: Array<{ path: string; status: string }>;
+  };
 }
 
 export interface CursorCustomEvent extends AguiEventBase {

@@ -206,7 +206,7 @@ export function happyRunWithToolsEvents(options: {
     },
     {
       type: AguiEventType.TOOL_CALL_RESULT,
-      messageId: `tool-result-${toolCallId}`,
+      messageId: `msg-tool-${toolCallId}`,
       toolCallId,
       role: "tool",
       content: "README.md",

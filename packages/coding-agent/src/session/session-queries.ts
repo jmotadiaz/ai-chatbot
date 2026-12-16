@@ -29,6 +29,7 @@ export interface SessionStatus {
 export type SessionCursor = Cursor;
 
 import { readPendingQueues, type PendingQueues } from "./pending-queues";
+import type { TurnChangedFile } from "../protocol";
 export type { PendingQueues };
 
 export interface SessionSnapshot {
@@ -42,6 +43,13 @@ export interface SessionSnapshot {
    * Empty when nothing is armed.
    */
   pending: PendingQueues;
+  /**
+   * Per-turn changed files projected from persisted `custom("turn_files")`
+   * entries on the active branch, keyed by the anchored `assistantMessageId`.
+   * JSON-serializable plain object (never a `Map`); optional for rollout
+   * compatibility with older workers.
+   */
+  turnFiles?: Record<string, TurnChangedFile[]>;
 }
 
 
@@ -192,10 +200,11 @@ export class SessionQueries {
         cursor: null,
         running: false,
         pending: { steering: [], followUp: [] },
+        turnFiles: {},
       };
     }
 
-    const { messages } = projectBranchTranscript(entry.runtime.session);
+    const { messages, turnFiles } = projectBranchTranscript(entry.runtime.session);
     const eventLog = ensureEventLog(entry);
     const seq = entry.snapshotCursorSeq ?? eventLog.lastSeq;
     return {
@@ -203,6 +212,7 @@ export class SessionQueries {
       cursor: { epoch: eventLog.epoch, seq },
       running: entry.runtime.session.isStreaming || !!entry.activeRun,
       pending: readPendingQueues(entry.runtime.session),
+      turnFiles,
     };
   }
 

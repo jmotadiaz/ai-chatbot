@@ -158,6 +158,34 @@ describe("buildConversationBlocks", () => {
     expect(cycle.cycle.id).toBe("cycle:r:a1");
   });
 
+  it("normalizes reasoning-only assistant originMessageId by stripping the -reason suffix", () => {
+    // Reloaded transcript: reasoning `${assistantId}-reason` + empty assistant `${assistantId}`.
+    const reloaded = buildConversationBlocks(
+      groupItems([
+        userMsg("u1"),
+        reasoningMsg("pk-a1-reason", "thinking through the edit"),
+        assistantMsg("pk-a1", ""),
+      ]),
+    );
+    expect(reloaded.map((b) => b.kind)).toEqual(["user", "cycle"]);
+    const reloadedCycle = reloaded[1];
+    if (reloadedCycle.kind !== "cycle") throw new Error("expected cycle");
+    expect(reloadedCycle.cycle.originMessageId).toBe("pk-a1");
+    expect(reloadedCycle.cycle.id).toBe("cycle:r:pk-a1-reason");
+
+    // Live stream: only the reasoning message exists so far.
+    const live = buildConversationBlocks(
+      groupItems([
+        userMsg("u1"),
+        reasoningMsg("pk-a2-reason", "thinking only"),
+      ]),
+    );
+    expect(live.map((b) => b.kind)).toEqual(["user", "cycle"]);
+    const liveCycle = live[1];
+    if (liveCycle.kind !== "cycle") throw new Error("expected cycle");
+    expect(liveCycle.cycle.originMessageId).toBe("pk-a2");
+  });
+
   it("labels a real stream of parallel calls by tool type", () => {
     const blocks = buildConversationBlocks(
       groupItems([

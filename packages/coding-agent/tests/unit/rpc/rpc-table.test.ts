@@ -137,4 +137,31 @@ describe("client trace projection", () => {
       anything: true,
     });
   });
+
+  it("summarizes getSessionSnapshot turnFiles with counts only and never leaks file paths", () => {
+    const summary = summarizeRpcResult("getSessionSnapshot", {
+      messages: [{ id: "m1" }, { id: "m2" }],
+      running: false,
+      cursor: { epoch: "e1", seq: 7 },
+      pending: { steering: [], followUp: ["next"] },
+      turnFiles: {
+        "a-1": [
+          { path: "secret/private.env", status: "modified" },
+          { path: "src/index.ts", status: "added" },
+        ],
+        "a-2": [{ path: "README.md", status: "modified" }],
+      },
+    });
+    expect(summary).toEqual({
+      messageCount: 2,
+      running: false,
+      cursorSeq: 7,
+      steeringCount: 0,
+      followUpCount: 1,
+      turnFileTurnCount: 2,
+      turnFileCount: 3,
+    });
+    expect(JSON.stringify(summary)).not.toContain("secret");
+    expect(JSON.stringify(summary)).not.toContain("private.env");
+  });
 });

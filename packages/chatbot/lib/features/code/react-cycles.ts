@@ -33,6 +33,20 @@ export interface ReActCycle {
   steps: ReActCycleStep[];
 }
 
+const REASONING_SUFFIX = "-reason";
+
+/**
+ * Normalize a reasoning sub-block id (`${assistantId}-reason`) back to its
+ * owning assistant message id so thinking-only assistant messages still host
+ * `turnFiles` anchored to `assistantId`.
+ */
+function assistantOriginId(messageId: string): string {
+  return messageId.endsWith(REASONING_SUFFIX) &&
+    messageId.length > REASONING_SUFFIX.length
+    ? messageId.slice(0, -REASONING_SUFFIX.length)
+    : messageId;
+}
+
 function contentText(message: Message): string {
   return typeof message.content === "string" ? message.content : "";
 }
@@ -74,7 +88,7 @@ export function buildConversationBlocks(items: AgentItem[]): ConversationBlock[]
 
     if (item.kind === "reasoning") {
       if (contentText(item.message).trim().length === 0) continue;
-      appendStep(item.message.id, {
+      appendStep(assistantOriginId(item.message.id), {
         kind: "reasoning",
         id: item.message.id,
         message: item.message,

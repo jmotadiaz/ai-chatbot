@@ -161,6 +161,48 @@ describe("SessionQueries (deep module)", () => {
         cursor: null,
         running: false,
         pending: { steering: [], followUp: [] },
+        turnFiles: {},
+      });
+    });
+
+    it("projects persisted turnFiles from the active branch in a single pass", async () => {
+      let branchCalls = 0;
+      seed("s-turn-files", "p", {
+        messages: [],
+        isStreaming: false,
+        sessionManager: {
+          getBranch: () => {
+            branchCalls += 1;
+            return [
+              {
+                type: "message",
+                id: "e1",
+                parentId: null,
+                message: {
+                  role: "assistant",
+                  content: [{ type: "text", text: "Done" }],
+                  messageId: "pk-a1",
+                },
+              },
+              {
+                type: "custom",
+                id: "e2",
+                parentId: "e1",
+                customType: "turn_files",
+                data: {
+                  runId: "r1",
+                  assistantMessageId: "pk-a1",
+                  files: [{ path: "src/index.ts", status: "modified" }],
+                },
+              },
+            ];
+          },
+        },
+      });
+      const snapshot = await queries.getSessionSnapshot("s-turn-files");
+      expect(branchCalls).toBe(1);
+      expect(snapshot.turnFiles).toEqual({
+        "pk-a1": [{ path: "src/index.ts", status: "modified" }],
       });
     });
   });

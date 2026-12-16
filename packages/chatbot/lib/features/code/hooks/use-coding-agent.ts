@@ -15,8 +15,8 @@ import { groupItems } from "@/lib/features/code/group-items";
 import { contentAttachmentCounts, contentTextLength } from "@/lib/features/code/attachments";
 import {
   filesChangedFromEvent,
-  loadTurnFiles,
-  persistTurnFiles,
+  pruneTurnFilesMap,
+  turnFilesMapFromRecord,
   type TurnFilesMap,
 } from "@/lib/features/code/turn-files";
 import type {
@@ -383,9 +383,8 @@ export function useCodingAgent({
     const seed = agentRef.current?.seed ?? null;
 
     // The server render and the first client render must agree, so both start
-    // from this one object. `turnFiles` stays empty in it on purpose: it comes
-    // from localStorage, which does not exist on the server, and is filled by
-    // its own effect after mount.
+    // from this one object — including `turnFiles`, which is persisted in the
+    // Pi session and delivered inside `SessionSnapshot`.
     const seeded = {
       // Copied, not aliased: React may hold this object as the server snapshot
       // across renders, and the agent mutates its own array as messages arrive.
@@ -402,7 +401,7 @@ export function useCodingAgent({
         string,
         { startedAt: number; finishedAt?: number }
       >(),
-      turnFiles: new Map() as TurnFilesMap,
+      turnFiles: turnFilesMapFromRecord(seed?.turnFiles),
       // Rehydration (ticket 04): a reload with an armed message restores
       // the chip straight from the snapshot — no queue-update needed first.
       // Queue-update events keep it in sync from here on.
@@ -513,18 +512,21 @@ export function useCodingAgent({
               if (queues !== undefined) {
                 update(() => ({ pendingQueues: queues }));
               }
-              const changedFiles = filesChangedFromEvent(event);
-              if (changedFiles && changedFiles.length > 0) {
-                // The event arrives just before RUN_FINISHED, so the turn's
-                // last assistant message is already in the agent state.
-                const anchor = [...currentAgent.messages]
-                  .reverse()
-                  .find((m) => m.role === "assistant");
-                if (anchor) {
+              const changed = filesChangedFromEvent(event);
+              if (changed && changed.files.length > 0) {
+                // Anchor to the worker's explicit `assistantMessageId` so live
+                // events and persisted `custom("turn_files")` entries agree
+                // identically; fall back to the last assistant message during
+                // rollout against older workers.
+                const anchorId =
+                  changed.assistantMessageId ??
+                  [...currentAgent.messages]
+                    .reverse()
+                    .find((m) => m.role === "assistant")?.id;
+                if (anchorId) {
                   update((prev) => {
                     const turnFiles = new Map(prev.turnFiles);
-                    turnFiles.set(anchor.id, changedFiles);
-                    persistTurnFiles(sessionId, turnFiles);
+                    turnFiles.set(anchorId, changed.files);
                     return { turnFiles };
                   });
                 }
@@ -680,6 +682,7 @@ export function useCodingAgent({
                 lastMessage.id !== pendingOptimisticId
                   ? lastMessage.id
                   : null;
+              const survivingIds = new Set(event.messages.map((m) => m.id));
               update((prev) => {
                 let renderKeyByMessageId = prev.renderKeyByMessageId;
                 if (boundMessageId && pendingOptimisticId) {
@@ -690,6 +693,7 @@ export function useCodingAgent({
                 return {
                   messages: event.messages,
                   renderKeyByMessageId,
+                  turnFiles: pruneTurnFilesMap(prev.turnFiles, survivingIds),
                   error: null,
                 };
               });
@@ -832,6 +836,7 @@ export function useCodingAgent({
           error: null,
           toolErrors: new Map(),
           toolTimings: new Map(),
+          turnFiles: turnFilesMapFromRecord(snapshot.turnFiles),
           // Rehydration (ticket 04): seed the queues from the worker's
           // surviving queues (follow-up or promoted steering); the connect
           // stream's queue-updates sync them from here on.
@@ -996,16 +1001,6 @@ export function useCodingAgent({
     };
   }, [agent, project, sessionId, parentSessionId, store]);
 
-  // Per-turn changed files live in localStorage, so they can only be read
-  // after mount — never during the server render, which would tear hydration.
-  // Owned here rather than by loadSnapshot so the seeded and the fetched
-  // startup paths pick them up the same way.
-  useEffect(() => {
-    const turnFiles = loadTurnFiles(sessionId);
-    if (turnFiles.size === 0) return;
-    store.update(() => ({ turnFiles }));
-  }, [sessionId, store]);
-
   const items = useMemo(
     () => groupItems(state.messages, state.toolErrors, state.toolTimings, { project }),
     [state.messages, state.toolErrors, state.toolTimings, project],
@@ -1091,8 +1086,8 @@ export function useCodingAgent({
       const branchFromMessageId = options?.branchFromMessageId;
       // Held only for a Message Edit, to put the transcript back if the run
       // never reaches the worker (see the catch below).
-      const displaced = branchFromMessageId
-        ? { messages: [...agent.messages], turnFiles: state.turnFiles }
+      const displacedMessages = branchFromMessageId
+        ? [...agent.messages]
         : null;
       // A run the worker refuses before the stream exists (a busy Message Edit,
       // a missing session, a blocked model) opens no Turn: the caller learns it
@@ -1102,24 +1097,13 @@ export function useCodingAgent({
       if (branchFromMessageId) {
         // Message Edit (ADR 0015): the abandoned branch disappears in the same
         // frame as the submit. The run's MESSAGES_SNAPSHOT is the authority on
-        // what actually survives; this is only what the user sees until then.
+        // what actually survives (and prunes `turnFiles` in memory); this is
+        // only what the user sees until then.
         const editedIndex = agent.messages.findIndex(
           (message) => message.id === branchFromMessageId,
         );
         if (editedIndex >= 0) {
           agent.setMessages(agent.messages.slice(0, editedIndex));
-          // Turn-file blocks are keyed by the assistant message that closed
-          // each Turn; the abandoned ones stop rendering with their messages,
-          // so drop the stored copies instead of letting phantom Turns
-          // survive a reload.
-          const keptIds = new Set(agent.messages.map((message) => message.id));
-          const prunedTurnFiles = new Map(
-            [...state.turnFiles].filter(([messageId]) => keptIds.has(messageId)),
-          );
-          if (prunedTurnFiles.size !== state.turnFiles.size) {
-            persistTurnFiles(sessionId, prunedTurnFiles);
-            store.update(() => ({ turnFiles: prunedTurnFiles as TurnFilesMap }));
-          }
         }
       }
       // Both normal sends and Message Edits render optimistically under an
@@ -1180,16 +1164,14 @@ export function useCodingAgent({
         // from the worker when the request never lands: the transcript was
         // already truncated locally. Put it back as it was — the worker's own
         // history is the next snapshot's business.
-        if (displaced) {
-          agent.setMessages(displaced.messages);
-          persistTurnFiles(sessionId, displaced.turnFiles);
-          store.update(() => ({ turnFiles: displaced.turnFiles }));
+        if (displacedMessages) {
+          agent.setMessages(displacedMessages);
         }
         accepted = false;
       }
       return accepted;
     },
-    [agent, project, sessionId, modelId, thinkingLevel, state.isLoading, state.isRunning, state.turnFiles, enqueueFollowUp, store],
+    [agent, project, sessionId, modelId, thinkingLevel, state.isLoading, state.isRunning, enqueueFollowUp, store],
   );
 
   const cancel = useCallback(async (): Promise<string | null> => {

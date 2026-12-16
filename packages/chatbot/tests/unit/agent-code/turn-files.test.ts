@@ -1,11 +1,11 @@
-/** @vitest-environment jsdom */
 import { EventType, type BaseEvent } from "@ag-ui/client";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   FILES_CHANGED_EVENT,
   filesChangedFromEvent,
-  loadTurnFiles,
-  persistTurnFiles,
+  pruneTurnFilesMap,
+  turnFilesMapFromRecord,
+  type TurnChangedFile,
 } from "@/lib/features/code/turn-files";
 
 function filesChangedEvent(value: unknown): BaseEvent {
@@ -14,21 +14,6 @@ function filesChangedEvent(value: unknown): BaseEvent {
     name: FILES_CHANGED_EVENT,
     value,
   } as BaseEvent;
-}
-
-function createStorage(): Storage {
-  const values = new Map<string, string>();
-
-  return {
-    get length() {
-      return values.size;
-    },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
-    removeItem: (key) => values.delete(key),
-    setItem: (key, value) => values.set(key, value),
-  };
 }
 
 describe("filesChangedFromEvent", () => {
@@ -45,21 +30,49 @@ describe("filesChangedFromEvent", () => {
     ).toBeNull();
   });
 
-  it("extracts valid files", () => {
+  it("extracts valid files and optional assistantMessageId", () => {
     expect(
       filesChangedFromEvent(
         filesChangedEvent({
           runId: "r1",
+          assistantMessageId: "pk-a1",
           files: [
             { path: "src/a.ts", status: "modified" },
             { path: "new.ts", status: "untracked" },
           ],
         }),
       ),
-    ).toEqual([
-      { path: "src/a.ts", status: "modified" },
-      { path: "new.ts", status: "untracked" },
-    ]);
+    ).toEqual({
+      assistantMessageId: "pk-a1",
+      files: [
+        { path: "src/a.ts", status: "modified" },
+        { path: "new.ts", status: "untracked" },
+      ],
+    });
+  });
+
+  it("omits assistantMessageId when absent or blank (rollout compatibility)", () => {
+    expect(
+      filesChangedFromEvent(
+        filesChangedEvent({
+          runId: "r1",
+          files: [{ path: "src/a.ts", status: "modified" }],
+        }),
+      ),
+    ).toEqual({
+      files: [{ path: "src/a.ts", status: "modified" }],
+    });
+    expect(
+      filesChangedFromEvent(
+        filesChangedEvent({
+          runId: "r1",
+          assistantMessageId: "   ",
+          files: [{ path: "src/a.ts", status: "modified" }],
+        }),
+      ),
+    ).toEqual({
+      files: [{ path: "src/a.ts", status: "modified" }],
+    });
   });
 
   it("drops malformed entries and defaults unknown statuses", () => {
@@ -75,7 +88,9 @@ describe("filesChangedFromEvent", () => {
           ],
         }),
       ),
-    ).toEqual([{ path: "ok.ts", status: "modified" }]);
+    ).toEqual({
+      files: [{ path: "ok.ts", status: "modified" }],
+    });
   });
 
   it("returns null for a malformed payload", () => {
@@ -84,32 +99,47 @@ describe("filesChangedFromEvent", () => {
   });
 });
 
-describe("turn-files persistence", () => {
-  beforeEach(() => {
-    vi.stubGlobal("localStorage", createStorage());
-    window.localStorage.clear();
+describe("turnFilesMapFromRecord", () => {
+  it("hydrates valid entries and drops unsafe paths or empty buckets", () => {
+    const map = turnFilesMapFromRecord({
+      "pk-a1": [
+        { path: "src/a.ts", status: "modified" },
+        { path: "../escape.ts", status: "added" },
+      ],
+      "pk-a2": [{ path: "src/b.ts", status: "unknown-status" }],
+      "pk-empty": [{ path: "/abs.ts", status: "modified" }],
+      "   ": [{ path: "src/c.ts", status: "added" }],
+    });
+
+    expect(map).toEqual(
+      new Map<string, TurnChangedFile[]>([
+        ["pk-a1", [{ path: "src/a.ts", status: "modified" }]],
+        ["pk-a2", [{ path: "src/b.ts", status: "modified" }]],
+      ]),
+    );
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
+  it("returns an empty map for missing or non-record inputs", () => {
+    expect(turnFilesMapFromRecord(undefined).size).toBe(0);
+    expect(turnFilesMapFromRecord(null).size).toBe(0);
+    expect(turnFilesMapFromRecord([]).size).toBe(0);
   });
+});
 
-  it("round-trips through localStorage", () => {
-    const map = new Map([
-      ["msg-1", [{ path: "a.ts", status: "modified" as const }]],
-      ["msg-2", [{ path: "b.ts", status: "added" as const }]],
+describe("pruneTurnFilesMap", () => {
+  it("drops entries not in survivingIds and keeps reference stability when unchanged", () => {
+    const original = new Map<string, TurnChangedFile[]>([
+      ["pk-a1", [{ path: "a.ts", status: "modified" }]],
+      ["pk-a2", [{ path: "b.ts", status: "added" }]],
     ]);
-    persistTurnFiles("s1", map);
-    expect(loadTurnFiles("s1")).toEqual(map);
-  });
 
-  it("is scoped per session", () => {
-    persistTurnFiles("s1", new Map([["m", [{ path: "a.ts", status: "modified" as const }]]]));
-    expect(loadTurnFiles("other").size).toBe(0);
-  });
+    expect(pruneTurnFilesMap(original, new Set(["pk-a1", "pk-a2"]))).toBe(original);
 
-  it("survives corrupt storage", () => {
-    window.localStorage.setItem("coding-agent:turn-files:s1", "{not json");
-    expect(loadTurnFiles("s1").size).toBe(0);
+    const pruned = pruneTurnFilesMap(original, new Set(["pk-a1", "pk-u1"]));
+    expect(pruned).toEqual(
+      new Map<string, TurnChangedFile[]>([
+        ["pk-a1", [{ path: "a.ts", status: "modified" }]],
+      ]),
+    );
   });
 });
