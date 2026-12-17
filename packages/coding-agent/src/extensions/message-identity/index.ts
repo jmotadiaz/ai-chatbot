@@ -4,10 +4,24 @@ import {
   readMessageId,
   stampClientPromptText,
   stampMessageId,
+  type SessionMessageIdentity,
 } from "../../session/message-identity";
 
 /** Name of the named inline extension that stamps immutable message identities. */
 export const MESSAGE_IDENTITY_EXTENSION_NAME = "message-identity";
+
+function stampPendingUser<T extends object>(
+  target: T,
+  identity: SessionMessageIdentity,
+): T & { messageId: string } {
+  const pending = identity.consumePendingPromptUser();
+  const id = pending?.id ?? crypto.randomUUID();
+  const stamped = stampMessageId(target, id);
+  if (pending?.clientPromptText !== undefined) {
+    stampClientPromptText(stamped, pending.clientPromptText);
+  }
+  return stamped;
+}
 
 /**
  * First-party extension: immutable message identity stamping.
@@ -28,12 +42,7 @@ export default function registerMessageIdentityExtension(pi: ExtensionAPI): void
 
     if (message.role === "user") {
       if (readMessageId(message)) return;
-      const pending = identity.consumePendingPromptUser();
-      const id = pending?.id ?? crypto.randomUUID();
-      stampMessageId(message, id);
-      if (pending?.clientPromptText !== undefined) {
-        stampClientPromptText(message, pending.clientPromptText);
-      }
+      stampPendingUser(message, identity);
       return;
     }
 
@@ -54,13 +63,7 @@ export default function registerMessageIdentityExtension(pi: ExtensionAPI): void
       // Idempotent fallback: never overwrite a `messageId` already stamped in
       // `message_start`.
       if (readMessageId(message)) return;
-      const pending = identity.consumePendingPromptUser();
-      const id = pending?.id ?? crypto.randomUUID();
-      const replacement = stampMessageId({ ...message }, id);
-      if (pending?.clientPromptText !== undefined) {
-        stampClientPromptText(replacement, pending.clientPromptText);
-      }
-      return { message: replacement };
+      return { message: stampPendingUser({ ...message }, identity) };
     }
 
     if (message.role === "assistant") {

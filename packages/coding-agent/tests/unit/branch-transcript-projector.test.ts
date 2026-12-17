@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   TURN_FILES_CUSTOM_TYPE,
+  collectBranchMessageIds,
   countBranchMessages,
   findSubagentSessionIdInBranch,
   findUserEntryById,
@@ -525,5 +526,46 @@ describe("Historical JSONL compatibility (pre-messageId sessions on disk)", () =
     });
     // Old derived timestamp / toolCallId ids are never accepted.
     expect(findUserEntryById(manager, "u-2000")).toBeUndefined();
+  });
+});
+
+describe("collectBranchMessageIds & sole getBranch() ownership", () => {
+  it("collects persisted message ids from the active branch and returns undefined without a sessionManager", () => {
+    expect(collectBranchMessageIds({ messages: [] })).toBeUndefined();
+
+    const manager = SessionManager.inMemory("/tmp/collect-ids-test");
+    manager.appendMessage(user(1000, "hello", { messageId: "pk-u1" }));
+    manager.appendMessage(assistant(1001, "world", { messageId: "pk-a1" }));
+    manager.appendCustomEntry(TURN_FILES_CUSTOM_TYPE, {
+      assistantMessageId: "pk-a1",
+      files: [{ path: "a.ts", status: "modified" }],
+    });
+
+    const ids = collectBranchMessageIds({ messages: [], sessionManager: manager });
+    expect(ids).toEqual(new Set(["pk-u1", "pk-a1"]));
+  });
+
+  it("no other production module under src/ calls sessionManager.getBranch() directly", () => {
+    const srcRoot = resolve(__dirname, "../../src");
+    const offenders: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+          continue;
+        }
+        if (!entry.name.endsWith(".ts")) continue;
+        if (fullPath.endsWith("/agui/branch-transcript-projector.ts")) continue;
+        const source = readFileSync(fullPath, "utf8");
+        if (/\.getBranch\s*\(/.test(source)) {
+          offenders.push(fullPath.slice(srcRoot.length + 1));
+        }
+      }
+    };
+    walk(srcRoot);
+
+    expect(offenders).toEqual([]);
   });
 });

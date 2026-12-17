@@ -9,17 +9,17 @@ import {
 } from "../agui/agui-event";
 import {
   TURN_FILES_CUSTOM_TYPE,
+  collectBranchMessageIds,
   extractUserMessageText,
   projectBranchTranscript,
   type TurnFilesCustomEntryData,
 } from "../agui/branch-transcript-projector";
+import { assistantIdFromReasoningId } from "../agui/message-ids";
 import {
   getSessionMessageIdentity,
   readMessageId,
-  readPersistedMessageId,
-  type PersistedMessageEntryLike,
 } from "./message-identity";
-import { prepareClientPrompt, type PreparedPrompt } from "./prompt-assembler";
+import { PromptAssembler, type PreparedPrompt } from "./prompt-assembler";
 import type { CodingAgentEvent } from "../index";
 import {
   type SessionEntry,
@@ -34,8 +34,6 @@ import {
   type GitFileState,
   type TurnChangedFile,
 } from "./turn-git-state";
-
-const REASONING_SUFFIX = "-reason";
 
 /**
  * Whether a persisted Pi `assistant` message produces at least one visible
@@ -91,13 +89,10 @@ function normalizeRealRowMessageId(event: AguiEvent): string | undefined {
     case EventType.TEXT_MESSAGE_CHUNK:
     case EventType.TOOL_CALL_RESULT:
       return event.messageId.length > 0 ? event.messageId : undefined;
-    case EventType.REASONING_MESSAGE_CHUNK: {
-      const id = event.messageId;
-      if (id.length === 0) return undefined;
-      return id.endsWith(REASONING_SUFFIX) && id.length > REASONING_SUFFIX.length
-        ? id.slice(0, -REASONING_SUFFIX.length)
-        : id;
-    }
+    case EventType.REASONING_MESSAGE_CHUNK:
+      return event.messageId.length > 0
+        ? assistantIdFromReasoningId(event.messageId)
+        : undefined;
     case EventType.TOOL_CALL_START:
       return event.parentMessageId && event.parentMessageId.length > 0
         ? event.parentMessageId
@@ -333,20 +328,13 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     : [];
 
   const prepared: PreparedPrompt = expandPrompt
-    ? prepareClientPrompt(prompt, userTail[0]?.content, {
+    ? new PromptAssembler({
         skills: runtime.session.resourceLoader?.getSkills().skills ?? [],
-      })
+      }).prepareClientPrompt(prompt, userTail[0]?.content)
     : { text: prompt, images: [], docCount: 0, clientPromptText: prompt };
 
-  const sessionManager = (
-    runtime.session as unknown as {
-      sessionManager?: {
-        getBranch?: () => ReadonlyArray<{ type: string } & PersistedMessageEntryLike>;
-        appendCustomEntry?: (customType: string, data?: unknown) => string;
-      };
-    }
-  ).sessionManager;
-  const identity = getSessionMessageIdentity(sessionManager as never);
+  const sessionManager = runtime.session.sessionManager;
+  const identity = getSessionMessageIdentity(sessionManager);
   // Register unconditionally for both parent sessions and Subagents so the
   // message-identity extension stamps `promptUserId` and `clientPromptText` on
   // the turn's initial user message before persistence.
@@ -381,15 +369,9 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
 
   const verifyTurnMessageIdentityPostcondition = (terminalEvent: AguiEvent) => {
     if (emittedMessageIds.size === 0) return;
-    if (!sessionManager || typeof sessionManager.getBranch !== "function") return;
     try {
-      const branch = sessionManager.getBranch();
-      const persistedIds = new Set<string>();
-      for (const branchEntry of branch) {
-        if (branchEntry && branchEntry.type === "message") {
-          persistedIds.add(readPersistedMessageId(branchEntry));
-        }
-      }
+      const persistedIds = collectBranchMessageIds(runtime.session);
+      if (!persistedIds) return;
       const missingMessageIds: string[] = [];
       for (const id of emittedMessageIds) {
         if (!persistedIds.has(id)) {

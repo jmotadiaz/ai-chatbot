@@ -8,7 +8,20 @@
  * streaming and transcript reload always agree without any deduper.
  */
 
+const REASONING_SUFFIX = "-reason";
+
 /** Id for the reasoning ("thinking") block attached to an assistant message. */
 export function reasoningMessageId(assistantId: string): string {
-  return `${assistantId}-reason`;
+  return `${assistantId}${REASONING_SUFFIX}`;
+}
+
+/**
+ * Strip the reasoning sub-block suffix (`${assistantId}-reason` -> `assistantId`)
+ * so callers normalizing AG-UI reasoning ids back to the persisted assistant PK
+ * share a single source of truth with `reasoningMessageId`.
+ */
+export function assistantIdFromReasoningId(messageId: string): string {
+  return messageId.endsWith(REASONING_SUFFIX) && messageId.length > REASONING_SUFFIX.length
+    ? messageId.slice(0, -REASONING_SUFFIX.length)
+    : messageId;
 }
