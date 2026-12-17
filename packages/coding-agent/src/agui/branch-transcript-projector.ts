@@ -339,6 +339,25 @@ export function countBranchMessages(manager: BranchSessionManagerLike): number {
 }
 
 /**
+ * Collect the set of persisted message ids (`readPersistedMessageId`) currently
+ * on the active branch (`sessionManager.getBranch()`), or `undefined` when no
+ * `sessionManager.getBranch` is attached (lightweight unit-test mocks).
+ */
+export function collectBranchMessageIds(
+  session: BranchTranscriptSession,
+): Set<string> | undefined {
+  const branch = session.sessionManager?.getBranch?.();
+  if (!branch) return undefined;
+  const persistedIds = new Set<string>();
+  for (const entry of branch) {
+    if (entry && entry.type === "message") {
+      persistedIds.add(readPersistedMessageId(entry));
+    }
+  }
+  return persistedIds;
+}
+
+/**
  * Locate the persisted `details.subSessionId` for a `subagent` tool call on the
  * active branch (root -> leaf order), falling back to `session.messages` when
  * no `sessionManager` is attached.

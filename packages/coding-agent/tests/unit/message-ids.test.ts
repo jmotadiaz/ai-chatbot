@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { reasoningMessageId } from "../../src/agui/message-ids";
+import { assistantIdFromReasoningId, reasoningMessageId } from "../../src/agui/message-ids";
 import { PiToAguiTranslator, type BaseEvent } from "../../src/agui/pi-to-agui-translator";
 import { projectBranchTranscript } from "../../src/agui/branch-transcript-projector";
 import { SessionMessageIdentity, stampMessageId } from "../../src/session/message-identity";
@@ -12,6 +12,16 @@ describe("message-ids helpers", () => {
     expect(reasoningMessageId("550e8400-e29b-41d4-a716-446655440000")).toBe(
       "550e8400-e29b-41d4-a716-446655440000-reason",
     );
+  });
+
+  it("assistantIdFromReasoningId strips -reason and leaves plain ids intact", () => {
+    expect(assistantIdFromReasoningId("550e8400-e29b-41d4-a716-446655440000-reason")).toBe(
+      "550e8400-e29b-41d4-a716-446655440000",
+    );
+    expect(assistantIdFromReasoningId("550e8400-e29b-41d4-a716-446655440000")).toBe(
+      "550e8400-e29b-41d4-a716-446655440000",
+    );
+    expect(assistantIdFromReasoningId("-reason")).toBe("-reason");
   });
 });
 
