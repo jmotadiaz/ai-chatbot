@@ -1,6 +1,6 @@
 # 02 · Puerta de persistencia DB (`attachMessageIdentityGate`), `SessionMessageIdentity` y extensión de identidad
 
-Status: ready-for-agent
+**Status:** cerrado — implementado y mergeado en `feat/coding-agent-message-identity`
 Blocked by: 01
 
 Fuente: `.scratch/coding-agent-message-identity/spec.md` — §4, §5 (L1–L8), §6.1, §6.2, §6.3, §11.
@@ -41,15 +41,15 @@ Implementar los dos componentes centrales que convierten la sesión de Pi en una
 
 ## Criterios de aceptación
 
-- [ ] `SessionManager` solo se crea/abre a través del helper con `attachMessageIdentityGate` en `SessionRegistry` y `CodingAgentWorkspace.runSubagent`.
-- [ ] `SessionMessageIdentity` queda asociada 1:1 al `SessionManager` (sin estado global por proceso) y la extensión de identidad se registra siempre en `makeCreateRuntime`.
-- [ ] Tests unitarios de la puerta DB:
+- [x] `SessionManager` solo se crea/abre a través del helper con `attachMessageIdentityGate` en `SessionRegistry` y `CodingAgentWorkspace.runSubagent`.
+- [x] `SessionMessageIdentity` queda asociada 1:1 al `SessionManager` (sin estado global por proceso) y la extensión de identidad se registra siempre en `makeCreateRuntime`.
+- [x] Tests unitarios de la puerta DB:
   - mensaje sin `messageId` (`bashExecution`, `system`, extensión externa) recibe `messageId` al persistir sin warning de anomalía;
   - `user`/`assistant`/`toolResult` sin `messageId` en `appendMessage` recibe `messageId` y registra `session.message_id_missing_at_persist`;
   - intento de persistir un `messageId` duplicado registra `session.duplicate_message_id_at_persist`, lanza `throw` y **no** escribe en el JSONL;
   - `open()` sobre un JSONL histórico con `clientMessageId` duplicados siembra el `Set` sin fallar y respeta `messageId ?? clientMessageId ?? entry.id`.
-- [ ] Tests de la extensión de identidad verificando: `user` inicial (sin doble sellado entre `message_start` y `message_end`), `user` encolado, `assistant` (`_replaceMessageInPlace` sobre `finalMessage`), `toolResult` (con y sin `tool_execution_end` previo) y `resetTurn()`.
-- [ ] `pnpm --filter coding-agent test:unit` y `pnpm verify:fast` en verde.
+- [x] Tests de la extensión de identidad verificando: `user` inicial (sin doble sellado entre `message_start` y `message_end`), `user` encolado, `assistant` (`_replaceMessageInPlace` sobre `finalMessage`), `toolResult` (con y sin `tool_execution_end` previo) y `resetTurn()`.
+- [x] `pnpm --filter coding-agent test:unit` y `pnpm verify:fast` en verde.
 
 ## Fuera de alcance
 

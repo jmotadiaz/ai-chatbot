@@ -1,6 +1,6 @@
 # 07 · Extraer `PromptAssembler` puro y corregir el latch de `finalizeTurn`
 
-Status: ready-for-agent
+**Status:** cerrado — implementado y mergeado en `feat/coding-agent-message-identity`
 Blocked by: 06
 
 Fuente: `.scratch/coding-agent-message-identity/spec.md` — §1, §2.4, §9.3, §9 (orden de ejecución paso 3).
@@ -11,17 +11,17 @@ Cerrar los dos problemas restantes de `TurnRunner` / `TurnCollector` señalados 
 
 ## Criterios de aceptación
 
-- [ ] **Nuevo módulo puro `PromptAssembler`** (p. ej. `packages/coding-agent/src/runtime/prompt-assembler.ts` o `src/session/prompt-assembler.ts`):
+- [x] **Nuevo módulo puro `PromptAssembler`** (p. ej. `packages/coding-agent/src/runtime/prompt-assembler.ts` o `src/session/prompt-assembler.ts`):
   - Extrae `expandLeadingSkillCommands`, `prepareClientPrompt` y tipos asociados (`PreparedPrompt`, `PiImage`) fuera de `src/session/turn-collector.ts`.
   - Recibe las skills disponibles y un lector de ficheros inyectable (`readSkillFile: (path: string) => string = (p) => readFileSync(p, "utf8")`) para que la transformación sea pura y testeable sin crear ficheros en disco.
   - Mantiene intacta la semántica actual de expansión de múltiples `/skill:` iniciales, strip de frontmatter, inlining de adjuntos, imágenes y preservación de `clientPromptText`.
-- [ ] **Latch real en `finalizeTurn` (`src/session/turn-collector.ts`):**
+- [x] **Latch real en `finalizeTurn` (`src/session/turn-collector.ts`):**
   - Eliminar `finalizeStarted = false;` del bloque `catch` de `finalizeTurn`.
   - Garantizar que aunque fallen `captureGitFileState`, `diffTurnFiles` o `appendCustomEntry("turn_files", ...)`, se registra el warning `session.turn_files_failed`, se emite el único evento terminal (`terminalEvent`) y ninguna llamada concurrente o posterior puede añadir un segundo terminal al `SessionEventLog`.
-- [ ] **Tests unitarios:**
+- [x] **Tests unitarios:**
   - Tests puros de `PromptAssembler` (sin I/O de disco): texto plano, múltiples `/skill:`, skill desconocida, adjuntos + imágenes, solo imagen (`" "`), `clientPromptText` preservado.
   - Test de regresión del latch de `finalizeTurn`: simular fallo en el bloque `try` de `finalizeTurn` junto con una segunda invocación concurrente/fallback y verificar que en `SessionEventLog` aparece **exactamente un** evento terminal.
-- [ ] `pnpm --filter coding-agent test:unit` y `pnpm verify:fast` en verde.
+- [x] `pnpm --filter coding-agent test:unit` y `pnpm verify:fast` en verde.
 
 ## Fuera de alcance
 
