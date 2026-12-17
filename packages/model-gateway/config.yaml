@@ -39,11 +39,15 @@ litellm_settings:
 # A version bump is done in this file: the model entry is added/updated in
 # `model_list` and its alias is re-pointed here. Consumers that invoke the
 # alias do not change. There is no `deepseek-pro` alias because the gateway
-# does not have (nor need today) a Pro tier for Deepseek: only v4.1 Flash.
+# does not have (nor need today) a Pro tier for Deepseek. `deepseek-flash-fast`
+# routes to a hidden alias-only target (never published in the catalog).
 router_settings:
   model_group_alias:
     deepseek-flash:
       model: Deepseek v4.1 Flash
+      hidden: true
+    deepseek-flash-fast:
+      model: deepseek-v4.1-flash-fast
       hidden: true
     glm-flash:
       model: GLM 5.3 Flash
@@ -58,14 +62,14 @@ router_settings:
       model: MiMo V2.6 Pro
       hidden: true
     meta-muse-spark:
-      model: Muse Spark 1.3
+      model: Muse Ember 1.1
       hidden: true
     muse:
       model: Muse Ember 1.1
       hidden: true
 
 model_list:
-  # ---------- 21 user_invocable: true models (model selector) --------------
+  # ---------- 20 user_invocable: true models (model selector) --------------
   #
   # `context_window` is the EFFECTIVE budget our clients get, not the window the
   # provider advertises. Consumers (Pi in the coding-agent, the chatbot
@@ -592,7 +596,7 @@ model_list:
   # One provider window of 1_048_576 -> the 400k effective budget; output cap
   # 270_000. OpenCode Go serves it ONLY through the Responses API
   # (`recommended_api: responses`, no chat-completions): the `responses/`
-  # prefix enables LiteLLM's completion->Responses bridge, like Muse Spark 1.3.
+  # prefix enables LiteLLM's completion->Responses bridge.
   # `GET /v1/models` (2026-12-16): efforts
   # minimal/low/medium/high/xhigh/max (both xhigh and max are upstream rungs,
   # so no rewrite is needed), temperature and top_p supported, top_k not;
@@ -625,42 +629,6 @@ model_list:
       default_temperature: 1
       default_top_p: 0.95
       default_top_k: null
-
-  # Muse Spark 1.3 — OpenCode Go serves it ONLY through the Responses API
-  # (`/v1/responses`), not through `/v1/chat/completions`: with the bare
-  # `openai/` provider LiteLLM calls chat/completions and the upstream answers
-  # "Model does not support this protocol". The `responses/` prefix enables
-  # LiteLLM's completion→Responses bridge (POST to `<api_base>/responses`).
-  #
-  # The bridge asks for the reasoning summary only when the gateway runs with
-  # `LITELLM_REASONING_AUTO_SUMMARY=true` (set in `systemd/model-gateway.service`).
-  # With `summary` missing from the request the upstream returns no reasoning
-  # text: the model still bills reasoning tokens, but consumers receive no
-  # `reasoning_content` and the chat shows no thinking at all.
-  - model_name: Muse Spark 1.3
-    litellm_params:
-      model: openai/responses/muse-spark-1.3-contributor
-      api_base: https://opencode.ai/zen/go/v1
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: meta
-      context_window: 400000
-      max_output_tokens: 131072
-      input_cost_per_token: 1.0e-7
-      output_cost_per_token: 2.0e-7
-      cache_read_input_token_cost: 2.0e-9
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: ["minimal", "low", "medium", "high", "xhigh"]
-      default_thinking_level: "xhigh"
-      supported_files: [img]
-      supported_output: [text]
-      zero_data_retention: false
-      default_temperature: 1
-      default_top_p: 0.95
-      default_top_k: 64
 
   - model_name: Qwen 3.8 Flash
     litellm_params:
@@ -740,6 +708,39 @@ model_list:
       zero_data_retention: true
       default_temperature: null
       default_top_p: null
+      default_top_k: null
+
+  # ---------- 1 alias-only model (user_invocable: false) --------------------
+  # deepseek-v4.1-flash-fast — DeepSeek V4.1 Flash 1214 Fast on OpenCode Go,
+  # exposed only through the `deepseek-flash-fast` router alias above (never in
+  # the user catalog or picker). `GET /v1/models` (2026-12-15): 1M provider
+  # window / 384000 output cap, $0.30 input / $1.20 output / $0.006 cache read
+  # per million, text + image input, efforts low/high/max plus toggle (exposed
+  # as off/low/high/xhigh with xhigh→max rewritten in the deployment hook),
+  # `go.zdr: true` and `training: false` → zero-retention. Sampling defaults
+  # follow the Deepseek family (the endpoint declares support, no values).
+  - model_name: deepseek-v4.1-flash-fast
+    litellm_params:
+      model: openai/deepseek-v4.1-flash-fast
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      user_invocable: false
+      company: deepseek
+      context_window: 400000
+      max_output_tokens: 384000
+      input_cost_per_token: 3.0e-7
+      output_cost_per_token: 1.2e-6
+      cache_read_input_token_cost: 6.0e-9
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["off", "low", "high", "xhigh"]
+      default_thinking_level: "xhigh"
+      supported_files: [img]
+      supported_output: [text]
+      zero_data_retention: true
+      default_temperature: 1
+      default_top_p: 0.95
       default_top_k: null
 
   # ---------- 10 Default Model Contracts (user_invocable: false) ----------

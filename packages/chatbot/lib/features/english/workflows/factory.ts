@@ -14,8 +14,11 @@ import {
 import { warmModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { inferenceKit } from "@/lib/infrastructure/ai/inference-kit";
 
-/** The Default Model Contract both English workflows generate with (spec §2.4). */
-export const ENGLISH_WORKFLOW_CONTRACT = "flash-default";
+/**
+ * The Gateway alias both English workflows generate with: the alias-only fast
+ * tier of Deepseek v4.1 Flash (routing only, never part of the catalog).
+ */
+export const ENGLISH_WORKFLOW_MODEL = "deepseek-flash-fast";
 
 /**
  * Generation is a streaming call resolved through the shared inference
@@ -24,7 +27,7 @@ export const ENGLISH_WORKFLOW_CONTRACT = "flash-default";
  * Tests substitute the Gateway at its HTTP seam, not this call.
  */
 const generationModelConfiguration = () =>
-  inferenceKit.languageModel(ENGLISH_WORKFLOW_CONTRACT);
+  inferenceKit.languageModel(ENGLISH_WORKFLOW_MODEL);
 
 // ─── Workflows ───────────────────────────────────────────────────────────────
 //

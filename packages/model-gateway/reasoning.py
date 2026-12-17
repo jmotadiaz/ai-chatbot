@@ -1,6 +1,6 @@
 """Round-trip of an opaque reasoning chain through LiteLLM's Responses bridge.
 
-The Responses-only models (`Muse Spark 1.3`, `Muse Ember 1.1`) reach chat
+The Responses-only model (`Muse Ember 1.1`) reaches chat
 clients through LiteLLM's completion->Responses bridge (`openai/responses/<model>`). That
 provider does not expose readable reasoning: it returns a `reasoning` output item
 carrying `encrypted_content` and an empty `summary` (verified against the live
@@ -33,7 +33,7 @@ non-simple, or the whole round-trip silently does nothing over SSE.
 from typing import Any
 
 # LiteLLM marks a deployment that must be called over /v1/responses with this
-# prefix inside `litellm_params.model` (see config.yaml, Muse Spark 1.3).
+# prefix inside `litellm_params.model` (see config.yaml, Muse Ember 1.1).
 RESPONSES_BRIDGE_MARKER = "/responses/"
 
 ENCRYPTED_DETAIL = "reasoning.encrypted"
@@ -117,7 +117,7 @@ def _targets_responses_bridge(
     if bridged_models and str(kwargs.get("model") or "") in bridged_models:
         return True
     # In the deployment hook LiteLLM has already stripped the provider prefix, so
-    # `model` is `muse-spark-1.3-contributor`, not `openai/responses/...`; there
+    # `model` is `muse-ember-1.1`, not `openai/responses/...`; there
     # the deployment's own `model_info.mode` is the marker that survives.
     model_info = kwargs.get("model_info")
     if isinstance(model_info, dict) and str(model_info.get("mode") or "") == "responses":

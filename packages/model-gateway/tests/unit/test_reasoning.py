@@ -24,7 +24,7 @@ from catalog import CONFIG_PATH, bridged_model_names
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 VENV_PYTHON = PACKAGE_ROOT / ".venv" / "bin" / "python"
 
-BRIDGED_MODEL = "openai/responses/muse-spark-1.3-contributor"
+BRIDGED_MODEL = "openai/responses/muse-ember-1.1"
 CHAT_MODEL = "openai/deepseek-v4.1-flash"
 
 REASONING_ITEM = {
@@ -71,7 +71,7 @@ def test_deployment_hook_shape_is_recognised():
     """The deployment hook sees the stripped model, not the prefixed deployment id."""
     message = _assistant(reasoning_details=[ENCRYPTED_DETAIL])
     kwargs = {
-        "model": "muse-spark-1.3-contributor",
+        "model": "muse-ember-1.1",
         "model_info": {"mode": "responses"},
         "messages": [{"role": "user", "content": "go"}, message],
     }
@@ -90,24 +90,24 @@ def test_proxy_alias_from_the_config_is_recognised():
     """
     message = _assistant(reasoning_details=[ENCRYPTED_DETAIL])
     data = {
-        "model": "Muse Spark 1.3",
+        "model": "Muse Ember 1.1",
         "messages": [{"role": "user", "content": "go"}, message],
     }
 
-    [_, restored] = prepare_reasoning_replay(data, {"Muse Spark 1.3"})["messages"]
+    [_, restored] = prepare_reasoning_replay(data, {"Muse Ember 1.1"})["messages"]
 
     assert restored["reasoning_items"] == [REASONING_ITEM]
 
 
 def test_alias_outside_the_bridged_set_is_left_untouched():
     message = _assistant(reasoning_details=[ENCRYPTED_DETAIL])
-    data = {"model": "Muse Spark 1.3", "messages": [message]}
+    data = {"model": "Muse Ember 1.1", "messages": [message]}
 
     assert prepare_reasoning_replay(data, {"Another Model"})["messages"][0] is message
 
 
 def test_bridged_model_names_come_from_the_shipped_config():
-    assert bridged_model_names(CONFIG_PATH) == {"Muse Spark 1.3", "Muse Ember 1.1"}
+    assert bridged_model_names(CONFIG_PATH) == {"Muse Ember 1.1"}
 
 
 def test_stripped_chat_model_is_left_untouched():

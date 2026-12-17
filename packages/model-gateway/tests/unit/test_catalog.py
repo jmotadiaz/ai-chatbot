@@ -41,10 +41,15 @@ INVOCABLE_IDS = [
     "MiniMax M3.1 Flash",
     "MiniMax M4",
     "Muse Ember 1.1",
-    "Muse Spark 1.3",
     "Qwen 3.8 Flash",
     "Qwen4 Max",
     "Step 5",
+]
+
+# Alias-only hidden models (`user_invocable: false`, not Default Model
+# Contracts): reachable through a router alias, never the picker.
+ALIAS_ONLY_MODELS = [
+    "deepseek-v4.1-flash-fast",
 ]
 
 DEFAULT_CONTRACTS = [
@@ -63,11 +68,12 @@ DEFAULT_CONTRACTS = [
 # Stable alias -> canonical catalog id. Routing only: they are not ids.
 MODEL_ALIASES = {
     "deepseek-flash": "Deepseek v4.1 Flash",
+    "deepseek-flash-fast": "deepseek-v4.1-flash-fast",
     "glm-flash": "GLM 5.3 Flash",
     "glm-pro": "GLM 5.4",
     "mimo-flash": "MiMo V2.6 Flash",
     "mimo-pro": "MiMo V2.6 Pro",
-    "meta-muse-spark": "Muse Spark 1.3",
+    "meta-muse-spark": "Muse Ember 1.1",
     "muse": "Muse Ember 1.1",
 }
 
@@ -103,7 +109,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_21_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_20_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -123,10 +129,10 @@ def test_no_default_contract_leaks_into_the_user_catalog(catalog):
     assert all(not m["id"].endswith("-default") for m in catalog["models"])
 
 
-def test_include_internal_exposes_the_default_contracts(config):
+def test_include_internal_exposes_the_default_contracts_and_alias_only_models(config):
     catalog = build_catalog(config, include_internal=True)
     ids = {m["id"] for m in catalog["models"]}
-    assert ids == set(INVOCABLE_IDS) | set(DEFAULT_CONTRACTS)
+    assert ids == set(INVOCABLE_IDS) | set(ALIAS_ONLY_MODELS) | set(DEFAULT_CONTRACTS)
 
 
 def test_exactly_one_default_and_it_is_the_first_chat_model(catalog):
@@ -185,7 +191,6 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
         "Hy4 flash": {"input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
         "Muse Ember 1.1": {"input": 0.07, "output": 0.35, "cacheRead": 0.002, "cacheWrite": 0},
-        "Muse Spark 1.3": {"input": 0.1, "output": 0.2, "cacheRead": 0.002, "cacheWrite": 0},
         "MiniMax M4": {"input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
     }
@@ -199,7 +204,7 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     # retention" per model): `0 days` is zero-retention, `30 days` and `Not
     # ZDR` are not. Free tiers are in both groups — never infer this from cost.
     retained = {
-        "Claude Haiku", "Muse Ember 1.1", "Muse Spark 1.3",
+        "Claude Haiku", "Muse Ember 1.1",
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash", "GLM 5.4",
@@ -260,8 +265,7 @@ def test_minimax_m4_matches_opencode_go_metadata(catalog, config):
 
 def test_muse_ember_11_matches_opencode_go_metadata(catalog, config):
     # Meta's efficient reasoning model, served on OpenCode Go ONLY through the
-    # Responses API (`recommended_api: responses`), so it uses the bridge prefix
-    # like Muse Spark 1.3.
+    # Responses API (`recommended_api: responses`), so it uses the bridge prefix.
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
     assert params["Muse Ember 1.1"]["model"] == "openai/responses/muse-ember-1.1"
     assert params["Muse Ember 1.1"]["api_base"] == "https://opencode.ai/zen/go/v1"
@@ -503,7 +507,7 @@ def test_json_never_exposes_litellm_params_or_raw_model_info(config):
 
 def test_config_model_names_are_the_catalog_ids(config):
     names = [m["model_name"] for m in config["model_list"]]
-    assert names == INVOCABLE_IDS + DEFAULT_CONTRACTS
+    assert names == INVOCABLE_IDS + ALIAS_ONLY_MODELS + DEFAULT_CONTRACTS
     for model in config["model_list"]:
         params = model["litellm_params"]
         assert "api_key" in params
@@ -519,12 +523,11 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["MiniMax M4"] == "openai/minimax-m4"
     # Kimi K3.1 Pro replaces Kimi K3 on the same OpenAI-compatible endpoint.
     assert params["Kimi K3.1 Pro"] == "openai/kimi-k3.1-pro"
-    # OpenCode Go serves Muse Spark only through /v1/responses: the
+    # OpenCode Go serves Muse Ember 1.1 only through /v1/responses: the
     # `responses/` prefix forces LiteLLM's bridge and avoids the
     # "Model does not support this protocol" error from chat/completions.
-    assert params["Muse Spark 1.3"] == "openai/responses/muse-spark-1.3-contributor"
-    # Muse Ember 1.1 is Responses-only as well.
     assert params["Muse Ember 1.1"] == "openai/responses/muse-ember-1.1"
+    assert "Muse Spark 1.3" not in params
     # Hy4 is served as a plain OpenAI-compatible chat/completions model.
     assert params["Hy4"] == "openai/hy4"
     # HungerG Free keeps its OpenCode Go slug as-is.
@@ -616,6 +619,40 @@ def test_gemini_models_route_through_the_expected_provider(config):
         assert "api_base" not in model
 
 
+def test_deepseek_flash_fast_is_alias_only_on_opencode_go(config):
+    models = {m["model_name"]: m for m in config["model_list"]}
+    assert "deepseek-v4.1-flash-fast" in models
+    model = models["deepseek-v4.1-flash-fast"]
+    assert model["litellm_params"]["model"] == "openai/deepseek-v4.1-flash-fast"
+    assert model["litellm_params"]["api_base"] == "https://opencode.ai/zen/go/v1"
+    assert model["litellm_params"]["api_key"] == "os.environ/OPENCODE_API_KEY"
+    assert model["model_info"]["user_invocable"] is False
+    # Only the router alias points at it; it never enters the user catalog.
+    assert _model_group_alias(config)["deepseek-flash-fast"]["model"] == (
+        "deepseek-v4.1-flash-fast"
+    )
+    public_ids = {m["id"] for m in build_catalog(copy.deepcopy(config))["models"]}
+    assert "deepseek-v4.1-flash-fast" not in public_ids
+
+    entry = build_entry(model)
+    assert entry["company"] == "deepseek"
+    assert entry["isDefault"] is False
+    assert entry["contextWindow"] == 400000
+    assert entry["maxTokens"] == 384000
+    assert entry["cost"] == {
+        "input": 0.3,
+        "output": 1.2,
+        "cacheRead": 0.006,
+        "cacheWrite": 0,
+    }
+    assert entry["reasoning"] is True
+    assert entry["thinkingLevels"] == ["off", "low", "high", "xhigh"]
+    assert entry["defaultThinkingLevel"] == "xhigh"
+    assert entry["supportedFiles"] == ["img"]
+    assert entry["supportedOutput"] == ["text"]
+    assert entry["zeroDataRetention"] is True
+
+
 def test_flash_default_routes_to_deepseek_flash_with_minimum_reasoning(config):
     params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
     flash = params["flash-default"]
@@ -682,6 +719,8 @@ def test_model_aliases_are_the_stable_family_tier_names(config):
     assert {alias: entry["model"] for alias, entry in aliases.items()} == MODEL_ALIASES
     # No Pro tier for Deepseek in the gateway: the alias must not exist.
     assert "deepseek-pro" not in aliases
+    # Muse Spark is retired: its stable alias now routes to Muse Ember.
+    assert aliases["meta-muse-spark"]["model"] == "Muse Ember 1.1"
 
 
 def test_model_aliases_are_hidden_router_items(config):

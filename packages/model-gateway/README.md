@@ -27,11 +27,12 @@ change between model versions (`router_settings.model_group_alias`; see
 | Alias | Canonical model |
 | :--- | :--- |
 | `deepseek-flash` | `Deepseek v4.1 Flash` |
+| `deepseek-flash-fast` | `deepseek-v4.1-flash-fast` (hidden, alias-only) |
 | `glm-flash` | `GLM 5.3 Flash` |
 | `glm-pro` | `GLM 5.4` |
 | `mimo-flash` | `MiMo V2.6 Flash` |
 | `mimo-pro` | `MiMo V2.6 Pro` |
-| `meta-muse-spark` | `Muse Spark 1.3` |
+| `meta-muse-spark` | `Muse Ember 1.1` (Muse Spark retired) |
 | `muse` | `Muse Ember 1.1` |
 
 - They are accepted as `model` in `/v1/chat/completions` and the rest of the LiteLLM
@@ -39,8 +40,9 @@ change between model versions (`router_settings.model_group_alias`; see
   `hidden: true` also excludes them from the native `/v1/models`.
 - A version bump is done by re-pointing the alias in `config.yaml`: the
   consumers that invoke the alias do not change.
-- There is no `deepseek-pro`: the Gateway does not declare a Pro tier for Deepseek
-  (only `deepseek-v4.1-flash`).
+- There is no `deepseek-pro`: the Gateway does not declare a Pro tier for Deepseek.
+  The Deepseek entries are `Deepseek v4.1 Flash` and the hidden alias-only Fast
+  target `deepseek-v4.1-flash-fast`.
 
 ## How to start it
 

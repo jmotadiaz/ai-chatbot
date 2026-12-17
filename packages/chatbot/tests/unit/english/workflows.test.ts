@@ -22,7 +22,7 @@ import { setupGatewayHarness } from "@/tests/helpers/gateway-harness";
  * Social unit tests of the public English Helper workflows at the Model Gateway
  * HTTP seam (ADR 0013): `correctGrammar`/`translate` are the real entry points
  * the routes call, classification goes through `inferenceKit.decide`, generation
- * through `inferenceKit.languageModel("flash-default")`, and MSW answers both
+ * through `inferenceKit.languageModel("deepseek-flash-fast")`, and MSW answers both
  * requests deterministically. No AI port, fake model or module mock.
  *
  * These tests pass with no gateway listening on `:4001`.
@@ -76,7 +76,7 @@ const useScenario = (
   });
 
 describe("correctGrammar over the Gateway HTTP seam", () => {
-  it("classifies through decision-default, then generates with flash-default and the static prompt", async () => {
+  it("classifies through decision-default, then generates with deepseek-flash-fast and the static prompt", async () => {
     const scenario = await useScenario(
       { audience: "executives", domain: "devops" },
       () => textReply(GRAMMAR_ANSWER),
@@ -100,7 +100,7 @@ describe("correctGrammar over the Gateway HTTP seam", () => {
     // ── Generation request: contract, static system prompt, classification in
     // the user prompt plus the delimited raw text and its instruction.
     const [body] = chatBodies(scenario);
-    expect(body!.model).toBe("flash-default");
+    expect(body!.model).toBe("deepseek-flash-fast");
     // Streaming object generation: the SDK sends structured json_schema output.
     expect(body!.stream).toBe(true);
     expect(body!.response_format).toMatchObject({
@@ -210,7 +210,7 @@ describe("correctGrammar over the Gateway HTTP seam", () => {
 });
 
 describe("translate over the Gateway HTTP seam", () => {
-  it("classifies direction + audience + domain, then generates with flash-default and the static prompt", async () => {
+  it("classifies direction + audience + domain, then generates with deepseek-flash-fast and the static prompt", async () => {
     const scenario = await useScenario(
       { direction: "en-to-es", audience: "executives", domain: "finance" },
       () => textReply("hola mundo"),
@@ -231,7 +231,7 @@ describe("translate over the Gateway HTTP seam", () => {
 
     // ── Generation request.
     const [body] = chatBodies(scenario);
-    expect(body!.model).toBe("flash-default");
+    expect(body!.model).toBe("deepseek-flash-fast");
     expect(systemContent(body!)).toBe(buildTranslateSystemPrompt());
     expect(systemContent(body!)).toContain(
       "expert Spanish⇄English translator",
