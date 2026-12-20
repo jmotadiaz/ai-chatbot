@@ -729,10 +729,19 @@ export function useCodingAgent({
     let cancelled = false;
     let retriedAfterCursorReset = false;
     let connecting = false;
+    // Marks the in-flight connect() call as interrupted before detachActiveRun()
+    // or abortRun(), because detachActiveRun() completes the RxJS stream without
+    // throwing AbortError.
+    let activeConnectInterrupted: (() => void) | null = null;
 
     const connect = async (cursor: SessionCursor, attempt = 0) => {
       if (cancelled || connecting) return;
       connecting = true;
+      let interrupted = false;
+      const markInterrupted = () => {
+        interrupted = true;
+      };
+      activeConnectInterrupted = markInterrupted;
       let reloadAfterCursorReset = false;
       const runId = crypto.randomUUID();
       writeClientTrace({
@@ -753,7 +762,19 @@ export function useCodingAgent({
           ],
           forwardedProps: { afterSeq: cursor.seq, epoch: cursor.epoch },
         });
-        writeClientTrace({ runId, sessionId, eventName: "client.connect.complete" });
+        if (cancelled || interrupted) {
+          writeClientTrace({
+            runId,
+            sessionId,
+            eventName: "client.connect.aborted",
+            payload: {
+              attempt,
+              reason: cancelled ? "unmounted" : "interrupted",
+            },
+          });
+        } else {
+          writeClientTrace({ runId, sessionId, eventName: "client.connect.complete" });
+        }
       } catch (err) {
         if (cancelled) return;
         if (isCursorResetError(err) && !retriedAfterCursorReset) {
@@ -800,6 +821,9 @@ export function useCodingAgent({
           }
         }
       } finally {
+        if (activeConnectInterrupted === markInterrupted) {
+          activeConnectInterrupted = null;
+        }
         connecting = false;
       }
       if (reloadAfterCursorReset && !cancelled) {
@@ -843,7 +867,10 @@ export function useCodingAgent({
           pendingQueues: pendingQueuesOf(snapshot.pending),
         }));
         if (snapshot.running && snapshot.cursor) {
-          await connect(snapshot.cursor);
+          // Do not await the full SSE stream here: callers (including the
+          // null-cursor branch of ensureConnected) need loadSnapshot() to
+          // settle once state is hydrated so `recovering` is released.
+          void connect(snapshot.cursor);
         }
       } catch (err) {
         if (cancelled) return;
@@ -896,6 +923,7 @@ export function useCodingAgent({
         }
         return;
       }
+      let shouldConnect = false;
       recovering = true;
       try {
         writeClientTrace({
@@ -904,12 +932,18 @@ export function useCodingAgent({
           eventName: "client.reconnect.trigger",
           payload: { reason },
         });
+        activeConnectInterrupted?.();
         await agent.detachActiveRun();
         if (cancelled) return;
         pendingOptimisticIdRef.current = null;
-        await connect(cursor);
+        shouldConnect = true;
       } finally {
+        // Release `recovering` before starting the new stream so a later
+        // pageshow/online/focus can still break out if this reconnect hangs.
         recovering = false;
+      }
+      if (shouldConnect && !cancelled) {
+        void connect(cursor);
       }
     };
 
@@ -923,6 +957,7 @@ export function useCodingAgent({
         eventName: "client.stream.cut",
         payload: { reason },
       });
+      activeConnectInterrupted?.();
       agent.abortRun();
     };
 
@@ -1094,6 +1129,7 @@ export function useCodingAgent({
       // from the return value and keeps its draft, exactly as with the queue
       // operations. The reason is already in the banner (`onRunFailed`).
       let accepted = true;
+      let runStarted = false;
       if (branchFromMessageId) {
         // Message Edit (ADR 0015): the abandoned branch disappears in the same
         // frame as the submit. The run's MESSAGES_SNAPSHOT is the authority on
@@ -1127,7 +1163,13 @@ export function useCodingAgent({
             forwardedProps: branchFromMessageId ? { branchFromMessageId } : {},
           },
           {
+            onRunStartedEvent: () => {
+              runStarted = true;
+            },
             onRunFailed: ({ error: err }) => {
+              if (!runStarted && !isAbortError(err)) {
+                shouldReconnectRef.current = false;
+              }
               writeClientTrace({
                 runId,
                 sessionId,
@@ -1153,6 +1195,9 @@ export function useCodingAgent({
         });
       } catch (err) {
         pendingOptimisticIdRef.current = null;
+        if (!runStarted && !isAbortError(err)) {
+          shouldReconnectRef.current = false;
+        }
         writeClientTrace({
           runId,
           sessionId,

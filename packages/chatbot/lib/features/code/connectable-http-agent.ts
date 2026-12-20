@@ -38,7 +38,15 @@ export class ConnectableHttpAgent extends AbstractAgent {
   }
 
   connect(input: RunAgentInput) {
-    return this.httpStream(this.connectUrl, input);
+    // The connect route resumes purely from the cursor (afterSeq + epoch);
+    // strip the transcript/state/tools that @ag-ui/client's prepareRunAgentInput
+    // attaches so reconnects stay small over slow or mobile uplinks.
+    return this.httpStream(this.connectUrl, {
+      ...input,
+      messages: [],
+      state: {},
+      tools: [],
+    });
   }
 
   abortRun(): void {

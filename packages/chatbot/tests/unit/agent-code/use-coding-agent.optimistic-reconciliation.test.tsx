@@ -359,7 +359,35 @@ describe("useCodingAgent optimistic reconciliation and renderKey stability", () 
       cursor: { epoch: "e1", seq: 2 },
       running: false,
     });
-    runHandler = () => new HttpResponse("worker error", { status: 500 });
+    let failStream!: () => void;
+    runHandler = () => {
+      // Simulate a mid-stream transport failure after RUN_STARTED so the
+      // session legitimately stays reconnectable while onRunFailed clears
+      // pendingOptimisticIdRef. (A pre-stream HTTP 500 clears
+      // shouldReconnectRef and does not reconnect on visibility:visible.)
+      const encoder = new TextEncoder();
+      let streamController!: ReadableStreamDefaultController<Uint8Array>;
+      failStream = () => {
+        // Malformed SSE frame triggers a real parse failure inside
+        // @ag-ui/client after RUN_STARTED (calling onRunFailed) without
+        // leaving an unhandled MSW ReadableStream controller rejection.
+        streamController.enqueue(encoder.encode("data: {not-valid-json\n\n"));
+        streamController.close();
+      };
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ type: "RUN_STARTED", threadId: "s1", runId: "r-fail" })}\n\n`,
+              ),
+            );
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
     connectHandler = () =>
       makeSseResponse([
         { type: "RUN_STARTED", threadId: "s1", runId: "c1" },
@@ -379,12 +407,16 @@ describe("useCodingAgent optimistic reconciliation and renderKey stability", () 
       expect(screen.getByTestId("message-ids").textContent).toBe("u1"),
     );
 
-    // Trigger a send that fails with HTTP 500 (runs onRunFailed + catch).
+    // Trigger a send that fails mid-stream after RUN_STARTED (runs onRunFailed + catch).
     await act(async () => {
       screen.getByTestId("send-normal").click();
     });
     await waitFor(() => {
       expect(screen.getByTestId("message-ids").textContent).toMatch(/optimistic-/);
+    });
+    await waitFor(() => expect(failStream).toBeDefined());
+    await act(async () => {
+      failStream();
     });
 
     // A later reconnect delivers a MESSAGES_SNAPSHOT ending in a user message.

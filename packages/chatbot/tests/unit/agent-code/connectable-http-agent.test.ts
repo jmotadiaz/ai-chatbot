@@ -15,6 +15,7 @@ const runUrl = "http://agent.test/api/run";
 const connectUrl = "http://agent.test/api/connect";
 let runBody: Record<string, unknown> | undefined;
 let runSignal: AbortSignal | undefined;
+let connectBody: Record<string, unknown> | undefined;
 let connectCount = 0;
 
 const server = setupMswServer(
@@ -25,7 +26,8 @@ const server = setupMswServer(
       JSON.stringify({ type: "RUN_FINISHED", threadId: "t1", runId: "r1" }),
     ]);
   }),
-  http.post(connectUrl, () => {
+  http.post(connectUrl, async ({ request }) => {
+    connectBody = (await request.json()) as Record<string, unknown>;
     connectCount += 1;
     return sseResponse([
       JSON.stringify({ type: "RUN_FINISHED", threadId: "t2", runId: "r2" }),
@@ -37,6 +39,7 @@ describe("ConnectableHttpAgent", () => {
   beforeEach(() => {
     runBody = undefined;
     runSignal = undefined;
+    connectBody = undefined;
     connectCount = 0;
   });
 
@@ -87,6 +90,38 @@ describe("ConnectableHttpAgent", () => {
     });
 
     expect(connectCount).toBe(1);
+  });
+
+  it("strips messages, state, and tools from connect() body while preserving cursor metadata", async () => {
+    const agent = new ConnectableHttpAgent({
+      runUrl,
+      connectUrl,
+      threadId: "t2",
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      agent
+        .connect({
+          threadId: "t2",
+          runId: "r2",
+          tools: [{ name: "bash", description: "run", parameters: {} }],
+          context: [{ description: "project", value: "p" }],
+          forwardedProps: { afterSeq: 42, epoch: "ep-1" },
+          state: { large: true },
+          messages: [{ id: "m1", role: "user", content: "big transcript" }],
+        })
+        .subscribe({ next: () => {}, error: reject, complete: () => resolve() });
+    });
+
+    expect(connectBody).toEqual({
+      threadId: "t2",
+      runId: "r2",
+      context: [{ description: "project", value: "p" }],
+      forwardedProps: { afterSeq: 42, epoch: "ep-1" },
+      messages: [],
+      state: {},
+      tools: [],
+    });
   });
 
   it("aborts the in-flight fetch's signal when abortRun() is called", async () => {

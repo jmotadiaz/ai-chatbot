@@ -106,6 +106,7 @@ interface CapturedRequest {
 let snapshotCallCount = 0;
 let runRequests: CapturedRequest[] = [];
 let connectRequests: CapturedRequest[] = [];
+let traceEvents: Array<{ runId: string; eventName: string; payload?: unknown }> = [];
 
 const server = setupMswServer(
   http.get(snapshotUrl, () => {
@@ -132,7 +133,16 @@ const server = setupMswServer(
       { type: "RUN_FINISHED", threadId: "s", runId: "connect-r" },
     ]);
   }),
-  http.post(traceUrl, () => new HttpResponse(null, { status: 204 })),
+  http.post(traceUrl, async ({ request }) => {
+    traceEvents.push(
+      (await request.json()) as {
+        runId: string;
+        eventName: string;
+        payload?: unknown;
+      },
+    );
+    return new HttpResponse(null, { status: 204 });
+  }),
 );
 
 function ThinkingLevelHarness({ level }: { level: "low" | null }) {
@@ -163,6 +173,7 @@ describe("useCodingAgent client lifecycle", () => {
     snapshotCallCount = 0;
     runRequests = [];
     connectRequests = [];
+    traceEvents = [];
   });
 
   afterEach(() => {
@@ -881,5 +892,158 @@ describe("useCodingAgent client lifecycle", () => {
     });
 
     await waitFor(() => expect(connectRequests).toHaveLength(2));
+  });
+
+  it("clears shouldReconnectRef when sendMessage fails before RUN_STARTED", async () => {
+    server.use(
+      http.get(snapshotUrl, () => {
+        snapshotCallCount += 1;
+        return HttpResponse.json({
+          messages: [],
+          cursor: { epoch: "e", seq: 42 },
+          running: false,
+        });
+      }),
+      http.post(runUrl, () => HttpResponse.error()),
+    );
+
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    });
+
+    render(<Harness />);
+    await waitFor(() => expect(snapshotCallCount).toBe(1));
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("send"));
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("error").textContent).toBe("Failed to fetch"),
+    );
+
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(connectRequests).toHaveLength(0);
+  });
+
+  it("traces client.connect.aborted instead of complete when detachActiveRun interrupts connect", async () => {
+    server.use(
+      http.get(snapshotUrl, () => {
+        snapshotCallCount += 1;
+        return HttpResponse.json({
+          messages: [],
+          cursor: { epoch: "e", seq: 5 },
+          running: true,
+        });
+      }),
+      http.post(connectUrl, async ({ request }) => {
+        connectRequests.push({
+          body: (await request.json()) as Record<string, unknown>,
+          signal: request.signal,
+        });
+        if (connectRequests.length === 1) {
+          return makeHangingSseResponse(
+            [{ type: "RUN_STARTED", threadId: "s", runId: "r1" }],
+            request.signal,
+          );
+        }
+        return makeSseResponse([
+          { type: "RUN_STARTED", threadId: "s", runId: "r2" },
+          { type: "RUN_FINISHED", threadId: "s", runId: "r2" },
+        ]);
+      }),
+    );
+
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    });
+
+    render(<Harness />);
+    await waitFor(() => expect(connectRequests).toHaveLength(1));
+
+    await act(async () => {
+      fireEvent(window, new Event("pageshow"));
+    });
+
+    await waitFor(() => expect(connectRequests).toHaveLength(2));
+    await waitFor(() =>
+      expect(
+        traceEvents.some((e) => e.eventName === "client.connect.aborted"),
+      ).toBe(true),
+    );
+    const firstConnectRunId = connectRequests[0]!.body.runId as string;
+    const firstConnectEvents = traceEvents
+      .filter((e) => e.runId === firstConnectRunId)
+      .map((e) => e.eventName);
+    expect(firstConnectEvents).toContain("client.connect.aborted");
+    expect(firstConnectEvents).not.toContain("client.connect.complete");
+  });
+
+  it("allows a subsequent pageshow to interrupt a reconnected stream (recovering does not stay latched)", async () => {
+    server.use(
+      http.get(snapshotUrl, () => {
+        snapshotCallCount += 1;
+        return HttpResponse.json({
+          messages: [],
+          cursor: { epoch: "e", seq: 5 },
+          running: true,
+        });
+      }),
+      http.post(connectUrl, async ({ request }) => {
+        connectRequests.push({
+          body: (await request.json()) as Record<string, unknown>,
+          signal: request.signal,
+        });
+        if (connectRequests.length <= 2) {
+          return makeHangingSseResponse(
+            [{ type: "RUN_STARTED", threadId: "s", runId: `r${connectRequests.length}` }],
+            request.signal,
+          );
+        }
+        return makeSseResponse([
+          { type: "RUN_STARTED", threadId: "s", runId: "r3" },
+          { type: "RUN_FINISHED", threadId: "s", runId: "r3" },
+        ]);
+      }),
+    );
+
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    });
+
+    render(<Harness />);
+    await waitFor(() => expect(connectRequests).toHaveLength(1));
+
+    // First pageshow replaces the initial snapshot connect (#1 -> #2).
+    await act(async () => {
+      fireEvent(window, new Event("pageshow"));
+    });
+    await waitFor(() => expect(connectRequests).toHaveLength(2));
+
+    // Second pageshow must still be able to replace the reconnected stream (#2 -> #3).
+    await act(async () => {
+      fireEvent(window, new Event("pageshow"));
+    });
+    await waitFor(() => expect(connectRequests).toHaveLength(3));
+
+    const secondConnectRunId = connectRequests[1]!.body.runId as string;
+    await waitFor(() =>
+      expect(
+        traceEvents.some(
+          (e) => e.runId === secondConnectRunId && e.eventName === "client.connect.aborted",
+        ),
+      ).toBe(true),
+    );
+    const secondConnectEvents = traceEvents
+      .filter((e) => e.runId === secondConnectRunId)
+      .map((e) => e.eventName);
+    expect(secondConnectEvents).not.toContain("client.connect.complete");
   });
 });
