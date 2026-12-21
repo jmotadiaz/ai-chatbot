@@ -12,9 +12,9 @@ import registerCommitAttributionExtension, {
 
 describe("commit-attribution extension", () => {
   it("builds prompt with given model name", () => {
-    const prompt = buildCommitAttributionPrompt("Gemini 4 Carbon");
+    const prompt = buildCommitAttributionPrompt("Gemini Helium");
     expect(prompt).toContain("## Commit Attribution");
-    expect(prompt).toContain("Co-Authored-By: Gemini 4 Carbon");
+    expect(prompt).toContain("Co-Authored-By: Gemini Helium");
     expect(prompt).not.toContain("<");
   });
 
