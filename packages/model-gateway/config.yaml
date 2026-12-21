@@ -69,7 +69,7 @@ router_settings:
       hidden: true
 
 model_list:
-  # ---------- 20 user_invocable: true models (model selector) --------------
+  # ---------- 19 user_invocable: true models (model selector) --------------
   #
   # `context_window` is the EFFECTIVE budget our clients get, not the window the
   # provider advertises. Consumers (Pi in the coding-agent, the chatbot
@@ -169,76 +169,10 @@ model_list:
       default_top_p: null
       default_top_k: null
 
-  # Gemini 4 Carbon — Google AI Studio (Google Generative AI key), no api_base:
-  # LiteLLM's `gemini/` provider talks to the default Generative Language API.
-  # The AI Studio tier inherits the 160k effective window (Tier 1: 2M input TPM
-  # shared by the Gemini models) and the img/pdf inputs; not zero-retention in
-  # this Gateway's accounting.
-  # Costs are a placeholder at Gemini Pro rates: confirm them against the AI
-  # Studio price sheet before trusting the picker's numbers.
-  - model_name: Gemini 4 Carbon
-    litellm_params:
-      model: gemini/gemini-4-carbon
-      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: google
-      context_window: 160000
-      max_output_tokens: 65536
-      input_cost_per_token: 1.25e-6
-      output_cost_per_token: 1.0e-5
-      cache_read_input_token_cost: 1.25e-7
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: ["low", "medium", "high"]
-      default_thinking_level: "high"
-      supported_files: [img, pdf]
-      supported_output: [text]
-      zero_data_retention: false
-      # The provider does not imply a temperature default, so it stays null
-      # instead of guessing a sampling default.
-      default_temperature: null
-      default_top_p: null
-      default_top_k: null
-
-  # Gemini 4 Hydrogen — Google AI Studio (Google Generative AI key), no api_base:
-  # LiteLLM's `gemini/` provider talks to the default Generative Language API.
-  # The AI Studio tier inherits the 160k effective window (Tier 1: 2M input TPM
-  # shared by the Gemini models) and the img/pdf inputs; not zero-retention in
-  # this Gateway's accounting.
-  # Costs are a placeholder at Gemini Pro rates: confirm them against the AI
-  # Studio price sheet before trusting the picker's numbers.
-  - model_name: Gemini 4 Hydrogen
-    litellm_params:
-      model: gemini/gemini-4-hydrogen
-      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: google
-      context_window: 160000
-      max_output_tokens: 65536
-      input_cost_per_token: 1.25e-6
-      output_cost_per_token: 1.0e-5
-      cache_read_input_token_cost: 1.25e-7
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: ["low", "medium", "high"]
-      default_thinking_level: "high"
-      supported_files: [img, pdf]
-      supported_output: [text]
-      zero_data_retention: false
-      # The provider does not imply a temperature default, so it stays null
-      # instead of guessing a sampling default.
-      default_temperature: null
-      default_top_p: null
-      default_top_k: null
-
   # Gemini 4 Neon — Google AI Studio (Google Generative AI key), no api_base:
   # LiteLLM's `gemini/` provider talks to the default Generative Language API.
   # Same 160k effective window (Tier 1: 2M input TPM shared by the Gemini
-  # models) and img/pdf inputs as Carbon and Hydrogen; not zero-retention in
+  # models) and img/pdf inputs as Helium; not zero-retention in
   # this Gateway's accounting.
   # Costs are a placeholder at Gemini Pro rates: confirm them against the AI
   # Studio price sheet before trusting the picker's numbers.
@@ -258,6 +192,44 @@ model_list:
       cache_creation_input_token_cost: 0
       reasoning: true
       thinking_levels: ["low", "medium", "high"]
+      default_thinking_level: "high"
+      supported_files: [img, pdf]
+      supported_output: [text]
+      zero_data_retention: false
+      # The provider does not imply a temperature default, so it stays null
+      # instead of guessing a sampling default.
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # Gemini Helium — Google AI Studio (Google Generative AI key), no api_base:
+  # LiteLLM's `gemini/` provider talks to the default Generative Language API.
+  # It succeeds the Gemini 4 family, but without the `4` in the slug.
+  # AI Studio model page (2026-12): 1M unified context window, inputs text +
+  # image + video + audio + documents (the schema only carries img/pdf, so
+  # video and audio are recorded here and not published), output text, and
+  # five thinking levels (minimal/low/medium/high/xhigh, default high). The
+  # 160k effective window and non-zero-retention are the AI Studio tier's, like
+  # Neon's. Standard paid pricing $1.50 input / $7.50 output / $0.075 cache
+  # read per million; implicit caching only, so no cache-write charge.
+  # `max_output_tokens` is the 65,536 default per request the page declares
+  # (the unified 1M window is shared with the input).
+  - model_name: Gemini Helium
+    litellm_params:
+      model: gemini/gemini-helium
+      api_key: os.environ/GOOGLE_GENERATIVE_AI_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: google
+      context_window: 160000
+      max_output_tokens: 65536
+      input_cost_per_token: 1.5e-6
+      output_cost_per_token: 7.5e-6
+      cache_read_input_token_cost: 7.5e-8
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["minimal", "low", "medium", "high", "xhigh"]
       default_thinking_level: "high"
       supported_files: [img, pdf]
       supported_output: [text]
@@ -622,7 +594,7 @@ model_list:
       cache_creation_input_token_cost: 0
       reasoning: true
       thinking_levels: ["minimal", "low", "medium", "high", "xhigh", "max"]
-      default_thinking_level: "high"
+      default_thinking_level: "max"
       supported_files: [img, pdf]
       supported_output: [text]
       zero_data_retention: false

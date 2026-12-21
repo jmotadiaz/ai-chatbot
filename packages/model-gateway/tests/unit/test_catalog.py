@@ -26,9 +26,8 @@ CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 INVOCABLE_IDS = [
     "Deepseek v4.1 Flash",
     "Claude Haiku",
-    "Gemini 4 Carbon",
-    "Gemini 4 Hydrogen",
     "Gemini 4 Neon",
+    "Gemini Helium",
     "GLM 5.3",
     "GLM 5.3 Flash",
     "GLM 5.4",
@@ -109,7 +108,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_20_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_19_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -279,7 +278,7 @@ def test_muse_ember_11_matches_opencode_go_metadata(catalog, config):
     assert model["reasoning"] is True
     # Provider efforts minimal/low/medium/high/xhigh/max, all valid upstream.
     assert model["thinkingLevels"] == ["minimal", "low", "medium", "high", "xhigh", "max"]
-    assert model["defaultThinkingLevel"] == "high"
+    assert model["defaultThinkingLevel"] == "max"
     # Text + image + video + pdf input: the schema only carries img/pdf.
     assert model["supportedFiles"] == ["img", "pdf"]
     assert model["supportedOutput"] == ["text"]
@@ -445,20 +444,33 @@ def test_qwen4_max_matches_opencode_go_metadata(catalog):
     }
 
 
-def test_gemini_4_carbon_is_a_user_invocable_ai_studio_model(catalog):
-    model = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Carbon")
+def test_gemini_helium_is_a_user_invocable_ai_studio_model(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "Gemini Helium")
     assert model["company"] == "google"
     assert model["isDefault"] is False
     # AI Studio tier: the same 160k effective budget as the other Gemini models.
     assert model["contextWindow"] == 160000
     assert model["maxTokens"] == 65536
     assert model["reasoning"] is True
-    assert model["thinkingLevels"] == ["low", "medium", "high"]
+    # Five thinking levels upstream (minimal..xhigh); `high` is the default.
+    assert model["thinkingLevels"] == ["minimal", "low", "medium", "high", "xhigh"]
     assert model["defaultThinkingLevel"] == "high"
+    # Text + image + video + audio + documents upstream; the schema only
+    # carries img/pdf.
     assert model["supportedFiles"] == ["img", "pdf"]
     assert model["supportedOutput"] == ["text"]
     # AI Studio is not zero-retention in this Gateway's accounting.
     assert model["zeroDataRetention"] is False
+    # Standard paid rates: $1.50 input / $7.50 output / $0.075 cache read.
+    assert model["cost"] == {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.075,
+        "cacheWrite": 0,
+    }
+    assert model["temperature"] is None
+    assert model["topP"] is None
+    assert model["topK"] is None
 
 
 def test_gemini_4_neon_is_a_user_invocable_ai_studio_model(catalog):
@@ -481,8 +493,8 @@ def test_gemini_4_neon_is_a_user_invocable_ai_studio_model(catalog):
 def test_thinking_levels_derived_and_defaults_supported(catalog):
     hy4 = next(m for m in catalog["models"] if m["id"] == "Hy4")
     assert hy4["thinkingLevels"] == ["off", "high"]
-    gemini = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Carbon")
-    assert gemini["thinkingLevels"] == ["low", "medium", "high"]
+    gemini = next(m for m in catalog["models"] if m["id"] == "Gemini Helium")
+    assert gemini["thinkingLevels"] == ["minimal", "low", "medium", "high", "xhigh"]
     for model in catalog["models"]:
         if model["defaultThinkingLevel"] is not None:
             assert model["defaultThinkingLevel"] in model["thinkingLevels"], model["id"]
@@ -607,12 +619,12 @@ def test_gemini_models_route_through_the_expected_provider(config):
     assert image["model"] == "gemini/gemini-3.1-flash-lite-image"
     assert image["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
     assert "api_base" not in image
-    # Gemini 4 Carbon, Hydrogen and Neon go to Google AI Studio: the `gemini/`
+    # Gemini 4 Neon and Gemini Helium go to Google AI Studio: the `gemini/`
     # provider with the Google Generative AI key and no custom api_base, so
-    # the slugs resolve through the Generative Language API directly.
-    for name, slug in (("Gemini 4 Carbon", "gemini-4-carbon"),
-                       ("Gemini 4 Hydrogen", "gemini-4-hydrogen"),
-                       ("Gemini 4 Neon", "gemini-4-neon")):
+    # the slugs resolve through the Generative Language API directly. Helium
+    # drops the `4` from its slug (`gemini-helium`, not `gemini-4-helium`).
+    for name, slug in (("Gemini 4 Neon", "gemini-4-neon"),
+                       ("Gemini Helium", "gemini-helium")):
         model = params[name]
         assert model["model"] == f"gemini/{slug}"
         assert model["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
