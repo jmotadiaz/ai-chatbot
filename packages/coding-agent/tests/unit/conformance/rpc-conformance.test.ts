@@ -120,7 +120,7 @@ function seedBusySession(sessionId: string) {
   const followUpMessages = ["first instruction"];
   const session = {
     isStreaming: true,
-    followUp: vi.fn(async () => {}),
+    followUp: vi.fn(async () => "queued" as const),
     getSteeringMessages: () => [],
     getFollowUpMessages: () => [...followUpMessages],
   };
@@ -376,5 +376,62 @@ describe("conformance: the transport never frames a failure as a success", () =>
     expect(rejected.status).toBe(409);
     expect(healthy.status).toBe(200);
     expect(await healthy.json()).toMatchObject({ id: 2, result: { running: false } });
+  });
+});
+
+describe("conformance: getSessionSnapshot carries JSON-serializable turnFiles", () => {
+  it("projects persisted custom(turn_files) entries over real HTTP through WorkerClient", async () => {
+    const branch = [
+      {
+        type: "message",
+        id: "e-u1",
+        parentId: null,
+        message: { role: "user", content: "edit app", messageId: "pk-u1" },
+      },
+      {
+        type: "message",
+        id: "e-a1",
+        parentId: "e-u1",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Updated app.ts" }],
+          messageId: "pk-a1",
+        },
+      },
+      {
+        type: "custom",
+        id: "e-tf1",
+        parentId: "e-a1",
+        customType: "turn_files",
+        data: {
+          runId: "r-1",
+          assistantMessageId: "pk-a1",
+          files: [{ path: "src/app.ts", status: "modified" }],
+        },
+      },
+    ];
+    workspace.getSessionRegistry().set("snap-turn-files", {
+      sessionId: "snap-turn-files",
+      project: "p",
+      runtime: {
+        session: {
+          messages: [],
+          isStreaming: false,
+          sessionManager: { getBranch: () => branch },
+        },
+      } as never,
+      eventLog: new SessionEventLog(),
+    } as never);
+
+    const client = new WorkerClient(baseUrl);
+    const snapshot = await client.getSessionSnapshot({ sessionId: "snap-turn-files" });
+    expect(snapshot.turnFiles).toEqual({
+      "pk-a1": [{ path: "src/app.ts", status: "modified" }],
+    });
+    expect(snapshot.messages.map((m) => m.id)).toEqual(["pk-u1", "pk-a1"]);
+
+    // Unknown session degrades cleanly with empty turnFiles record (matching DEFAULT_SNAPSHOT).
+    const missing = await client.getSessionSnapshot({ sessionId: "unknown-session" });
+    expect(missing.turnFiles).toEqual({});
   });
 });

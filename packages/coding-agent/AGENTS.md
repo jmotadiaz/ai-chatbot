@@ -24,6 +24,62 @@ explicitly downstream, and tests build their own workspace and inject it into
 root `eslint.config.mjs` forbids `new CodingAgentWorkspace` in `src/` outside the
 factory file; `tests/**` is outside the rule.
 
+## Message identity, transcript projection and Turn files (ADR 0019)
+
+The Pi JSONL tree is treated as an append-only message database whose rows carry
+Worker-minted immutable primary keys (`message.messageId: string`):
+
+- **Persistence gate (`src/session/message-identity.ts`):** all production
+  `SessionManager` instances go through `createSessionManager()` /
+  `openSessionManager()`, which call `attachMessageIdentityGate()`. On `open()`,
+  the gate seeds a per-session `Set<string>` via `readPersistedMessageId(entry)`
+  (`messageId ?? clientMessageId ?? entry.id`, tolerating legacy duplicate
+  `clientMessageId`s on disk). On `appendMessage()`, it enforces `NOT NULL`
+  (assigning `crypto.randomUUID()` when missing, logging
+  `session.message_id_missing_at_persist` only for core roles
+  `user`/`assistant`/`toolResult` and stamping `system`/`bashExecution`/custom
+  roles silently) and fail-fast `UNIQUE` (`session.duplicate_message_id_at_persist`
+  + `throw` before touching memory or JSONL).
+- **Per-session coordinator (`SessionMessageIdentity`):** created 1:1 with each
+  gated `SessionManager` via a private `WeakMap` (`getSessionMessageIdentity()`,
+  no process-global state). Shared by `<inline:message-identity>`,
+  `TurnCollector`, and `PiToAguiTranslator` (`TranslatorContext.identity` /
+  `MessageIdentityPort`). `TurnCollector.stop()` calls `identity.resetTurn()` so
+  failed/aborted Turns never leak in-flight ids.
+- **Unconditional identity extension (`src/extensions/message-identity/index.ts`):**
+  registered as `<inline:message-identity>` unconditionally inside
+  `makeCreateRuntime()` (`src/runtime/runtime-factory.ts`) — separate from the
+  five workspace-capturing factories in `src/workspace/extension-factories.ts` —
+  so parent sessions, disk reloads, Subagents, and standalone `SessionRegistry`
+  tests all stamp `messageId` in `message_start`/`message_end` before
+  `session.subscribe` and `appendMessage()`.
+- **Single-pass active-branch projection (`src/agui/branch-transcript-projector.ts`):**
+  sole owner of `sessionManager.getBranch()` reads (root → leaf order).
+  `projectBranchTranscript()` walks the active branch once to produce AG-UI
+  `messages`, `userEntriesById`, and `turnFiles`; `findUserEntryById()`,
+  `countBranchMessages()`, and `findSubagentSessionIdInBranch()` share the same
+  module. Reading ids is pure (`readPersistedMessageId(entry)`) — no `IdDeduper`
+  and no timestamp/`toolCallId` derivation (`src/agui/message-ids.ts` retains
+  only `reasoningMessageId(assistantId)` for the 1:1 `${assistantId}-reason`
+  thinking projection). `AguiEvent` (`src/agui/agui-event.ts`) is strictly
+  `KnownAguiEvent`.
+- **Pure prompt assembly (`src/session/prompt-assembler.ts`):**
+  `PromptAssembler`, `expandLeadingSkillCommands()`, and `prepareClientPrompt()`
+  own `/skill:` expansion and attachment inlining with an injectable
+  `readSkillFile` reader for disk-free unit testing.
+- **Deferred finalization, one-way latch, and persisted `turn-files`
+  (`src/session/turn-collector.ts`):** `TurnCollector` defers finalization until
+  `runtime.session.prompt()` settles (safe across Pi `1.10.0`'s
+  `_handlePostAgentRun()` overflow-compaction retries), verifies the
+  live↔persisted `messageId` post-condition on Turn close, and uses
+  `createTurnFinalizer()` as a true one-way latch (`finalizeStarted` is never
+  reset on `catch`). When a Turn has changed files and a renderable `assistant`
+  message produced in the current Turn, it persists
+  `sessionManager.appendCustomEntry("turn_files", { runId, assistantMessageId, files })`
+  and emits `FILES_CHANGED_EVENT` with the same `assistantMessageId`.
+  `SessionSnapshot.turnFiles` exposes active-branch `turn-files` to the Chatbot
+  (replacing `localStorage`).
+
 ## Environments and scripts
 
 Configuration does NOT use `.env.*` files or environment-variable selectors (ADR
@@ -136,16 +192,20 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | `src/index.ts` | Internal type definitions shared by the worker's own modules (imported relatively; **not** a public entry point) |
 | `src/workspace/coding-agent-workspace.ts` | Boot-time instance: frozen config, catalog, ModelRuntime, private session registry, RPC handlers and Subagent dispatch (ADR 0017) |
 | `src/workspace/create-coding-agent-workspace.ts` | The only place that constructs the workspace |
-| `src/workspace/extension-factories.ts` | Named in-process factories for the five first-party extensions, capturing the workspace (ADR 0017, ticket 02) |
-| `src/extensions/` | Implementations of the five first-party extensions, imported by the factories; `extensions/` holds compatibility re-export entrypoints |
-| `src/turn-runner.ts` | Turn orchestration: prompt runs, live/reconnect event streaming, cancel |
-| `src/pi-to-agui-translator.ts` | Pi events → AG-UI protocol events |
-| `src/event-log.ts` | In-memory event log with pub/sub; `replayAfter(cursor)` is the reconnect seam (prelude + compaction) |
-| `src/replay-compaction.ts` | Merges consecutive streaming deltas (chunks/args) before reconnect replay |
+| `src/workspace/extension-factories.ts` | Named in-process factories for the five workspace-capturing first-party extensions (ADR 0017, ticket 02) |
+| `src/extensions/` | Implementations of the first-party extensions (`artifacts`, `codegraph`, `commit-attribution`, `rtk`, `subagent`, plus `message-identity`); `extensions/` holds compatibility re-export entrypoints for the five workspace-capturing extensions |
+| `src/extensions/message-identity/index.ts` | First-party `<inline:message-identity>` extension registered unconditionally in `makeCreateRuntime()` (`src/runtime/runtime-factory.ts`) to stamp persistent `messageId`s (ADR 0019) |
+| `src/session/message-identity.ts` | `createSessionManager()` / `openSessionManager()`, `attachMessageIdentityGate()` (`NOT NULL` + fail-fast `UNIQUE`), per-session `SessionMessageIdentity` (`WeakMap`), and `readPersistedMessageId()` (ADR 0019) |
+| `src/session/prompt-assembler.ts` | Pure `PromptAssembler` (`/skill:` expansion + attachment inlining with injectable `readSkillFile`) |
+| `src/session/turn-runner.ts` | Turn orchestration: prompt runs, Message Edit rewind (`findUserEntryById` + native Pi `1.10.0` `navigateTree`), queued `followUp`/`steer` (`QueuedInputDisposition`), live/reconnect streaming, cancel |
+| `src/session/turn-collector.ts` | One per-turn collector for parent Turns and Subagent runs: Pi events → AG-UI → event log, deferred finalization with `createTurnFinalizer()` one-way latch, live↔persisted identity post-condition, and `custom("turn_files")` persistence |
+| `src/agui/branch-transcript-projector.ts` | Single-pass active-branch (`getBranch()`, root → leaf) projector: AG-UI `messages`, `userEntriesById`, `turnFiles`, plus `findUserEntryById()`, `countBranchMessages()`, and `findSubagentSessionIdInBranch()` (ADR 0019) |
+| `src/agui/pi-to-agui-translator.ts` | Pi events → AG-UI protocol events, reading ids from `TranslatorContext.identity` (`MessageIdentityPort`) without timestamp/deduper derivation |
+| `src/agui/event-log.ts` | In-memory event log with pub/sub; `replayAfter(cursor)` is the reconnect seam (prelude + compaction) |
+| `src/agui/replay-compaction.ts` | Merges consecutive streaming deltas (chunks/args) before reconnect replay |
 | `src/transports/http.ts` | HTTP server with the `/rpc` POST endpoint (the only route) |
 | `src/artifacts/artifacts.ts` | Publishing HTML artifacts to `<root>/<project>/<name>/index.html` and the Chatbot view path |
 | `src/runtime/pi-packages.ts` | External Pi package extension paths + skills discovery |
-| `src/session/turn-collector.ts` | One per-turn collector for parent Turns and Subagent runs: Pi events → AG-UI → the session's event log, including the terminal envelope |
 | `skills/` | Standalone built-in skills (`<skill>/SKILL.md`) without TypeScript entrypoints |
 | `extensions/commit-attribution/` | First-party extension: injects model-specific Co-Authored-By attribution into the system prompt |
 | `extensions/subagent/` | First-party `subagent` tool (thin shell over the injected `CodingAgentWorkspace.runSubagent`) |
@@ -154,9 +214,11 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (`grep`/`find` -> `rtk pipe`) |
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
 
-The `extensions/<name>/` rows above are compatibility re-exports; the implementations
-and their named factories live in `src/extensions/` and
-`src/workspace/extension-factories.ts`.
+The `extensions/<name>/` rows above are compatibility re-exports for the five
+workspace-capturing extensions; all first-party implementations live in
+`src/extensions/`, with the five workspace-capturing factories in
+`src/workspace/extension-factories.ts` and `<inline:message-identity>` registered
+unconditionally in `src/runtime/runtime-factory.ts`.
 
 ## Public surface (`package.json` `exports`)
 
@@ -216,23 +278,56 @@ Standalone Agent Skills live under `skills/<name>/SKILL.md` (e.g. `skills/writin
 
 ## First-Party Extensions
 
-The five first-party extensions are implemented in `src/extensions/<name>/index.ts`
-(the `extensions/<name>/index.ts` files are compatibility re-exports for direct
-callers, never handed to jiti). They are registered as **named
-`extensionFactories`** (Pi's `InlineExtension` form) by
-`src/workspace/extension-factories.ts`, built once at boot around the
-`CodingAgentWorkspace` (ADR 0017, ticket 02). Keeping their implementations under
-`src` preserves the compiled worker entrypoint `dist/transports/http.js`. Pi calls each closure in the worker's own
-module graph, so they show up as `<inline:artifacts>`, `<inline:codegraph>`,
-`<inline:commit-attribution>`, `<inline:rtk>` and `<inline:subagent>` at startup and
-receive paths, the synced catalog and `runSubagent` by injection — no jiti second
-universe, no `globalThis` bridge and no config overrides. External Pi packages
-deliberately keep `resourceLoaderOptions.additionalExtensionPaths` (jiti). `pi install`
-is not used because it modifies machine-wide Pi settings.
+First-party extensions are implemented in `src/extensions/<name>/index.ts` and
+loaded as **named `extensionFactories`** (Pi's `InlineExtension` form) inside the
+worker's own module graph — no jiti second universe, no `globalThis` bridge, and
+no config overrides:
 
-`selectExtensionFactories()` assembles the list per session because the SDK builds a
-fresh resource loader for every session: `includeSubagentExtension: false` drops the
-`subagent` factory for child sessions.
+- **Five workspace-capturing extensions** (`<inline:artifacts>`,
+  `<inline:codegraph>`, `<inline:commit-attribution>`, `<inline:rtk>`,
+  `<inline:subagent>`): built once at boot around `CodingAgentWorkspace` in
+  `src/workspace/extension-factories.ts` (ADR 0017, ticket 02), receiving paths,
+  the synced catalog, and `runSubagent` by closure injection. Their
+  `extensions/<name>/index.ts` files are compatibility re-exports for direct
+  callers, never handed to jiti.
+- **Unconditional runtime extension** (`<inline:message-identity>`,
+  `src/extensions/message-identity/index.ts`, ADR 0019): needs no workspace
+  capture — it resolves `getSessionMessageIdentity(ctx.sessionManager)` per hook
+  — and is registered **unconditionally in `makeCreateRuntime()`**
+  (`src/runtime/runtime-factory.ts`) so parent sessions, disk reloads, Subagents,
+  and standalone `SessionRegistry` tests all stamp persistent `messageId`s.
+
+Keeping all implementations under `src` preserves the compiled worker entrypoint
+`dist/transports/http.js`. External Pi packages deliberately keep
+`resourceLoaderOptions.additionalExtensionPaths` (jiti). `pi install` is not used
+because it modifies machine-wide Pi settings.
+
+`selectExtensionFactories()` assembles the workspace-capturing subset per session
+because the SDK builds a fresh resource loader for every session:
+`includeSubagentExtension: false` drops the `subagent` factory for child sessions,
+while `<inline:message-identity>` is always included.
+
+### Message Identity (`src/extensions/message-identity/`)
+
+First-party Pi extension (`<inline:message-identity>`, ADR 0019) that stamps
+Worker-minted immutable `messageId`s on `user`, `assistant`, and `toolResult`
+messages before `session.subscribe` listeners and `sessionManager.appendMessage()`
+run:
+
+- **Loading:** registered unconditionally by `makeCreateRuntime()` in
+  `src/runtime/runtime-factory.ts` (not via `extension-factories.ts`), covering
+  parent sessions, disk reloads, Subagents, and standalone `SessionRegistry`
+  test harnesses without duplicating entries if a caller passes factories.
+- **Hooks:** resolves `getSessionMessageIdentity(ctx.sessionManager)` on
+  `message_start` and `message_end`. Stamps `promptUserId` + `clientPromptText`
+  (or a fresh UUID for mid-Turn queued `Pending Message`/`Steering` deliveries)
+  in place on `user` messages, coordinates per-attempt `activeAssistantId` across
+  `message_start`/`message_end` (replacing `finalMessage` before persistence),
+  and stamps `toolResult` messages with the id previously minted in
+  `tool_execution_end` (keyed on Pi's real `toolCallId`).
+- **Tests:** `tests/unit/extensions/message-identity-extension.test.ts`,
+  `tests/unit/sessions/message-identity-gate.test.ts`, and
+  `tests/unit/sessions/message-identity-roundtrip.test.ts`.
 
 ### Subagent (`extensions/subagent/`)
 

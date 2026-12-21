@@ -4,6 +4,10 @@ status: accepted
 
 # Message Edit rewinds the Coding Agent Session in place
 
+> **Amended by [ADR 0019](./0019-coding-agent-message-identity-and-session-turn-files.md):** see the
+> update note at the bottom for changes to edited-message identity, target lookup, and `turn-files`
+> persistence.
+
 ## Context
 
 A Coding Agent Session is a Pi session: an append-only tree of entries in a JSONL file, where
@@ -90,3 +94,23 @@ start, so restoring it would discard any manual edit the user made afterwards on
 - **Shared components gain an optional hook, not a new behaviour**: `UserMessage` takes an
   optional `onEdit` and `CopyBlock` an actions slot, both used only by the Coding Agent UI; the
   normal Chat keeps rendering exactly what it rendered before.
+
+## Update (2026-12-17, ADR 0019)
+
+Preserving the historical decision above as written, [ADR 0019](./0019-coding-agent-message-identity-and-session-turn-files.md)
+supersedes three implementation details of Message Edit:
+
+- **Edited messages always receive a fresh Worker-minted primary key (`messageId`)**: the client
+  sends an ephemeral local id (`optimistic-<uuid>`) and never reuses `branchFromMessageId`, so the
+  abandoned entry and the replacement entry on the new branch never share an id.
+- **Target resolution uses `BranchTranscriptProjector`**: `findUserEntryById()` walks
+  `sessionManager.getBranch()` (which Pi returns in root → leaf order) matching
+  `readPersistedMessageId(entry)` (`messageId ?? clientMessageId ?? entry.id`) without timestamp
+  derivation or `IdDeduper`. With `@earendil-works/pi-coding-agent@1.10.0`, `navigateTree` also
+  handles leaf user messages natively (including the session's first user message), removing the
+  manual `resetLeaf()` / `branch()` leaf workaround.
+- **`turn-files` no longer live in `localStorage`**: changed files are persisted as
+  `custom("turn_files")` entries on Pi's active branch and projected into `SessionSnapshot.turnFiles`.
+  When `navigateTree` leaves behind an Abandoned Branch, its `turn-files` drop out of `getBranch()`
+  automatically (with in-memory pruning on `MESSAGES_SNAPSHOT` in the client), eliminating
+  `localStorage` and manual `displaced.turnFiles` bookkeeping.

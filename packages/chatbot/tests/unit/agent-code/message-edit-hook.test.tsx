@@ -32,27 +32,36 @@ const runUrl = "*/api/agent/code";
 
 let runRequests: Array<Record<string, unknown>> = [];
 let snapshotCalls = 0;
+let snapshotTurnFiles: Record<string, Array<{ path: string; status: string }>> | undefined;
 let runFails = false;
+let runEvents: object[] | null = null;
 let accepted: boolean | undefined;
 
 setupMswServer(
   http.get(snapshotUrl, () => {
     snapshotCalls += 1;
-    return HttpResponse.json({ messages: HISTORY, cursor: null, running: false });
+    return HttpResponse.json({
+      messages: HISTORY,
+      cursor: null,
+      running: false,
+      ...(snapshotTurnFiles ? { turnFiles: snapshotTurnFiles } : {}),
+    });
   }),
   http.post(runUrl, async ({ request }) => {
     runRequests.push((await request.json()) as Record<string, unknown>);
     if (runFails) return new HttpResponse(null, { status: 500 });
-    return makeSseResponse([
-      { type: "RUN_STARTED", threadId: "s", runId: "r" },
-      { type: "RUN_FINISHED", threadId: "s", runId: "r" },
-    ]);
+    return makeSseResponse(
+      runEvents ?? [
+        { type: "RUN_STARTED", threadId: "s", runId: "r" },
+        { type: "RUN_FINISHED", threadId: "s", runId: "r" },
+      ],
+    );
   }),
   http.post("*/api/agent/code/trace", () => new HttpResponse(null, { status: 204 })),
 );
 
 function Harness() {
-  const { messages, sendMessage } = useCodingAgent({
+  const { messages, turnFiles, sendMessage } = useCodingAgent({
     project: "p",
     sessionId: "s",
     modelId: "m",
@@ -76,6 +85,7 @@ function Harness() {
           {`${m.id}:${String(m.content)}`}
         </p>
       ))}
+      <p data-testid="turn-file-keys">{[...turnFiles.keys()].join(",")}</p>
     </div>
   );
 }
@@ -83,7 +93,9 @@ function Harness() {
 beforeEach(() => {
   runRequests = [];
   snapshotCalls = 0;
+  snapshotTurnFiles = undefined;
   runFails = false;
+  runEvents = null;
   accepted = undefined;
   window.localStorage.clear();
 });
@@ -101,55 +113,76 @@ describe("useCodingAgent Message Edit", () => {
     });
 
     // The abandoned branch is gone in the same frame as the submit, and the
-    // edited Message keeps its id.
+    // edited Message renders optimistically with an ephemeral id (never
+    // reusing branchFromMessageId).
     await waitFor(() => {
       const rendered = screen.getAllByTestId("message").map((node) => node.textContent);
-      expect(rendered).toEqual([
-        "u1:first question",
-        "a1:answer one",
-        "u2:edited second question",
-      ]);
+      expect(rendered).toHaveLength(3);
+      expect(rendered[0]).toBe("u1:first question");
+      expect(rendered[1]).toBe("a1:answer one");
+      expect(rendered[2]).toMatch(/^optimistic-[^:]+:edited second question$/);
+      expect(rendered[2]).not.toBe("u2:edited second question");
     });
 
     // The worker is told which Message the Turn rewinds to, and the request
-    // carries the already-truncated list.
+    // carries the already-truncated list ending with the ephemeral optimistic id.
     expect(runRequests).toHaveLength(1);
     const body = runRequests[0]!;
     expect(body.forwardedProps).toEqual({ branchFromMessageId: "u2" });
     const sent = (body.messages as Array<{ id: string; content: unknown }>).map(
       (message) => message.id,
     );
-    expect(sent).toEqual(["u1", "a1", "u2"]);
+    expect(sent).toHaveLength(3);
+    expect(sent.slice(0, 2)).toEqual(["u1", "a1"]);
+    expect(sent[2]).toMatch(/^optimistic-/);
+    expect(sent[2]).not.toBe("u2");
   });
 
-  it("drops the changed-files blocks anchored to the abandoned Turns", async () => {
-    window.localStorage.setItem(
-      "coding-agent:turn-files:s",
-      JSON.stringify([
-        { messageId: "a1", files: [{ path: "src/a.ts", status: "modified" }] },
-        { messageId: "a2", files: [{ path: "src/b.ts", status: "modified" }] },
-      ]),
-    );
+  it("hydrates turnFiles from SessionSnapshot without localStorage and prunes abandoned entries on MESSAGES_SNAPSHOT", async () => {
+    snapshotTurnFiles = {
+      a1: [{ path: "src/a.ts", status: "modified" }],
+      a2: [{ path: "src/b.ts", status: "modified" }],
+    };
+    runEvents = [
+      { type: "RUN_STARTED", threadId: "s", runId: "r" },
+      {
+        type: "MESSAGES_SNAPSHOT",
+        messages: [
+          { id: "u1", role: "user", content: "first question" },
+          { id: "a1", role: "assistant", content: "answer one" },
+          { id: "u2-new", role: "user", content: "edited second question" },
+        ],
+      },
+      { type: "RUN_FINISHED", threadId: "s", runId: "r" },
+    ];
     render(<Harness />);
     await waitFor(() => expect(snapshotCalls).toBe(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("turn-file-keys").textContent).toBe("a1,a2"),
+    );
 
     await act(async () => {
       screen.getByTestId("edit").click();
     });
 
-    await waitFor(() => {
-      const stored = JSON.parse(
-        window.localStorage.getItem("coding-agent:turn-files:s") ?? "[]",
-      ) as Array<{ messageId: string }>;
-      expect(stored.map((entry) => entry.messageId)).toEqual(["a1"]);
-    });
+    await waitFor(() =>
+      expect(screen.getByTestId("turn-file-keys").textContent).toBe("a1"),
+    );
+    expect(window.localStorage.getItem("coding-agent:turn-files:s")).toBeNull();
   });
 
-  it("puts the transcript back and reports the rejection when the run never reaches the worker", async () => {
+  it("puts the transcript and turnFiles back and reports the rejection when the run never reaches the worker", async () => {
+    snapshotTurnFiles = {
+      a1: [{ path: "src/a.ts", status: "modified" }],
+      a2: [{ path: "src/b.ts", status: "modified" }],
+    };
     runFails = true;
     render(<Harness />);
     await waitFor(() => expect(snapshotCalls).toBe(1));
     await waitFor(() => expect(screen.getAllByTestId("message")).toHaveLength(4));
+    await waitFor(() =>
+      expect(screen.getByTestId("turn-file-keys").textContent).toBe("a1,a2"),
+    );
 
     await act(async () => {
       screen.getByTestId("edit").click();
@@ -164,6 +197,7 @@ describe("useCodingAgent Message Edit", () => {
         "a2:answer two",
       ]);
     });
+    expect(screen.getByTestId("turn-file-keys").textContent).toBe("a1,a2");
     // Contract of the return value: a rejected run resolves `false`, which is
     // what lets the composer keep the edited text instead of dropping a draft
     // the worker never took.

@@ -15,8 +15,8 @@ import { groupItems } from "@/lib/features/code/group-items";
 import { contentAttachmentCounts, contentTextLength } from "@/lib/features/code/attachments";
 import {
   filesChangedFromEvent,
-  loadTurnFiles,
-  persistTurnFiles,
+  pruneTurnFilesMap,
+  turnFilesMapFromRecord,
   type TurnFilesMap,
 } from "@/lib/features/code/turn-files";
 import type {
@@ -82,6 +82,14 @@ export interface SendMessageOptions {
 export interface UseCodingAgentResult {
   messages: Message[];
   items: AgentItem[];
+  /**
+   * Ephemeral React key overrides for user messages whose optimistic id was
+   * reconciled to the worker's persisted UUID via `MESSAGES_SNAPSHOT`.
+   * Keyed by persisted `message.id` -> initial `optimistic-...` key so
+   * `AgentConversation` keeps the bubble mounted without re-running its
+   * entrance animation.
+   */
+  renderKeyByMessageId: ReadonlyMap<string, string>;
   toolErrors: ReadonlyMap<string, true>;
   /** Per-turn changed files, keyed by the turn's last assistant message id. */
   turnFiles: TurnFilesMap;
@@ -336,6 +344,7 @@ export function useCodingAgent({
   const cursorRef = useRef<SessionCursor | null>(null);
   const pendingTerminalCursorRef = useRef<SessionCursor | null>(null);
   const shouldReconnectRef = useRef(false);
+  const pendingOptimisticIdRef = useRef<string | null>(null);
 
   // The agent and the resume state are seeded together, keyed on sessionId, so
   // the messages the agent starts with and the cursor they resume from always
@@ -362,6 +371,7 @@ export function useCodingAgent({
     cursorRef.current = seed?.cursor ?? null;
     pendingTerminalCursorRef.current = null;
     shouldReconnectRef.current = seed?.running ?? false;
+    pendingOptimisticIdRef.current = null;
   }
   const agent = agentRef.current.agent;
 
@@ -373,9 +383,8 @@ export function useCodingAgent({
     const seed = agentRef.current?.seed ?? null;
 
     // The server render and the first client render must agree, so both start
-    // from this one object. `turnFiles` stays empty in it on purpose: it comes
-    // from localStorage, which does not exist on the server, and is filled by
-    // its own effect after mount.
+    // from this one object — including `turnFiles`, which is persisted in the
+    // Pi session and delivered inside `SessionSnapshot`.
     const seeded = {
       // Copied, not aliased: React may hold this object as the server snapshot
       // across renders, and the agent mutates its own array as messages arrive.
@@ -386,12 +395,13 @@ export function useCodingAgent({
         ? { kind: "thinking" }
         : { kind: "idle" }) as AgentStatus,
       error: null as string | null,
+      renderKeyByMessageId: new Map<string, string>() as ReadonlyMap<string, string>,
       toolErrors: new Map<string, true>() as ReadonlyMap<string, true>,
       toolTimings: new Map<
         string,
         { startedAt: number; finishedAt?: number }
       >(),
-      turnFiles: new Map() as TurnFilesMap,
+      turnFiles: turnFilesMapFromRecord(seed?.turnFiles),
       // Rehydration (ticket 04): a reload with an armed message restores
       // the chip straight from the snapshot — no queue-update needed first.
       // Queue-update events keep it in sync from here on.
@@ -477,7 +487,9 @@ export function useCodingAgent({
               if (isLocalAbortRunError(event)) {
                 // Not a real terminal event: the run is still active on the
                 // worker. Leave shouldReconnectRef/status/cursor untouched so
-                // the next visibility:visible can resume it.
+                // the next visibility:visible can resume it, but clear any
+                // pending optimistic id so a later snapshot cannot cross-bind.
+                pendingOptimisticIdRef.current = null;
                 writeClientTrace({
                   runId: getEventRunId(event) ?? currentTraceRunId ?? sessionId,
                   sessionId,
@@ -500,18 +512,21 @@ export function useCodingAgent({
               if (queues !== undefined) {
                 update(() => ({ pendingQueues: queues }));
               }
-              const changedFiles = filesChangedFromEvent(event);
-              if (changedFiles && changedFiles.length > 0) {
-                // The event arrives just before RUN_FINISHED, so the turn's
-                // last assistant message is already in the agent state.
-                const anchor = [...currentAgent.messages]
-                  .reverse()
-                  .find((m) => m.role === "assistant");
-                if (anchor) {
+              const changed = filesChangedFromEvent(event);
+              if (changed && changed.files.length > 0) {
+                // Anchor to the worker's explicit `assistantMessageId` so live
+                // events and persisted `custom("turn_files")` entries agree
+                // identically; fall back to the last assistant message during
+                // rollout against older workers.
+                const anchorId =
+                  changed.assistantMessageId ??
+                  [...currentAgent.messages]
+                    .reverse()
+                    .find((m) => m.role === "assistant")?.id;
+                if (anchorId) {
                   update((prev) => {
                     const turnFiles = new Map(prev.turnFiles);
-                    turnFiles.set(anchor.id, changedFiles);
-                    persistTurnFiles(sessionId, turnFiles);
+                    turnFiles.set(anchorId, changed.files);
                     return { turnFiles };
                   });
                 }
@@ -526,6 +541,7 @@ export function useCodingAgent({
                 }
                 shouldReconnectRef.current = false;
                 if (event.type === EventType.RUN_ERROR) {
+                  pendingOptimisticIdRef.current = null;
                   // A failed turn ends the run with a defined, visible
                   // state (ticket 04): the spinner stops, the failure shows
                   // in the banner, and the chip is left exactly as the last
@@ -610,6 +626,7 @@ export function useCodingAgent({
               );
             },
             onRunFinishedEvent: () => {
+              pendingOptimisticIdRef.current = null;
               shouldReconnectRef.current = false;
               update(() => ({ isRunning: false, status: { kind: "idle" } }));
             },
@@ -617,6 +634,7 @@ export function useCodingAgent({
               update(() => ({ messages: [...currentAgent.messages] }));
             },
             onRunFailed: ({ error: err }) => {
+              pendingOptimisticIdRef.current = null;
               if (isAbortError(err)) {
                 // Deliberate local cut — keep the running state intact for
                 // the reconnect on visibility:visible.
@@ -654,10 +672,31 @@ export function useCodingAgent({
                 eventName: "client.messages_snapshot_applied",
                 payload: { messageCount: event.messages.length },
               });
-              update(() => ({
-                messages: event.messages,
-                error: null,
-              }));
+              const pendingOptimisticId = pendingOptimisticIdRef.current;
+              pendingOptimisticIdRef.current = null;
+              const lastMessage = event.messages[event.messages.length - 1];
+              const boundMessageId =
+                pendingOptimisticId &&
+                lastMessage?.role === "user" &&
+                lastMessage.id &&
+                lastMessage.id !== pendingOptimisticId
+                  ? lastMessage.id
+                  : null;
+              const survivingIds = new Set(event.messages.map((m) => m.id));
+              update((prev) => {
+                let renderKeyByMessageId = prev.renderKeyByMessageId;
+                if (boundMessageId && pendingOptimisticId) {
+                  const next = new Map(prev.renderKeyByMessageId);
+                  next.set(boundMessageId, pendingOptimisticId);
+                  renderKeyByMessageId = next;
+                }
+                return {
+                  messages: event.messages,
+                  renderKeyByMessageId,
+                  turnFiles: pruneTurnFilesMap(prev.turnFiles, survivingIds),
+                  error: null,
+                };
+              });
             },
           });
         }
@@ -690,10 +729,19 @@ export function useCodingAgent({
     let cancelled = false;
     let retriedAfterCursorReset = false;
     let connecting = false;
+    // Marks the in-flight connect() call as interrupted before detachActiveRun()
+    // or abortRun(), because detachActiveRun() completes the RxJS stream without
+    // throwing AbortError.
+    let activeConnectInterrupted: (() => void) | null = null;
 
     const connect = async (cursor: SessionCursor, attempt = 0) => {
       if (cancelled || connecting) return;
       connecting = true;
+      let interrupted = false;
+      const markInterrupted = () => {
+        interrupted = true;
+      };
+      activeConnectInterrupted = markInterrupted;
       let reloadAfterCursorReset = false;
       const runId = crypto.randomUUID();
       writeClientTrace({
@@ -714,7 +762,19 @@ export function useCodingAgent({
           ],
           forwardedProps: { afterSeq: cursor.seq, epoch: cursor.epoch },
         });
-        writeClientTrace({ runId, sessionId, eventName: "client.connect.complete" });
+        if (cancelled || interrupted) {
+          writeClientTrace({
+            runId,
+            sessionId,
+            eventName: "client.connect.aborted",
+            payload: {
+              attempt,
+              reason: cancelled ? "unmounted" : "interrupted",
+            },
+          });
+        } else {
+          writeClientTrace({ runId, sessionId, eventName: "client.connect.complete" });
+        }
       } catch (err) {
         if (cancelled) return;
         if (isCursorResetError(err) && !retriedAfterCursorReset) {
@@ -761,6 +821,9 @@ export function useCodingAgent({
           }
         }
       } finally {
+        if (activeConnectInterrupted === markInterrupted) {
+          activeConnectInterrupted = null;
+        }
         connecting = false;
       }
       if (reloadAfterCursorReset && !cancelled) {
@@ -769,6 +832,7 @@ export function useCodingAgent({
     };
 
     const loadSnapshot = async () => {
+      pendingOptimisticIdRef.current = null;
       try {
         const query = new URLSearchParams();
         if (parentSessionId) query.set("parentSessionId", parentSessionId);
@@ -783,6 +847,7 @@ export function useCodingAgent({
         const snapshot = await response.json() as SessionSnapshot;
         if (cancelled) return;
 
+        pendingOptimisticIdRef.current = null;
         agent.setMessages(snapshot.messages);
         cursorRef.current = snapshot.cursor;
         pendingTerminalCursorRef.current = null;
@@ -795,13 +860,17 @@ export function useCodingAgent({
           error: null,
           toolErrors: new Map(),
           toolTimings: new Map(),
+          turnFiles: turnFilesMapFromRecord(snapshot.turnFiles),
           // Rehydration (ticket 04): seed the queues from the worker's
           // surviving queues (follow-up or promoted steering); the connect
           // stream's queue-updates sync them from here on.
           pendingQueues: pendingQueuesOf(snapshot.pending),
         }));
         if (snapshot.running && snapshot.cursor) {
-          await connect(snapshot.cursor);
+          // Do not await the full SSE stream here: callers (including the
+          // null-cursor branch of ensureConnected) need loadSnapshot() to
+          // settle once state is hydrated so `recovering` is released.
+          void connect(snapshot.cursor);
         }
       } catch (err) {
         if (cancelled) return;
@@ -854,6 +923,7 @@ export function useCodingAgent({
         }
         return;
       }
+      let shouldConnect = false;
       recovering = true;
       try {
         writeClientTrace({
@@ -862,23 +932,32 @@ export function useCodingAgent({
           eventName: "client.reconnect.trigger",
           payload: { reason },
         });
+        activeConnectInterrupted?.();
         await agent.detachActiveRun();
         if (cancelled) return;
-        await connect(cursor);
+        pendingOptimisticIdRef.current = null;
+        shouldConnect = true;
       } finally {
+        // Release `recovering` before starting the new stream so a later
+        // pageshow/online/focus can still break out if this reconnect hangs.
         recovering = false;
+      }
+      if (shouldConnect && !cancelled) {
+        void connect(cursor);
       }
     };
 
     const cutStream = (reason: string) => {
       if (!shouldReconnectRef.current) return;
       cancelPendingRetry();
+      pendingOptimisticIdRef.current = null;
       writeClientTrace({
         runId: crypto.randomUUID(),
         sessionId,
         eventName: "client.stream.cut",
         payload: { reason },
       });
+      activeConnectInterrupted?.();
       agent.abortRun();
     };
 
@@ -956,16 +1035,6 @@ export function useCodingAgent({
       void agent.abortRun();
     };
   }, [agent, project, sessionId, parentSessionId, store]);
-
-  // Per-turn changed files live in localStorage, so they can only be read
-  // after mount — never during the server render, which would tear hydration.
-  // Owned here rather than by loadSnapshot so the seeded and the fetched
-  // startup paths pick them up the same way.
-  useEffect(() => {
-    const turnFiles = loadTurnFiles(sessionId);
-    if (turnFiles.size === 0) return;
-    store.update(() => ({ turnFiles }));
-  }, [sessionId, store]);
 
   const items = useMemo(
     () => groupItems(state.messages, state.toolErrors, state.toolTimings, { project }),
@@ -1052,41 +1121,33 @@ export function useCodingAgent({
       const branchFromMessageId = options?.branchFromMessageId;
       // Held only for a Message Edit, to put the transcript back if the run
       // never reaches the worker (see the catch below).
-      const displaced = branchFromMessageId
-        ? { messages: [...agent.messages], turnFiles: state.turnFiles }
+      const displacedMessages = branchFromMessageId
+        ? [...agent.messages]
         : null;
       // A run the worker refuses before the stream exists (a busy Message Edit,
       // a missing session, a blocked model) opens no Turn: the caller learns it
       // from the return value and keeps its draft, exactly as with the queue
       // operations. The reason is already in the banner (`onRunFailed`).
       let accepted = true;
+      let runStarted = false;
       if (branchFromMessageId) {
         // Message Edit (ADR 0015): the abandoned branch disappears in the same
         // frame as the submit. The run's MESSAGES_SNAPSHOT is the authority on
-        // what actually survives; this is only what the user sees until then.
+        // what actually survives (and prunes `turnFiles` in memory); this is
+        // only what the user sees until then.
         const editedIndex = agent.messages.findIndex(
           (message) => message.id === branchFromMessageId,
         );
         if (editedIndex >= 0) {
           agent.setMessages(agent.messages.slice(0, editedIndex));
-          // Turn-file blocks are keyed by the assistant message that closed
-          // each Turn; the abandoned ones stop rendering with their messages,
-          // so drop the stored copies instead of letting phantom Turns
-          // survive a reload.
-          const keptIds = new Set(agent.messages.map((message) => message.id));
-          const prunedTurnFiles = new Map(
-            [...state.turnFiles].filter(([messageId]) => keptIds.has(messageId)),
-          );
-          if (prunedTurnFiles.size !== state.turnFiles.size) {
-            persistTurnFiles(sessionId, prunedTurnFiles);
-            store.update(() => ({ turnFiles: prunedTurnFiles as TurnFilesMap }));
-          }
         }
-        // The edited Message keeps its id: it is the same Message, rewritten.
-        agent.addMessage({ id: branchFromMessageId, role: "user", content });
-      } else {
-        agent.addMessage({ id: crypto.randomUUID(), role: "user", content });
       }
+      // Both normal sends and Message Edits render optimistically under an
+      // ephemeral client id until the worker's MESSAGES_SNAPSHOT delivers the
+      // persisted UUID (never reusing branchFromMessageId).
+      const optimisticId = `optimistic-${crypto.randomUUID()}`;
+      pendingOptimisticIdRef.current = optimisticId;
+      agent.addMessage({ id: optimisticId, role: "user", content });
       try {
         await agent.runAgent(
           {
@@ -1102,7 +1163,13 @@ export function useCodingAgent({
             forwardedProps: branchFromMessageId ? { branchFromMessageId } : {},
           },
           {
+            onRunStartedEvent: () => {
+              runStarted = true;
+            },
             onRunFailed: ({ error: err }) => {
+              if (!runStarted && !isAbortError(err)) {
+                shouldReconnectRef.current = false;
+              }
               writeClientTrace({
                 runId,
                 sessionId,
@@ -1127,6 +1194,10 @@ export function useCodingAgent({
           eventName: "client.run.complete",
         });
       } catch (err) {
+        pendingOptimisticIdRef.current = null;
+        if (!runStarted && !isAbortError(err)) {
+          shouldReconnectRef.current = false;
+        }
         writeClientTrace({
           runId,
           sessionId,
@@ -1138,16 +1209,14 @@ export function useCodingAgent({
         // from the worker when the request never lands: the transcript was
         // already truncated locally. Put it back as it was — the worker's own
         // history is the next snapshot's business.
-        if (displaced) {
-          agent.setMessages(displaced.messages);
-          persistTurnFiles(sessionId, displaced.turnFiles);
-          store.update(() => ({ turnFiles: displaced.turnFiles }));
+        if (displacedMessages) {
+          agent.setMessages(displacedMessages);
         }
         accepted = false;
       }
       return accepted;
     },
-    [agent, project, sessionId, modelId, thinkingLevel, state.isLoading, state.isRunning, state.turnFiles, enqueueFollowUp, store],
+    [agent, project, sessionId, modelId, thinkingLevel, state.isLoading, state.isRunning, enqueueFollowUp, store],
   );
 
   const cancel = useCallback(async (): Promise<string | null> => {
@@ -1208,6 +1277,7 @@ export function useCodingAgent({
   return {
     messages: state.messages,
     items,
+    renderKeyByMessageId: state.renderKeyByMessageId,
     toolErrors: state.toolErrors,
     turnFiles: state.turnFiles,
     isRunning: state.isRunning,

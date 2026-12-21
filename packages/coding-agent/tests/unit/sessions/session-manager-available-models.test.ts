@@ -14,7 +14,7 @@ const GATEWAY_KEY = "test-gateway-key";
 
 const catalog: GatewayModelEntry[] = [
   {
-    id: "Muse Spark 1.3",
+    id: "Muse Ember 1.1",
     company: "meta",
     isDefault: false,
     contextWindow: 1_048_576,
@@ -101,9 +101,9 @@ describe("getAvailableModels", () => {
     // The listing came from the catalog the Gateway actually served.
     expect(scenario.requests.map((r) => r.path)).toEqual(["/v1/models/catalog"]);
     expect(models.map((m) => m.providerId)).toEqual(["model-gateway", "model-gateway"]);
-    const muse = models.find((m) => m.modelId === "Muse Spark 1.3");
-    expect(muse?.modelId).toBe("Muse Spark 1.3");
-    expect(muse?.label).toBe("model-gateway/Muse Spark 1.3");
+    const muse = models.find((m) => m.modelId === "Muse Ember 1.1");
+    expect(muse?.modelId).toBe("Muse Ember 1.1");
+    expect(muse?.label).toBe("model-gateway/Muse Ember 1.1");
     // From the synced Gateway catalog ("off" always available), not Pi's
     // thinkingLevelMap.
     expect(muse?.levels).toEqual(["off", "low", "medium", "high", "xhigh"]);

@@ -2,7 +2,10 @@ import type { ThinkingLevel } from "../runtime/gateway-catalog";
 import { getTraceLogger as getWorkerLogger } from "tracing";
 import { ensureEventLog } from "./session-entry";
 import type { Cursor } from "../agui/event-log";
-import { convertPiMessagesToAgui, getTranscriptMessages } from "../agui/agui-messages";
+import {
+  findSubagentSessionIdInBranch,
+  projectBranchTranscript,
+} from "../agui/branch-transcript-projector";
 import { getProjectPrompts, resolveProjectPrompt, type PromptSummary } from "../runtime/prompts";
 import { resolveProjectsRoot } from "../runtime/paths";
 import { sessionCwd } from "./session-entry";
@@ -26,6 +29,7 @@ export interface SessionStatus {
 export type SessionCursor = Cursor;
 
 import { readPendingQueues, type PendingQueues } from "./pending-queues";
+import type { TurnChangedFile } from "../protocol";
 export type { PendingQueues };
 
 export interface SessionSnapshot {
@@ -39,6 +43,13 @@ export interface SessionSnapshot {
    * Empty when nothing is armed.
    */
   pending: PendingQueues;
+  /**
+   * Per-turn changed files projected from persisted `custom("turn_files")`
+   * entries on the active branch, keyed by the anchored `assistantMessageId`.
+   * JSON-serializable plain object (never a `Map`); optional for rollout
+   * compatibility with older workers.
+   */
+  turnFiles?: Record<string, TurnChangedFile[]>;
 }
 
 
@@ -53,11 +64,11 @@ export class SessionQueries {
     return cwd;
   }
 
-  async getSessionMessages(
+  private async resolveSessionEntry(
     sessionId: string,
     project?: string,
     parentSessionId?: string,
-  ): Promise<Array<any>> {
+  ) {
     const log = getWorkerLogger("worker");
     let entry = this.registry.get(sessionId, parentSessionId);
 
@@ -74,12 +85,23 @@ export class SessionQueries {
       }
     }
 
+    return entry;
+  }
+
+  async getSessionMessages(
+    sessionId: string,
+    project?: string,
+    parentSessionId?: string,
+  ): Promise<Array<any>> {
+    const log = getWorkerLogger("worker");
+    const entry = await this.resolveSessionEntry(sessionId, project, parentSessionId);
+
     if (!entry) {
       log.info("session.messages_not_found", { sessionId });
       return [];
     }
 
-    return convertPiMessagesToAgui(getTranscriptMessages(entry.runtime.session));
+    return projectBranchTranscript(entry.runtime.session).messages;
   }
 
   getSessionSkills(sessionId: string): CodingAgentSkill[] {
@@ -169,12 +191,20 @@ export class SessionQueries {
     project?: string,
     parentSessionId?: string,
   ): Promise<SessionSnapshot> {
-    const messages = await this.getSessionMessages(sessionId, project, parentSessionId);
-    const entry = this.registry.get(sessionId, parentSessionId);
+    const log = getWorkerLogger("worker");
+    const entry = await this.resolveSessionEntry(sessionId, project, parentSessionId);
     if (!entry) {
-      return { messages, cursor: null, running: false, pending: { steering: [], followUp: [] } };
+      log.info("session.messages_not_found", { sessionId });
+      return {
+        messages: [],
+        cursor: null,
+        running: false,
+        pending: { steering: [], followUp: [] },
+        turnFiles: {},
+      };
     }
 
+    const { messages, turnFiles } = projectBranchTranscript(entry.runtime.session);
     const eventLog = ensureEventLog(entry);
     const seq = entry.snapshotCursorSeq ?? eventLog.lastSeq;
     return {
@@ -182,6 +212,7 @@ export class SessionQueries {
       cursor: { epoch: eventLog.epoch, seq },
       running: entry.runtime.session.isStreaming || !!entry.activeRun,
       pending: readPendingQueues(entry.runtime.session),
+      turnFiles,
     };
   }
 
@@ -203,11 +234,8 @@ export class SessionQueries {
       return { subSessionId: registered.sessionId };
     }
 
-    const toolResult = (
-      getTranscriptMessages(parent.runtime.session) as ReadonlyArray<any>
-    ).find((msg) => msg?.role === "toolResult" && msg.toolCallId === toolCallId);
-    const subSessionId = (toolResult as any)?.details?.subSessionId;
-    if (typeof subSessionId !== "string" || !subSessionId) {
+    const subSessionId = findSubagentSessionIdInBranch(parent.runtime.session, toolCallId);
+    if (!subSessionId) {
       log.info("subagent.lookup_not_found", { parentSessionId, toolCallId });
       throw new SessionNotFoundError("Subagent session not found for tool call");
     }

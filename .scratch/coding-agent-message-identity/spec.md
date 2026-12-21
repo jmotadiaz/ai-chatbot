@@ -1,6 +1,6 @@
 # Identidad de los mensajes del Coding Agent — diseño
 
-**Estado:** diseño revisado (sin tickets todavía).
+**Estado:** implementado — tickets 01–08 y correcciones de code-review mergeados en `feat/coding-agent-message-identity` (2026-12-17); pendiente sign-off del operador sobre ADR 0019 y merge a `main`.
 **Origen:** oportunidad 6 de la revisión de arquitectura del Coding Agent
 (*"Unify Active-Branch Transcript Projection and Split TurnRunner Concerns"*), reenfocada tratando
 la sesión de Pi como una base de datos append-only donde cada mensaje se persiste siempre con un id
@@ -457,38 +457,38 @@ de forma natural alrededor de la misma sesión:
 
 ## 11. Verificaciones obligatorias durante la implementación
 
-- [ ] **Upgrade Pi `1.10.0`:** compilar y pasar `pnpm verify:full` antes de introducir cambios de
+- [x] **Upgrade Pi `1.10.0`:** compilar y pasar `pnpm verify:full` antes de introducir cambios de
       identidad; comprobar firmas/retorno de `steer`/`followUp` (`QueuedInputDisposition`),
       `preflightResult`, manejo de `role: "system"`, paquetes Pi externos
       (`additionalExtensionPaths`), y `navigateTree` en hoja para ambos casos (`parentId !== null` y
       `parentId === null` en el primer mensaje de usuario).
-- [ ] **Test social de round-trip en disco (ADR 0013):** ejecutar un Turn real con prompt,
+- [x] **Test social de round-trip en disco (ADR 0013):** ejecutar un Turn real con prompt,
       `followUp` promovido a `steer`, `assistant` con thinking + herramientas en paralelo y
       Subagent; reabrir la sesión desde disco y verificar que cada mensaje (usuario, encolado,
       asistente, reasoning, toolResult, Subagent) conserva exactamente el mismo id emitido en vivo.
-- [ ] **Test de `auto_retry`:** verificar que dos intentos consecutivos del asistente (el primero
+- [x] **Test de `auto_retry`:** verificar que dos intentos consecutivos del asistente (el primero
       fallido, el segundo exitoso) reciben y persisten dos `messageId` distintos sin colisión.
-- [ ] **Test de compactación, `turn-files` y Message Edit:** verificar que `messageId` y
+- [x] **Test de compactación, `turn-files` y Message Edit:** verificar que `messageId` y
       `turn-files` sobreviven a compactación, que `turn-files` ancla al último `assistant`
       renderizable del Turn actual (incluyendo múltiples `assistant`, error tras editar archivos y
       Turn fallido sin `assistant`), que SSR + `loadSnapshot()` hidratan `turnFiles`, y que al
       editar un mensaje (con id nuevo) la rama abandonada y sus `turn-files` desaparecen de
       `getBranch()` mientras la nueva rama mantiene unicidad de ids en toda la sesión.
-- [ ] **Test de la puerta DB (`appendMessage`) y post-condición:** verificar que un mensaje que no
+- [x] **Test de la puerta DB (`appendMessage`) y post-condición:** verificar que un mensaje que no
       pasa por `message_end` (p.ej. `bashExecution` o `system`) recibe `messageId` en
       `appendMessage`, que un intento de insertar un `messageId` duplicado dispara `log.error` +
       `throw` (fail-fast) antes de escribir al JSONL, y que un `RUN_ERROR` / aborto a mitad de
       stream no genera falsos `log.error` en la post-condición.
-- [ ] **Test de compatibilidad histórica:** cargar una sesión JSONL antigua (sin `messageId`, con y
+- [x] **Test de compatibilidad histórica:** cargar una sesión JSONL antigua (sin `messageId`, con y
       sin `clientMessageId`, incluyendo duplicados históricos de `clientMessageId` de Message Edits
       previos) y comprobar que `open()` siembra sin fallar y lee `clientMessageId ?? entry.id` de
       forma estable sin regenerar ids.
-- [ ] **Test de render optimista y reconciliación:** comprobar que el mensaje optimista de
+- [x] **Test de render optimista y reconciliación:** comprobar que el mensaje optimista de
       `use-coding-agent.ts` se reemplaza limpiamente por el `messageId` del Worker al llegar
       `MESSAGES_SNAPSHOT` (tanto en envío normal como en Message Edit) conservando una `key` de
       React estable en `AgentConversation` sin remontar la burbuja, y que `pendingOptimisticIdRef`
       se limpia ante error, `loadSnapshot()` y cambio de sesión.
-- [ ] **Barrido en `chatbot`:** confirmar que ningún consumidor depende de los prefijos retirados
+- [x] **Barrido en `chatbot`:** confirmar que ningún consumidor depende de los prefijos retirados
       (`u-`, `a-`, `tool-result-`) ni de `localStorage` para `turn-files`.
 
 ---

@@ -1,5 +1,20 @@
 import type { LoggedAguiEvent } from "./event-log";
-import { deltaKey, type AguiEvent } from "./agui-event";
+import {
+  deltaKey,
+  type AguiEvent,
+  type ReasoningMessageChunkEvent,
+  type TextMessageChunkEvent,
+  type ToolCallArgsEvent,
+} from "./agui-event";
+
+type MergeableDeltaEvent =
+  | TextMessageChunkEvent
+  | ReasoningMessageChunkEvent
+  | ToolCallArgsEvent;
+
+function isMergeableDeltaEvent(event: AguiEvent): event is MergeableDeltaEvent {
+  return deltaKey(event) !== null;
+}
 
 /**
  * Streaming deltas dominate the event log: a single reasoning message or
@@ -19,20 +34,16 @@ export function compactReplayEvents(replay: LoggedAguiEvent[]): LoggedAguiEvent[
   const out: LoggedAguiEvent[] = [];
   for (const entry of replay) {
     const prev = out[out.length - 1];
-    const prevDelta = (prev?.event as { delta?: unknown })?.delta;
-    const nextDelta = (entry.event as { delta?: unknown }).delta;
     if (
       prev &&
-      typeof prevDelta === "string" &&
-      typeof nextDelta === "string" &&
-      deltaKey(prev.event) !== null &&
+      isMergeableDeltaEvent(prev.event) &&
+      isMergeableDeltaEvent(entry.event) &&
       deltaKey(prev.event) === deltaKey(entry.event)
     ) {
-      const mergedDelta = prevDelta + nextDelta;
       out[out.length - 1] = {
         epoch: entry.epoch,
         seq: entry.seq,
-        event: { ...prev.event, delta: mergedDelta } as AguiEvent,
+        event: { ...prev.event, delta: prev.event.delta + entry.event.delta },
       };
     } else {
       out.push(entry);

@@ -423,7 +423,7 @@ describe("TurnRunner followUp (ticket 01)", () => {
   function seedRunning(sessionId: string, mock: ReturnType<typeof createMockPiSession>) {
     seed(sessionId, mock);
     (mock.session as any).isStreaming = true;
-    (mock.session as any).followUp = vi.fn(async () => {});
+    (mock.session as any).followUp = vi.fn(async () => "queued" as const);
     (mock.session as any).getSteeringMessages = () => [];
     (mock.session as any).getFollowUpMessages = () => [];
     registry.getRaw(sessionId)!.activeRun = {
@@ -440,6 +440,7 @@ describe("TurnRunner followUp (ticket 01)", () => {
     const queued: string[] = [];
     (mock.session as any).followUp = vi.fn(async (text: string) => {
       queued.push(text);
+      return "queued" as const;
     });
     (mock.session as any).getFollowUpMessages = () => [...queued];
 
@@ -489,20 +490,49 @@ describe("TurnRunner followUp (ticket 01)", () => {
     expect(mock.session.followUp).not.toHaveBeenCalled();
   });
 
+  it("rejects with 409 ConflictError when Pi reports followUp disposition as handled", async () => {
+    const mock = createMockPiSession({ messages: [], isStreaming: false });
+    seedRunning("fu-handled", mock);
+    (mock.session as any).followUp = vi.fn(async () => "handled" as const);
+
+    const rejected = runner.followUp("fu-handled", "intercepted by extension");
+    await expect(rejected).rejects.toThrow("handled by an extension");
+    await expect(rejected).rejects.toMatchObject({ name: "ConflictError", code: 409 });
+  });
+
   it("surfaces a delivered queued message inside the active turn, without opening a new run", async () => {
+    const queuedUserId = "queued-user-uuid-2";
+    let promptUserId = "";
     const promptImpl = async () => {
       mock.__emit({ type: "agent_start" });
-      // The turn prompt itself: stamped, never re-emitted.
-      mock.__emit({ type: "message_end", message: { role: "user", timestamp: 1000 } });
-      // The queued follow-up delivered at end-of-turn.
+      // Read the Worker-minted promptUserId from the opening MESSAGES_SNAPSHOT.
+      const snapshot = registry
+        .getRaw("fu-turn")!
+        .eventLog!.readAfter(0)
+        .map((l) => l.event)
+        .find((e) => e.type === EventType.MESSAGES_SNAPSHOT) as
+        | { messages?: Array<{ id?: string; role?: string }> }
+        | undefined;
+      promptUserId = snapshot?.messages?.at(-1)?.id ?? "";
+      // The turn prompt itself: carries promptUserId, never re-emitted.
+      mock.__emit({
+        type: "message_end",
+        message: { role: "user", messageId: promptUserId, timestamp: 1000, content: "do the thing" },
+      });
+      // The queued follow-up delivered at end-of-turn: carries a distinct stamped messageId.
       mock.__emit({
         type: "message_start",
-        message: { role: "user", content: [{ type: "text", text: "also fix the typo" }] },
+        message: {
+          role: "user",
+          messageId: queuedUserId,
+          content: [{ type: "text", text: "also fix the typo" }],
+        },
       });
       mock.__emit({
         type: "message_end",
         message: {
           role: "user",
+          messageId: queuedUserId,
           timestamp: 2000,
           content: [{ type: "text", text: "also fix the typo" }],
         },
@@ -538,11 +568,12 @@ describe("TurnRunner followUp (ticket 01)", () => {
       EventType.TEXT_MESSAGE_CONTENT,
       EventType.TEXT_MESSAGE_END,
     ]);
-    expect(triplet[0]).toMatchObject({ messageId: "u-2000", role: "user" });
-    expect(triplet[1]).toMatchObject({ messageId: "u-2000", delta: "also fix the typo" });
-    expect(triplet[2]).toMatchObject({ messageId: "u-2000" });
+    expect(triplet[0]).toMatchObject({ messageId: queuedUserId, role: "user" });
+    expect(triplet[1]).toMatchObject({ messageId: queuedUserId, delta: "also fix the typo" });
+    expect(triplet[2]).toMatchObject({ messageId: queuedUserId });
     // The turn prompt itself is only in the opening snapshot, never re-emitted.
-    expect(events.filter((e) => (e as { messageId?: string }).messageId === "u-1000")).toHaveLength(0);
+    expect(promptUserId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(events.filter((e) => (e as { messageId?: string }).messageId === promptUserId)).toHaveLength(0);
   });
 
   it("re-emits Pi queue updates as CUSTOM events for the chip", async () => {
@@ -585,10 +616,12 @@ describe("TurnRunner steering (ticket 02)", () => {
     (mock.session as any).steer = vi.fn(async (text: string) => {
       callOrder.push("steer");
       steeringMessages.push(text);
+      return "queued" as const;
     });
     (mock.session as any).followUp = vi.fn(async (text: string) => {
       callOrder.push("followUp");
       followUpMessages.push(text);
+      return "queued" as const;
     });
     (mock.session as any).clearQueue = vi.fn(() => {
       callOrder.push("clearQueue");
@@ -681,6 +714,16 @@ describe("TurnRunner steering (ticket 02)", () => {
     // Promotion never aborts running tools.
     expect(mock.session.abort).not.toHaveBeenCalled();
     expect((mock.session as any).isStreaming).toBe(true);
+  });
+
+  it("rejects with 409 ConflictError when Pi reports steer disposition as handled", async () => {
+    const mock = createMockPiSession({ messages: [], isStreaming: false });
+    seedSteering("st-handled", mock);
+    (mock.session as any).steer = vi.fn(async () => "handled" as const);
+
+    const rejected = runner.steer("st-handled", "intercepted by extension");
+    await expect(rejected).rejects.toThrow("handled by an extension");
+    await expect(rejected).rejects.toMatchObject({ name: "ConflictError", code: 409 });
   });
 });
 

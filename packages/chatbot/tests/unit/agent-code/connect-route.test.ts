@@ -5,8 +5,12 @@ import { RpcErrorCode } from "coding-agent/protocol";
 import { loggedFrames, rpcErrorReply, rpcStream } from "coding-agent/testing";
 import type { WorkerScenario } from "coding-agent/testing";
 
-const { USER_ID } = vi.hoisted(() => ({
+const { USER_ID, tracingState } = vi.hoisted(() => ({
   USER_ID: "00000000-0000-0000-0000-00000000a11c",
+  tracingState: {
+    enabled: false,
+    sinkOpts: [] as Array<{ runId: string; truncate?: boolean }>,
+  },
 }));
 
 vi.mock("@/lib/features/auth/with-auth/handler", () => ({
@@ -21,13 +25,17 @@ vi.mock("@/lib/features/auth/with-auth/handler", () => ({
 }));
 
 vi.mock("tracing", () => ({
-  isTracingEnabled: () => false,
+  isTracingEnabled: () => tracingState.enabled,
   acquireTraceSink: async () => null,
   releaseTraceSink: async () => {},
   retainTraceSink: () => async () => {},
   FileTraceSink: class {
+    constructor(opts: { runId: string; truncate?: boolean }) {
+      tracingState.sinkOpts.push(opts);
+    }
     async open() {}
     async close() {}
+    write() {}
   },
   runWithTraceContext: <T>(_ctx: unknown, fn: () => Promise<T>) => fn(),
   getTraceLogger: () => ({
@@ -112,6 +120,8 @@ beforeEach(async () => {
   });
   state.events = [];
   state.epochMismatch = false;
+  tracingState.enabled = false;
+  tracingState.sinkOpts = [];
   scenario = worker.use({
     responders: {
       connectToSession: () =>
@@ -237,5 +247,16 @@ describe("POST /api/agent/code/connect", () => {
     expect(res.status).toBe(409);
     expect(res.headers.get("content-type")).not.toContain("text/event-stream");
     expect(await res.text()).toBe("Cursor reset required");
+  });
+
+  it("opens FileTraceSink with truncate: false so client.connect.start is preserved", async () => {
+    tracingState.enabled = true;
+
+    const res = await POST(makeRequest() as never);
+    await res.text();
+
+    expect(tracingState.sinkOpts).toEqual([
+      { runId: "connect-run", truncate: false },
+    ]);
   });
 });

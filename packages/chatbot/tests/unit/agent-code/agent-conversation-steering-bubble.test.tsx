@@ -24,6 +24,9 @@ vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
 const { AgentConversation } = await import(
   "@/components/code/agent-conversation"
 );
+const { FileBrowserProvider } = await import(
+  "@/components/code/file-browser/file-browser-provider"
+);
 
 afterEach(cleanup);
 
@@ -134,5 +137,37 @@ describe("AgentConversation Message Edit dimming", () => {
   it("dims nothing when no Message is being edited", () => {
     const { container } = renderConversation({ items, editingMessageId: null });
     expect(container.querySelectorAll("[data-abandoned]")).toHaveLength(0);
+  });
+});
+
+describe("AgentConversation turnFiles anchoring", () => {
+  it("renders TurnFilesChanged under a thinking-only assistant cycle anchored by assistantMessageId", () => {
+    const { container } = render(
+      <FileBrowserProvider project="demo" sessionId="s1">
+        <AgentConversation
+          items={[
+            { kind: "user" as const, message: { id: "pk-u1", role: "user" as const, content: "think" } },
+            {
+              kind: "reasoning" as const,
+              message: { id: "pk-a1-reason", role: "reasoning" as const, content: "only thinking" },
+            },
+            {
+              kind: "assistant" as const,
+              message: { id: "pk-a1", role: "assistant" as const, content: "" },
+              toolGroups: [],
+            },
+          ]}
+          isRunning={false}
+          status={{ kind: "idle" } as unknown as AgentStatus}
+          turnFiles={
+            new Map([
+              ["pk-a1", [{ path: "src/thought-only.ts", status: "modified" as const }]],
+            ])
+          }
+        />
+      </FileBrowserProvider>,
+    );
+
+    expect(container.textContent).toContain("src/thought-only.ts");
   });
 });

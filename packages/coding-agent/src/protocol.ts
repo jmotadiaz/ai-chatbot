@@ -147,6 +147,21 @@ export function pendingQueuesOf(value: unknown): PendingQueues {
   };
 }
 
+/** Git status of a file modified during a Turn. */
+export type TurnFileStatus =
+  | "modified"
+  | "added"
+  | "deleted"
+  | "renamed"
+  | "untracked";
+
+/** One project-relative file touched during a Turn. */
+export interface TurnChangedFile {
+  /** POSIX path relative to the project root. */
+  path: string;
+  status: TurnFileStatus;
+}
+
 /* ------------------------------------------------------------------------- *
  * Error codes
  * ------------------------------------------------------------------------- */

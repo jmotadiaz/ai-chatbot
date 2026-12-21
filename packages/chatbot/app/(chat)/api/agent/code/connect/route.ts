@@ -65,7 +65,11 @@ export const POST = withAuth(async (user, req) => {
     });
   }
 
-  const sink = isTracingEnabled() ? new FileTraceSink({ runId }) : null;
+  // Append to the client-created trace directory instead of truncating it, so
+  // client.connect.start stays intact alongside bridge/worker events.
+  const sink = isTracingEnabled()
+    ? new FileTraceSink({ runId, truncate: false })
+    : null;
   await sink?.open();
   let sinkClosed = false;
   const closeSink = async () => {

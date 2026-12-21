@@ -94,20 +94,22 @@ They are accepted as `model` in the LiteLLM routes and are re-pointed in
 | Alias | Target (canonical id) |
 | :--- | :--- |
 | `deepseek-flash` | `Deepseek v4.1 Flash` |
+| `deepseek-flash-fast` | `deepseek-v4.1-flash-fast` (hidden, alias-only) |
 | `glm-flash` | `GLM 5.3 Flash` |
 | `glm-pro` | `GLM 5.4` |
 | `mimo-flash` | `MiMo V2.6 Flash` |
 | `mimo-pro` | `MiMo V2.6 Pro` |
-| `meta-muse-spark` | `Muse Spark 1.3` |
+| `meta-muse-spark` | `Muse Ember 1.1` (Muse Spark retired) |
 | `muse` | `Muse Ember 1.1` |
 
 There is no `deepseek-pro` alias because the Gateway does not declare a Pro tier
-for Deepseek (only `deepseek-v4.1-flash`).
+for Deepseek. `deepseek-flash-fast` routes to the hidden alias-only target
+`deepseek-v4.1-flash-fast` (`user_invocable: false`).
 
 ## Reasoning round-trip on Responses-bridged models
 
-`Muse Spark 1.3` and `Muse Ember 1.1` are served through `/v1/responses`
-(`litellm_params.model: openai/responses/…`). Their provider does not expose
+`Muse Ember 1.1` is served through `/v1/responses`
+(`litellm_params.model: openai/responses/…`). The provider does not expose
 readable reasoning: the `reasoning` output item arrives with an empty `summary`
 and an opaque `encrypted_content`, so `reasoning_content` is always empty for
 this model. **Consumers must not expect thinking text from it.**

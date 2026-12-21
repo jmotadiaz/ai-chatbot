@@ -118,7 +118,7 @@
   },
   "devDependencies": {
     "@ai-chatbot/model-gateway-testing": "workspace:*",
-    "@earendil-works/pi-coding-agent": "^0.85.1",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@electric-sql/pglite": "0.4.5",
     "@eslint/compat": "^1.4.1",
     "@eslint/eslintrc": "^3.3.1",

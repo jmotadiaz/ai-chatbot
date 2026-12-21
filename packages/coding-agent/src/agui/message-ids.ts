@@ -1,53 +1,27 @@
 /**
- * Deterministic id derivation for Pi -> AG-UI message translation.
+ * Reasoning sub-block id projection for assistant messages.
  *
- * Pi messages carry no id, but every Pi message has a stable `timestamp`
- * (assigned once at message creation and never rewritten — verified against
- * @earendil-works/pi-agent-core and @earendil-works/pi-ai: the assistant
- * message object is created once with `timestamp: Date.now()` and the same
- * object reference is mutated and re-emitted through `message_start`,
- * `message_update`, and the final `message_end`/`done` event).
- *
- * Deriving ids from that timestamp (and from real tool-call ids, which are
- * already stable) lets both the live translator and the history-load path
- * compute THE SAME id for the same Pi message, instead of each inventing its
- * own incrementing counter that collides across runs / reconnects / reloads.
+ * Persisted message primary keys (`user`, `assistant`, `toolResult`) are owned
+ * by `src/session/message-identity.ts` and read verbatim from the Pi session.
+ * A reasoning ("thinking") block is not a separate row in the session log; it
+ * is projected 1:1 from its owning assistant message's immutable PK so live
+ * streaming and transcript reload always agree without any deduper.
  */
 
-/** Id for an assistant message, derived from its Pi `timestamp`. */
-export function assistantMessageId(timestamp: number): string {
-  return `a-${timestamp}`;
-}
+const REASONING_SUFFIX = "-reason";
 
 /** Id for the reasoning ("thinking") block attached to an assistant message. */
 export function reasoningMessageId(assistantId: string): string {
-  return `${assistantId}-reason`;
-}
-
-/** Id for a user message, derived from its Pi `timestamp`. */
-export function userMessageId(timestamp: number): string {
-  return `u-${timestamp}`;
-}
-
-/** Id for a tool result message, derived from the real, stable tool call id. */
-export function toolResultMessageId(toolCallId: string): string {
-  return `tool-result-${toolCallId}`;
+  return `${assistantId}${REASONING_SUFFIX}`;
 }
 
 /**
- * Disambiguates repeated base ids deterministically.
- *
- * Two Pi messages of the same role can share a millisecond-resolution
- * timestamp. Given the same sequence of base ids, `dedupe` always returns
- * the same sequence of output ids: the base id itself the first time it's
- * seen, then `${base}-2`, `${base}-3`, ... on each subsequent occurrence.
+ * Strip the reasoning sub-block suffix (`${assistantId}-reason` -> `assistantId`)
+ * so callers normalizing AG-UI reasoning ids back to the persisted assistant PK
+ * share a single source of truth with `reasoningMessageId`.
  */
-export class IdDeduper {
-  private readonly seen = new Map<string, number>();
-
-  dedupe(baseId: string): string {
-    const count = (this.seen.get(baseId) ?? 0) + 1;
-    this.seen.set(baseId, count);
-    return count === 1 ? baseId : `${baseId}-${count}`;
-  }
+export function assistantIdFromReasoningId(messageId: string): string {
+  return messageId.endsWith(REASONING_SUFFIX) && messageId.length > REASONING_SUFFIX.length
+    ? messageId.slice(0, -REASONING_SUFFIX.length)
+    : messageId;
 }

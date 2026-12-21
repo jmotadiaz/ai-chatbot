@@ -93,7 +93,7 @@ def test_litellm_config_path_and_writable_state(unit: str):
 
 
 def test_responses_bridge_requests_reasoning_summaries(unit: str):
-    """Muse Spark 1.3 is served only over /v1/responses and reaches consumers through
+    """Muse Ember 1.1 is served only over /v1/responses and reaches consumers through
     LiteLLM's completion->Responses bridge. The bridge sends `reasoning: {effort}` and
     asks for a summary only when this flag is on; without it the upstream returns
     `summary: []`, so the model bills reasoning tokens but the client never receives

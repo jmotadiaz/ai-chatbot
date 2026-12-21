@@ -18,7 +18,7 @@ import {
  * is recorded by the scenario instance that answered it.
  *
  * Catalog semantics are consumer-owned: the Worker tests pass their own
- * `GatewayModelEntry` lists (ids such as `Alpha 1`, `Muse Spark 1.3`) through
+ * `GatewayModelEntry` lists (ids such as `Alpha 1`, `Muse Ember 1.1`) through
  * `catalog.public`, exactly what the Gateway would publish.
  *
  * Reconfigurable phases: `use()` returns a FRESH scenario bound to the handlers
