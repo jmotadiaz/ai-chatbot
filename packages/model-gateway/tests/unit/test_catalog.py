@@ -26,8 +26,8 @@ CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 INVOCABLE_IDS = [
     "Deepseek v4.1 Flash",
     "Claude Haiku",
-    "Gemini 4 Neon",
     "Gemini Helium",
+    "Gemini Neon",
     "GLM 5.3",
     "GLM 5.3 Flash",
     "GLM 5.4",
@@ -473,8 +473,8 @@ def test_gemini_helium_is_a_user_invocable_ai_studio_model(catalog):
     assert model["topK"] is None
 
 
-def test_gemini_4_neon_is_a_user_invocable_ai_studio_model(catalog):
-    model = next(m for m in catalog["models"] if m["id"] == "Gemini 4 Neon")
+def test_gemini_neon_is_a_user_invocable_ai_studio_model(catalog):
+    model = next(m for m in catalog["models"] if m["id"] == "Gemini Neon")
     assert model["company"] == "google"
     assert model["isDefault"] is False
     assert model["contextWindow"] == 160000
@@ -619,11 +619,11 @@ def test_gemini_models_route_through_the_expected_provider(config):
     assert image["model"] == "gemini/gemini-3.1-flash-lite-image"
     assert image["api_key"] == "os.environ/GOOGLE_GENERATIVE_AI_API_KEY"
     assert "api_base" not in image
-    # Gemini 4 Neon and Gemini Helium go to Google AI Studio: the `gemini/`
+    # Gemini Neon and Gemini Helium go to Google AI Studio: the `gemini/`
     # provider with the Google Generative AI key and no custom api_base, so
     # the slugs resolve through the Generative Language API directly. Helium
     # drops the `4` from its slug (`gemini-helium`, not `gemini-4-helium`).
-    for name, slug in (("Gemini 4 Neon", "gemini-4-neon"),
+    for name, slug in (("Gemini Neon", "gemini-4-neon"),
                        ("Gemini Helium", "gemini-helium")):
         model = params[name]
         assert model["model"] == f"gemini/{slug}"
