@@ -13,35 +13,12 @@ import { formatSemver, isSemverAtLeast, parseSemver, type Semver } from "../semv
 const RTK_TIMEOUT_MS = 2_000;
 const MIN_SUPPORTED_RTK_VERSION: Semver = [0, 23, 0];
 const PIPE_MIN_CHARS = 1_500;
-const READ_OUTLINE_MIN_LINES = 350;
 const LOCKFILE_MIN_LINES = 100;
 const LOCKFILE_BASENAMES = new Set([
   "package-lock.json",
   "pnpm-lock.yaml",
   "yarn.lock",
   "Cargo.lock",
-]);
-const CODE_EXTENSIONS = new Set([
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".py",
-  ".rs",
-  ".go",
-  ".java",
-  ".c",
-  ".cpp",
-  ".h",
-  ".hpp",
-  ".cs",
-  ".rb",
-  ".php",
-  ".swift",
-  ".kt",
-  ".scala",
 ]);
 
 /**
@@ -123,7 +100,7 @@ export interface PipeResult {
 
 export async function execRtkPipe(
   rtkBin: string,
-  filter: "grep" | "find" | "log",
+  filter: "grep" | "find",
   input: string,
   options: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<PipeResult> {
@@ -188,8 +165,11 @@ export async function execRtkPipe(
  * first-party extensions directory so every session and subagent uses `rtk`
  * deterministically without prompt instructions:
  * - `tool_call` (`bash`): delegates command rewriting to `rtk rewrite`.
- * - `tool_result` (`grep` / `find`): pipes large native tool outputs through
- *   `rtk pipe` with a strict never-worse size guard.
+ * - `tool_result`: condenses whole-file lockfile reads via `rtk read`, and
+ *   pipes large `grep`/`find` outputs (when Pi exposes those tools) through
+ *   `rtk pipe`, with a strict never-worse size guard. Code and log reads stay
+ *   verbatim: session-log analysis showed outlines mostly triggered ranged
+ *   re-reads that cancelled out the gross token saving.
  */
 export default async function registerRtkExtension(
   pi: ExtensionAPI,
@@ -259,7 +239,6 @@ export default async function registerRtkExtension(
         if (!filePath) return;
 
         const base = path.basename(filePath);
-        const ext = path.extname(filePath).toLowerCase();
         const lineCount = countLines(onlyPart.text);
 
         if (LOCKFILE_BASENAMES.has(base) && lineCount > LOCKFILE_MIN_LINES) {
@@ -276,33 +255,9 @@ export default async function registerRtkExtension(
           return;
         }
 
-        if (ext === ".log" && onlyPart.text.length >= PIPE_MIN_CHARS) {
-          const filtered = await pipeRunner(rtkBin, "log", onlyPart.text, {
-            timeoutMs: RTK_TIMEOUT_MS,
-            signal: ctx.signal,
-          });
-          if (filtered.killed || filtered.code !== 0) return;
-          if (
-            filtered.stdout.trim() &&
-            filtered.stdout.length < onlyPart.text.length
-          ) {
-            return { content: [{ type: "text" as const, text: filtered.stdout }] };
-          }
-          return;
-        }
-
-        if (CODE_EXTENSIONS.has(ext) && lineCount > READ_OUTLINE_MIN_LINES) {
-          const res = await pi.exec(
-            rtkBin,
-            ["read", "-m", "120", "-n", filePath],
-            { timeout: RTK_TIMEOUT_MS, signal: ctx.signal },
-          );
-          if (res.killed || res.code !== 0) return;
-          const nextText = `${res.stdout.trimEnd()}\n\n[rtk: condensed structural outline (${lineCount} lines total). Use read with offset/limit to inspect specific ranges.]`;
-          if (res.stdout.trim() && nextText.length < onlyPart.text.length) {
-            return { content: [{ type: "text" as const, text: nextText }] };
-          }
-        }
+        // Non-lockfile reads stay verbatim (see the session-log note above):
+        // exact content is what matters for edits, and Pi already truncates
+        // very large reads with a continuation notice.
         return;
       }
 

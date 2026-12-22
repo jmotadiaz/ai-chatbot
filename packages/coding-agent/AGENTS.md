@@ -211,7 +211,7 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | `extensions/subagent/` | First-party `subagent` tool (thin shell over the injected `CodingAgentWorkspace.runSubagent`) |
 | `extensions/artifacts/` | First-party `publish_artifact({ path, name })` tool + `/artifacts` command |
 | `extensions/codegraph/` | First-party CodeGraph MCP-mirror extension (`codegraph_explore` + `SERVER_INSTRUCTIONS`), active only when `.codegraph/` exists |
-| `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (`grep`/`find` -> `rtk pipe`) |
+| `extensions/rtk/` | First-party RTK extension: `tool_call` (`bash` -> `rtk rewrite`) + `tool_result` (lockfile `read` -> `rtk read`; `grep`/`find` -> `rtk pipe` when active) |
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
 
 The `extensions/<name>/` rows above are compatibility re-exports for the five
@@ -392,7 +392,7 @@ First-party Pi extension (`extensions/rtk/index.ts`) adapting `rtk init --agent 
 
 - **Shell (`tool_call`):** intercepts `bash` commands not already prefixed with `rtk ` and rewrites them via `rtk rewrite` (exit `0`/`3` rewrite, `1` passthrough, `2` block with reason). Fails open if `rtk` (`>= 0.23.0`) is missing.
 - **Native search tools (`tool_result`):** pipes large `grep` and `find` outputs (`>= 1500` chars) through `rtk pipe` with a strict never-worse size guard.
-- **Native `read` (`tool_result`, whole-file only):** condenses large code files (`> 350` lines) via `rtk read -m 120 -n`, lockfiles (`> 100` lines) via `rtk read -l aggressive -m 60`, and large `.log` files (`>= 1500` chars) via `rtk pipe -f log`. Ranged reads (`offset`/`limit`), small files, and images stay verbatim.
+- **Native `read` (`tool_result`, whole-file only):** condenses only lockfiles (`> 100` lines) via `rtk read -l aggressive -m 60`. Code and `.log` reads stay verbatim — session-log analysis showed code outlines triggered ranged re-reads in 79% of cases, cancelling the gross token saving; CodeGraph covers structural exploration. Ranged reads (`offset`/`limit`), small files, and images stay verbatim.
 - **Subagents:** included in child sessions via `selectExtensionFactories()`.
 - **Tests:** `tests/unit/extensions/rtk.test.ts`.
 

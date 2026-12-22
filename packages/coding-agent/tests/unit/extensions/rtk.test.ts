@@ -124,18 +124,10 @@ describe("rtk extension", () => {
     expect((alreadyRtk.input as { command: string }).command).toBe("rtk ls");
   });
 
-  it("pipes large grep/find/log outputs and condenses whole-file large code/lockfiles on read", async () => {
+  it("pipes large grep/find outputs and condenses lockfiles on read; code/log reads stay verbatim", async () => {
     const execMock = vi.fn(async (_bin: string, args: string[]) => {
       if (args[0] === "--version") {
         return { stdout: "rtk 1.2.0\n", stderr: "", code: 0, killed: false };
-      }
-      if (args[0] === "read" && args.includes("-m") && args.includes("120")) {
-        return {
-          stdout: "  1\texport function foo() {}",
-          stderr: "",
-          code: 0,
-          killed: false,
-        };
       }
       if (args[0] === "read" && args.includes("aggressive")) {
         return {
@@ -187,7 +179,9 @@ describe("rtk extension", () => {
     expect(pipeRunner).not.toHaveBeenCalled();
     expect(smallRes).toBeUndefined();
 
-    // Large whole-file code read -> deterministic structural outline
+    // Large whole-file code read stays verbatim: outlines proved to trigger
+    // ranged re-reads that cancelled out the gross token saving (session logs).
+    execMock.mockClear();
     const bigCode = "const x = 1;\n".repeat(400);
     const codeReadRes = await onToolResult(
       {
@@ -198,13 +192,8 @@ describe("rtk extension", () => {
       } as unknown as ToolResultEvent,
       { cwd: "/repo" },
     );
-    expect(execMock).toHaveBeenCalledWith(
-      "rtk",
-      ["read", "-m", "120", "-n", "/repo/src/big.ts"],
-      expect.any(Object),
-    );
-    expect(codeReadRes?.content[0].text).toContain("export function foo()");
-    expect(codeReadRes?.content[0].text).toContain("401 lines total");
+    expect(execMock).not.toHaveBeenCalled();
+    expect(codeReadRes).toBeUndefined();
 
     // Ranged read (with offset/limit) stays verbatim
     execMock.mockClear();
@@ -238,7 +227,9 @@ describe("rtk extension", () => {
     );
     expect(lockRes?.content[0].text).toContain("lockfile condensed");
 
-    // Large .log read -> rtk pipe -f log
+    // Large .log read stays verbatim too: only lockfiles are condensed on read.
+    pipeRunner.mockClear();
+    execMock.mockClear();
     const bigLog = "INFO request ok\n".repeat(200);
     const logRes = await onToolResult(
       {
@@ -249,9 +240,8 @@ describe("rtk extension", () => {
       } as unknown as ToolResultEvent,
       { cwd: "/repo" },
     );
-    expect(pipeRunner).toHaveBeenCalledWith("rtk", "log", bigLog, expect.any(Object));
-    expect(logRes).toEqual({
-      content: [{ type: "text", text: "compressed output" }],
-    });
+    expect(pipeRunner).not.toHaveBeenCalled();
+    expect(execMock).not.toHaveBeenCalled();
+    expect(logRes).toBeUndefined();
   });
 });
