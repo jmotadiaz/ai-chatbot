@@ -35,6 +35,7 @@ INVOCABLE_IDS = [
     "Hy4",
     "Hy4 flash",
     "Kimi K3.1 Pro",
+    "Kimi K3.2 Flash",
     "MiMo V2.6 Flash",
     "MiMo V2.6 Pro",
     "MiniMax M3.1 Flash",
@@ -108,7 +109,7 @@ def catalog(config):
 # --- server-side filtering ------------------------------------------------
 
 
-def test_catalog_returns_exactly_the_19_user_invocable_models_in_order(catalog):
+def test_catalog_returns_exactly_the_20_user_invocable_models_in_order(catalog):
     assert [m["id"] for m in catalog["models"]] == INVOCABLE_IDS
 
 
@@ -189,6 +190,7 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
         "GLM 5.4": {"input": 1.4, "output": 4.4, "cacheRead": 0.26, "cacheWrite": 0},
         "Hy4 flash": {"input": 0.07, "output": 0.281, "cacheRead": 0.003, "cacheWrite": 0},
         "Kimi K3.1 Pro": {"input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2},
+        "Kimi K3.2 Flash": {"input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0.3},
         "Muse Ember 1.1": {"input": 0.07, "output": 0.35, "cacheRead": 0.002, "cacheWrite": 0},
         "MiniMax M4": {"input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
@@ -207,7 +209,7 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash", "GLM 5.4",
-        "Hy4", "Hy4 flash", "Kimi K3.1 Pro", "MiMo V2.6 Flash",
+        "Hy4", "Hy4 flash", "Kimi K3.1 Pro", "Kimi K3.2 Flash", "MiMo V2.6 Flash",
         "MiMo V2.6 Pro", "MiniMax M3.1 Flash", "MiniMax M4", "Qwen 3.8 Flash",
         "Qwen4 Max", "Step 5",
     }
@@ -399,6 +401,39 @@ def test_step_5_matches_opencode_go_metadata(catalog):
     assert model["cost"] == {"input": 1, "output": 2.7, "cacheRead": 0.1, "cacheWrite": 0}
 
 
+def test_kimi_k32_flash_matches_opencode_go_metadata(catalog, config):
+    # Moonshot's lower-cost Kimi K3.2 tier (`canonical_id
+    # moonshotai/kimi-k3.2-flash`) on the recommended chat-completions
+    # endpoint, like Kimi K3.1 Pro.
+    params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
+    assert params["Kimi K3.2 Flash"]["model"] == "openai/kimi-k3.2-flash"
+    assert params["Kimi K3.2 Flash"]["api_base"] == "https://opencode.ai/zen/go/v1"
+
+    model = next(m for m in catalog["models"] if m["id"] == "Kimi K3.2 Flash")
+    assert model["company"] == "moonshotai"
+    assert model["isDefault"] is False
+    # 1_048_576 provider window -> the 400k cap; the provider output cap is
+    # the full window, published verbatim.
+    assert model["contextWindow"] == 400000
+    assert model["maxTokens"] == 1048576
+    assert model["reasoning"] is True
+    # Provider efforts low/high/max, with `high` as the provider default.
+    assert model["thinkingLevels"] == ["low", "high", "max"]
+    assert model["defaultThinkingLevel"] == "high"
+    # Text + image + video input upstream; the schema only carries img/pdf.
+    assert model["supportedFiles"] == ["img"]
+    assert model["supportedOutput"] == ["text"]
+    # Go privacy table: 0 days, corroborated by `go.zdr: true`.
+    assert model["zeroDataRetention"] is True
+    # OpenCode Go rates: $0.30 input / $1.20 output / $0.006 cache read /
+    # $0.30 cache write per million.
+    assert model["cost"] == {"input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0.3}
+    # The upstream declares no temperature/top_p/top_k support: no defaults.
+    assert model["temperature"] is None
+    assert model["topP"] is None
+    assert model["topK"] is None
+
+
 def test_effective_windows_follow_the_budget_policy(config):
     # OpenCode Go: effective = clamp(real_context / 2, 200_000, 400_000), capped
     # by any upstream price tier. Only these entries may deviate from the 400k
@@ -535,6 +570,8 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert params["MiniMax M4"] == "openai/minimax-m4"
     # Kimi K3.1 Pro replaces Kimi K3 on the same OpenAI-compatible endpoint.
     assert params["Kimi K3.1 Pro"] == "openai/kimi-k3.1-pro"
+    # Kimi K3.2 Flash is the lower-cost Kimi tier on the same endpoint.
+    assert params["Kimi K3.2 Flash"] == "openai/kimi-k3.2-flash"
     # OpenCode Go serves Muse Ember 1.1 only through /v1/responses: the
     # `responses/` prefix forces LiteLLM's bridge and avoids the
     # "Model does not support this protocol" error from chat/completions.

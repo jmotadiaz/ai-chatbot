@@ -69,7 +69,7 @@ router_settings:
       hidden: true
 
 model_list:
-  # ---------- 19 user_invocable: true models (model selector) --------------
+  # ---------- 20 user_invocable: true models (model selector) --------------
   #
   # `context_window` is the EFFECTIVE budget our clients get, not the window the
   # provider advertises. Consumers (Pi in the coding-agent, the chatbot
@@ -441,6 +441,41 @@ model_list:
       reasoning: true
       # Always-on reasoning: OpenCode Go advertises the low/high/max efforts,
       # so the catalog default "high" is supported as-is (no clamping).
+      thinking_levels: ["low", "high", "max"]
+      default_thinking_level: "high"
+      supported_files: [img]
+      supported_output: [text]
+      zero_data_retention: true
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # Kimi K3.2 Flash — Moonshot's lower-cost Kimi K3.2 tier on OpenCode Go
+  # (`canonical_id moonshotai/kimi-k3.2-flash`), through the same
+  # OpenAI-compatible endpoint as Kimi K3.1 Pro (`recommended_api:
+  # chat-completions`). `GET /v1/models`: 1_048_576 provider window / output
+  # cap -> the 400k effective budget; $0.30 input / $1.20 output / $0.006 cache
+  # read / $0.30 cache write per million; efforts low/high/max (default high);
+  # text + image + video input upstream (the schema only carries img/pdf, so
+  # video is recorded here and not published); no temperature/top_p/top_k
+  # support, so no sampling defaults. Go privacy table: "Kimi K3.2 Flash"
+  # 0 days -> zero-retention, corroborated by `go.zdr: true`.
+  - model_name: Kimi K3.2 Flash
+    litellm_params:
+      model: openai/kimi-k3.2-flash
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: moonshotai
+      context_window: 400000
+      max_output_tokens: 1048576
+      input_cost_per_token: 3.0e-7
+      output_cost_per_token: 1.2e-6
+      cache_read_input_token_cost: 6.0e-9
+      cache_creation_input_token_cost: 3.0e-7
+      reasoning: true
       thinking_levels: ["low", "high", "max"]
       default_thinking_level: "high"
       supported_files: [img]
