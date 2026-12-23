@@ -18,6 +18,7 @@ import {
 import { resolveCodingAgentDir } from "./paths";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { FILE_REFERENCE_PROMPT } from "./file-reference-prompt";
+import { MERMAID_DIAGRAMS_PROMPT } from "./mermaid-diagrams-prompt";
 import { selectExtensionFactories } from "../workspace/extension-factories";
 import registerMessageIdentityExtension, {
   MESSAGE_IDENTITY_EXTENSION_NAME,
@@ -106,9 +107,9 @@ export function makeCreateRuntime(
       modelRuntime,
       settingsManager,
       resourceLoaderOptions: {
-        // FILE_REFERENCE_PROMPT is harness-owned and appended to the system
-        // prompt. Extensions do not inject anything here.
-        appendSystemPrompt: [FILE_REFERENCE_PROMPT],
+        // Harness-owned UI formatting prompts appended to the system prompt.
+        // Extensions do not inject anything here.
+        appendSystemPrompt: [FILE_REFERENCE_PROMPT, MERMAID_DIAGRAMS_PROMPT],
         // External Pi packages alone keep the path-based (jiti) route. The
         // first-party extensions are NOT paths: they are the in-process
         // factories below, so each extension loads exactly once.

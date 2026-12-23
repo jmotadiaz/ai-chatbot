@@ -11,6 +11,7 @@ export const RESPONSE_FORMAT_PROMPT = `
 - Use lists and bullet points when a clear enumeration is needed.
   - Use numbered lists only for ranked or sequential items. Otherwise, use bullet points.
 - Use fenced code blocks with language identifiers for code snippets. Use inline code (\`backticks\`) for short references like file names, variables, or commands.
+- When a diagram helps explain flows, architectures, sequences, or relationships, use a fenced \`mermaid\` code block (rendered visually by the UI) instead of ASCII / plain-text diagrams. Quote Mermaid node labels that contain special characters such as parentheses, brackets, or colons (e.g. \`A["Step (async)"]\`), and avoid raw HTML tags inside labels.
 
 ## Language and Tone
 - Respond in the user's language unless they request otherwise.

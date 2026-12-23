@@ -34,6 +34,12 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
 }));
 
 const { makeCreateRuntime } = await import("../../../src/runtime/runtime-factory");
+const { FILE_REFERENCE_PROMPT } = await import(
+  "../../../src/runtime/file-reference-prompt"
+);
+const { MERMAID_DIAGRAMS_PROMPT } = await import(
+  "../../../src/runtime/mermaid-diagrams-prompt"
+);
 const { createCodingAgentWorkspace } = await import(
   "../../../src/workspace/create-coding-agent-workspace"
 );
@@ -123,6 +129,21 @@ describe("per-session extension factory assembly", () => {
     } as never);
     expect(names(captured.servicesOptions[0]!.resourceLoaderOptions.extensionFactories)).toEqual([
       "message-identity",
+    ]);
+  });
+
+  it("appends harness UI formatting prompts (file references and Mermaid diagrams)", async () => {
+    const parentOptions = await loaderOptions();
+    expect(parentOptions.appendSystemPrompt).toEqual([
+      FILE_REFERENCE_PROMPT,
+      MERMAID_DIAGRAMS_PROMPT,
+    ]);
+
+    captured.servicesOptions.length = 0;
+    const subagentOptions = await loaderOptions(false);
+    expect(subagentOptions.appendSystemPrompt).toEqual([
+      FILE_REFERENCE_PROMPT,
+      MERMAID_DIAGRAMS_PROMPT,
     ]);
   });
 });
