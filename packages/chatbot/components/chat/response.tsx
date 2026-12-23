@@ -5,9 +5,9 @@ import type { StreamdownProps } from "streamdown";
 import { Streamdown } from "streamdown";
 import addClasses from "rehype-class-names";
 import { code } from "@streamdown/code";
-import { mermaid } from "@streamdown/mermaid";
 import { math } from "@streamdown/math";
 import { cjk } from "@streamdown/cjk";
+import { peleMermaid } from "./pele-mermaid-plugin";
 import { cn } from "@/lib/utils/helpers";
 
 export const Response = memo(
@@ -17,7 +17,7 @@ export const Response = memo(
         "size-full animate-streaming [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className,
       )}
-      plugins={{ code, mermaid, math, cjk }}
+      plugins={{ code, mermaid: peleMermaid, math, cjk }}
       rehypePlugins={[
         [
           addClasses,

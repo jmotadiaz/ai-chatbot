@@ -137,6 +137,20 @@ input[type=number] {
   --input: oklch(0.92 0.004 286.32);
   --ring: oklch(0.705 0.015 286.067);
   --font-weight-semibold: 550;
+  /* Pele Mermaid diagram theme tokens (light mode) */
+  --pele-bg: var(--background);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: oklch(0.45 0.012 286);
+  --pele-surface: var(--muted);
+  --pele-surface-alt: oklch(0.935 0.004 286);
+  --pele-border: var(--ring);
+  --pele-accent: oklch(0.546 0.175 260);
+  --pele-critical: var(--destructive);
+  --pele-error: var(--destructive);
+  --pele-font: var(--font-albert-sans), system-ui, sans-serif;
+  --pele-font-mono: var(--font-fira-code), ui-monospace, monospace;
+  --pele-radius: 6px;
 }
 
 [data-color-mode='dark'] {
@@ -174,6 +188,22 @@ input[type=number] {
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(0.206 0.006 285.9);
   --sidebar-ring: oklch(0.442 0.017 285.786);
+  /* Pele Mermaid diagram theme tokens (dark mode) */
+  --pele-bg: var(--background);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--muted-foreground);
+  --pele-surface: var(--card);
+  --pele-surface-alt: var(--input);
+  --pele-border: var(--ring);
+  --pele-accent: oklch(0.68 0.16 255);
+  --pele-critical: var(--destructive-foreground);
+  --pele-error: var(--destructive-foreground);
+  --pele-series-1: var(--chart-1);
+  --pele-series-2: var(--chart-2);
+  --pele-series-3: var(--chart-3);
+  --pele-series-4: var(--chart-4);
+  --pele-series-5: var(--chart-5);
 }
 
 @layer base {
