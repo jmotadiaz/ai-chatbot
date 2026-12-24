@@ -1,6 +1,6 @@
 """Round-trip of an opaque reasoning chain through LiteLLM's Responses bridge.
 
-The Responses-only model (`Muse Ember 1.1`) reaches chat
+Responses-only models (`Muse Ember 1.1`, `SubQ Savant 1.5`) reach chat
 clients through LiteLLM's completion->Responses bridge (`openai/responses/<model>`). That
 provider does not expose readable reasoning: it returns a `reasoning` output item
 carrying `encrypted_content` and an empty `summary` (verified against the live

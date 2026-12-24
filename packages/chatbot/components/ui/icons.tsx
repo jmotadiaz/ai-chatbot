@@ -812,6 +812,22 @@ export const NvidiaIcon = ({ size = 16 }: { size?: number }) => (
 );
 
 
+export const SubquadraticIcon = ({ size = 16 }: { size?: number }) => (
+  <svg
+    height={size}
+    viewBox="0 0 48 48"
+    width={size}
+    xmlns="http://www.w3.org/2000/svg"
+  >
+    <title>Subquadratic</title>
+    <rect width="16" height="16" fill="#FFE237" />
+    <rect x="16" y="16" width="16" height="16" fill="#999489" />
+    <rect x="32" width="16" height="16" fill="#EB521E" />
+    <rect y="32" width="16" height="16" fill="#3F7D31" />
+    <rect x="32" y="32" width="16" height="16" fill="#0834BC" />
+  </svg>
+);
+
 export const StepfunIcon = ({ size = 16 }: { size?: number }) => (
   <svg fill="currentColor" fill-rule="evenodd" height={size} width={size} style={{ flex: "none", lineHeight: "1" }} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
     <title>StepFun</title>

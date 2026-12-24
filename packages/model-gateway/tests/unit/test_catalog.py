@@ -31,7 +31,6 @@ INVOCABLE_IDS = [
     "GLM 5.3",
     "GLM 5.3 Flash",
     "GLM 5.4",
-    "HungerG Free",
     "Hy4",
     "Hy4 flash",
     "Kimi K3.1 Pro",
@@ -44,6 +43,7 @@ INVOCABLE_IDS = [
     "Qwen 3.8 Flash",
     "Qwen4 Max",
     "Step 5",
+    "SubQ Savant 1.5",
 ]
 
 # Alias-only hidden models (`user_invocable: false`, not Default Model
@@ -193,6 +193,7 @@ def test_costs_match_the_opencode_go_price_sheet(catalog):
         "Kimi K3.2 Flash": {"input": 0.3, "output": 1.2, "cacheRead": 0.006, "cacheWrite": 0.3},
         "Muse Ember 1.1": {"input": 0.07, "output": 0.35, "cacheRead": 0.002, "cacheWrite": 0},
         "MiniMax M4": {"input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0},
+        "SubQ Savant 1.5": {"input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0},
         "Qwen 3.8 Flash": {"input": 0.15, "output": 0.47, "cacheRead": 0.016, "cacheWrite": 0.2},
     }
     costs = {m["id"]: m["cost"] for m in catalog["models"]}
@@ -205,7 +206,7 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
     # retention" per model): `0 days` is zero-retention, `30 days` and `Not
     # ZDR` are not. Free tiers are in both groups — never infer this from cost.
     retained = {
-        "Claude Haiku", "Muse Ember 1.1",
+        "Claude Haiku", "Muse Ember 1.1", "SubQ Savant 1.5",
     }
     zdr = {
         "Deepseek v4.1 Flash", "GLM 5.3", "GLM 5.3 Flash", "GLM 5.4",
@@ -218,15 +219,12 @@ def test_opencode_go_zdr_matches_the_privacy_table(catalog, config):
         if (m.get("model_info") or {}).get("user_invocable") is True
         and "opencode" in str((m["litellm_params"].get("api_base") or ""))
     }
-    assert go_ids == retained | zdr | {"HungerG Free"}
+    assert go_ids == retained | zdr
     entries = {m["id"]: m for m in catalog["models"]}
     for name in retained:
         assert entries[name]["zeroDataRetention"] is False, name
     for name in zdr:
         assert entries[name]["zeroDataRetention"] is True, name
-    # HungerG Free is not in the retention table yet: the Go free-tier notice
-    # ("No data training") and `go.zdr: true` are its source for now.
-    assert entries["HungerG Free"]["zeroDataRetention"] is True
 
 
 def test_minimax_m31_flash_is_no_longer_free(catalog):
@@ -295,34 +293,6 @@ def test_muse_ember_11_matches_opencode_go_metadata(catalog, config):
     assert model["topK"] is None
 
 
-def test_hungerg_free_is_free_multimodal_and_zdr(catalog):
-    model = next(m for m in catalog["models"] if m["id"] == "HungerG Free")
-    # Stealth model without a public vendor: it is disclosed as `opencode`,
-    # like the other vendorless entries.
-    assert model["company"] == "opencode"
-    assert model["isDefault"] is False
-    # Free tier on OpenCode Go: the same 400k cap as other 1M-window models
-    # (half of the provider window, see the budget policy in `config.yaml`).
-    assert model["contextWindow"] == 400000
-    assert model["maxTokens"] == 65536
-    assert model["reasoning"] is True
-    # No effort ladder and no toggle in the provider metadata: there is no value
-    # to send as `reasoning_effort`, so no level is exposed.
-    assert model["thinkingLevels"] == []
-    assert model["defaultThinkingLevel"] is None
-    # Text + image + video input upstream; the schema only carries img/pdf.
-    assert model["supportedFiles"] == ["img"]
-    assert model["supportedOutput"] == ["text"]
-    # Go docs ("No data training") and the models endpoint (`zdr: true`).
-    assert model["zeroDataRetention"] is True
-    # Free for a limited time.
-    assert model["cost"] == {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
-    # The model does not declare temperature/top_p/top_k: no sampling default.
-    assert model["temperature"] is None
-    assert model["topP"] is None
-    assert model["topK"] is None
-
-
 def test_hy4_is_multimodal_and_exposes_the_two_provider_efforts(catalog):
     model = next(m for m in catalog["models"] if m["id"] == "Hy4")
     assert model["company"] == "tencent"
@@ -366,6 +336,36 @@ def test_hy4_flash_is_no_longer_free(catalog):
         "cacheRead": 0.003,
         "cacheWrite": 0,
     }
+
+
+def test_subq_savant_15_matches_opencode_go_metadata(catalog, config):
+    # Subquadratic's long-context reasoning model, served on OpenCode Go only
+    # through the Responses API (`recommended_api: responses`), so it uses the
+    # Responses bridge prefix like Muse Ember 1.1.
+    params = {m["model_name"]: m["litellm_params"] for m in config["model_list"]}
+    assert params["SubQ Savant 1.5"]["model"] == "openai/responses/subq-savant-1.5"
+    assert params["SubQ Savant 1.5"]["api_base"] == "https://opencode.ai/zen/go/v1"
+
+    model = next(m for m in catalog["models"] if m["id"] == "SubQ Savant 1.5")
+    assert model["company"] == "subquadratic"
+    assert model["isDefault"] is False
+    # 4M provider window -> the 400k cap; 4194304 is the provider output cap.
+    assert model["contextWindow"] == 400000
+    assert model["maxTokens"] == 4194304
+    assert model["reasoning"] is True
+    assert model["thinkingLevels"] == ["low", "high", "max"]
+    assert model["defaultThinkingLevel"] == "high"
+    assert model["supportedFiles"] == ["img", "pdf"]
+    assert model["supportedOutput"] == ["text"]
+    # Go privacy table: 30 days retention (`go.zdr: false` corroborates).
+    assert model["zeroDataRetention"] is False
+    # OpenCode Go rates: $0.10 input / $0.50 output / $0.01 cache read.
+    assert model["cost"] == {"input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0}
+    # temperature unsupported; top_p supported without a documented default;
+    # top_k unsupported -> no defaults sent.
+    assert model["temperature"] is None
+    assert model["topP"] is None
+    assert model["topK"] is None
 
 
 def test_glm_54_is_the_multimodal_glm_flagship(catalog):
@@ -579,12 +579,12 @@ def test_opencode_upstream_slugs_match_the_provider_catalog(config):
     assert "Muse Spark 1.3" not in params
     # Hy4 is served as a plain OpenAI-compatible chat/completions model.
     assert params["Hy4"] == "openai/hy4"
-    # HungerG Free keeps its OpenCode Go slug as-is.
-    assert params["HungerG Free"] == "openai/hungerg-free"
     # Hy4 flash is no longer free: the `-free` slug disappeared.
     assert params["Hy4 flash"] == "openai/hy4-flash"
     # Step 5 dropped the preview suffix upstream.
     assert params["Step 5"] == "openai/step-5"
+    # SubQ Savant 1.5 declares only `api.responses`: bridge via /v1/responses.
+    assert params["SubQ Savant 1.5"] == "openai/responses/subq-savant-1.5"
     # GLM 5.4 is served on the same OpenAI-compatible endpoint as GLM 5.3.
     assert params["GLM 5.4"] == "openai/glm-5.4"
 

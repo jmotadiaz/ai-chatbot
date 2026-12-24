@@ -107,7 +107,7 @@ def test_alias_outside_the_bridged_set_is_left_untouched():
 
 
 def test_bridged_model_names_come_from_the_shipped_config():
-    assert bridged_model_names(CONFIG_PATH) == {"Muse Ember 1.1"}
+    assert bridged_model_names(CONFIG_PATH) == {"Muse Ember 1.1", "SubQ Savant 1.5"}
 
 
 def test_stripped_chat_model_is_left_untouched():

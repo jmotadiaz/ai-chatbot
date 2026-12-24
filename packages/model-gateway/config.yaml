@@ -325,43 +325,6 @@ model_list:
       default_top_p: 0.95
       default_top_k: null
 
-  # HungerG Free — stealth reasoning model on OpenCode Go, free for a limited
-  # time (1M provider window). Multimodal: the provider declares text, image
-  # and video input; the catalog schema only understands `img`/`pdf`, so video
-  # is not represented and the entry publishes `[img]`. The provider declares
-  # reasoning support with neither an effort ladder nor a toggle, so there is
-  # no value to send as `reasoning_effort`: `thinking_levels` stays empty and
-  # the model runs at its provider default. It does not declare temperature,
-  # top_p nor top_k either, so no sampling default is imposed.
-  # Free tier, so half of its 1M window is the cap: 400k, like other free tiers.
-  # Privacy (Go docs + models endpoint): "Free for a limited
-  # time. No data training: your prompts and completions are not used to train
-  # models" and `zdr: true` → zero-retention.
-  - model_name: HungerG Free
-    litellm_params:
-      model: openai/hungerg-free
-      api_base: https://opencode.ai/zen/go/v1
-      api_key: os.environ/OPENCODE_API_KEY
-    model_info:
-      user_invocable: true
-      is_default: false
-      company: opencode
-      context_window: 400000
-      max_output_tokens: 65536
-      input_cost_per_token: 0
-      output_cost_per_token: 0
-      cache_read_input_token_cost: 0
-      cache_creation_input_token_cost: 0
-      reasoning: true
-      thinking_levels: []
-      default_thinking_level: null
-      supported_files: [img]
-      supported_output: [text]
-      zero_data_retention: true
-      default_temperature: null
-      default_top_p: null
-      default_top_k: null
-
   # Hy4 — Tencent's model on OpenCode Go, through the OpenAI-compatible
   # endpoint. Multimodal (text + image) with a 1M provider window, and the
   # provider advertises exactly two reasoning efforts: "none" (our "off") and
@@ -713,6 +676,46 @@ model_list:
       supported_files: [img]
       supported_output: [text]
       zero_data_retention: true
+      default_temperature: null
+      default_top_p: null
+      default_top_k: null
+
+  # SubQ Savant 1.5 — Subquadratic's long-context reasoning model on OpenCode
+  # Go (`canonical_id` `subquadratic/subq-savant-1.5`, released 2026-12-22).
+  # `GET /v1/models` (2026-12-24): 4_194_304 provider window -> the 400k
+  # effective budget cap; output cap 4_194_304 published verbatim (no context
+  # price overrides). Costs: $0.10 input / $0.50 output / $0.01 cache read per
+  # million (implicit cache, no cache-write charge). Served through the
+  # Responses API only (`recommended_api: responses`, only `api.responses`
+  # declared): the `responses/` prefix enables LiteLLM's completion->Responses
+  # bridge, like Muse Ember 1.1. Efforts low/high/max with `high` as the
+  # provider default (all valid upstream rungs, no rewrite needed).
+  # Modalities: text + image + pdf input. `temperature: false` -> null;
+  # `top_p: true` and `top_k: false`, with no documented top_p default -> null.
+  # Go privacy table: "No data training ... Data is retained for 30 days;
+  # content flagged for safety review may be kept longer" (`go.zdr: false`
+  # corroborates) -> NOT zero-retention.
+  - model_name: SubQ Savant 1.5
+    litellm_params:
+      model: openai/responses/subq-savant-1.5
+      api_base: https://opencode.ai/zen/go/v1
+      api_key: os.environ/OPENCODE_API_KEY
+    model_info:
+      user_invocable: true
+      is_default: false
+      company: subquadratic
+      context_window: 400000
+      max_output_tokens: 4194304
+      input_cost_per_token: 1.0e-7
+      output_cost_per_token: 5.0e-7
+      cache_read_input_token_cost: 1.0e-8
+      cache_creation_input_token_cost: 0
+      reasoning: true
+      thinking_levels: ["low", "high", "max"]
+      default_thinking_level: "high"
+      supported_files: [img, pdf]
+      supported_output: [text]
+      zero_data_retention: false
       default_temperature: null
       default_top_p: null
       default_top_k: null

@@ -42,7 +42,7 @@ payload as the canonical one below and needs no migration.
 ```bash
 # one model, the fields this package consumes
 curl -s https://opencode.ai/inference/go/v1/models \
-  | jq '.data[] | select(.id=="hungerg-free")
+  | jq '.data[] | select(.id=="hy4")
         | {id, name, limit, cost: .cost.text, reasoning: .capabilities.reasoning,
            sampling: [.capabilities.temperature, .capabilities.top_p, .capabilities.top_k],
            input: .modalities.input, go}'
@@ -74,7 +74,7 @@ the `/v1/responses` bridge for Muse Ember) live in
 
 | Field | Rule |
 | --- | --- |
-| `model_name` | The provider display name (`HungerG Free`, `Hy4 flash`). It is the picker id, Pi's model id and the request `model`: renaming it breaks stored chats and worker sessions. |
+| `model_name` | The provider display name (`GLM 5.4`, `Hy4 flash`). It is the picker id, Pi's model id and the request `model`: renaming it breaks stored chats and worker sessions. |
 | `litellm_params.model` | `openai/<slug>`; `anthropic/<slug>` for the Anthropic-compatible endpoint; `openai/responses/<slug>` forces the `/v1/responses` bridge (Muse Ember). |
 | `context_window` | The **effective** budget, not the provider window. OpenCode Go entries: `clamp(real_context / 2, 200_000, 400_000)`, then capped by any upstream price tier (`cost.text.input.overrides[].when.context.gt` — that is what derives Claude Haiku's `100_000`). Google AI Studio keeps `160_000` because its Tier 1 TPM is a real per-minute limit. Compaction thresholds derive from it — the block comment at the top of `model_list` is the source of truth, and `test_effective_windows_follow_the_budget_policy` is the guard. |
 | `max_output_tokens` | The provider's declared output cap, verbatim. Never the effective window. |

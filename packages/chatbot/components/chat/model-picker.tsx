@@ -27,6 +27,7 @@ import {
   NvidiaIcon,
   TencentIcon,
   StepfunIcon,
+  SubquadraticIcon,
 } from "@/components/ui/icons";
 
 interface ModelPickerProps {
@@ -159,6 +160,7 @@ const icons: Record<string, React.ComponentType<{ size: number }>> = {
   zai: ZaiIcon,
   xiaomi: XiaomiIcon,
   stepfun: StepfunIcon,
+  subquadratic: SubquadraticIcon,
   tencent: TencentIcon,
   "ai chatbot": LogoIcon,
   "ai-chatbot": LogoIcon,
