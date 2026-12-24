@@ -18,6 +18,10 @@ vi.mock("@/lib/features/auth/with-auth/hoc", () => ({
       Component({ ...props, user: { id: "user-1" } }),
 }));
 
+// Page-wiring suite (ADR 0013): the double fixes the project row so the test
+// covers how the page maps its fields into ChatLayout's chatConfig (including
+// refinePromptMode). The real DB-backed getProjectById query and its ownership
+// scoping are outside this suite's guarantee.
 vi.mock("@/lib/features/project/queries", () => ({
   getProjectById: vi.fn(async () => mockState.project ?? null),
 }));
@@ -27,6 +31,8 @@ vi.mock("@/components/chat/lifecycle-shell", () => ({
   ChatLifecycleShell: () => null,
 }));
 vi.mock("@/app/(chat)/chat-layout", () => ({ ChatLayout: () => null }));
+// Doubles only the catalog fetch so the page renders deterministically; the
+// real Gateway catalog request and its failure handling are covered elsewhere.
 vi.mock("@/lib/infrastructure/ai/catalog", () => ({
   fetchPublicModelCatalog: async () => [],
 }));

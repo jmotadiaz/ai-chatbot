@@ -212,6 +212,111 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
 
     stopSecond();
     expect(transport.subscribers).toHaveLength(0);
+    const abortCalls = transport.abortRun.mock.calls.length;
+    stopSecond();
+    stopSecond();
+    expect(transport.abortRun).toHaveBeenCalledTimes(abortCalls);
+  });
+
+  it("reentrant start after a cursor advance reconnects from the live cursor", async () => {
+    const transport = new FakeTransport();
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot({
+          cursor: { epoch: "e1", seq: 1 },
+          running: true,
+        }),
+      },
+      { transport },
+    );
+
+    const stopFirst = store.start();
+    await vi.waitFor(() =>
+      expect(transport.connectAgent).toHaveBeenCalledTimes(1),
+    );
+    transport.emit(cursorEvent("e1", 7));
+    stopFirst();
+
+    const stopSecond = store.start();
+    await vi.waitFor(() =>
+      expect(transport.connectAgent).toHaveBeenCalledTimes(2),
+    );
+    expect(transport.connectAgent.mock.calls[1]![0]?.forwardedProps).toEqual({
+      afterSeq: 7,
+      epoch: "e1",
+    });
+    stopSecond();
+  });
+
+  it("reentrant start does not reconnect after shouldReconnect becomes false", async () => {
+    const transport = new FakeTransport();
+    const fetchMock = vi.fn();
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot({
+          cursor: { epoch: "e1", seq: 1 },
+          running: true,
+        }),
+      },
+      { transport, fetch: fetchMock as unknown as typeof fetch },
+    );
+
+    const stopFirst = store.start();
+    await vi.waitFor(() =>
+      expect(transport.connectAgent).toHaveBeenCalledTimes(1),
+    );
+    transport.emit({
+      type: EventType.RUN_FINISHED,
+      threadId: "s",
+      runId: "r",
+    } as BaseEvent);
+    expect(store.getSnapshot().isRunning).toBe(false);
+    stopFirst();
+
+    const stopSecond = store.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(transport.connectAgent).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    stopSecond();
+  });
+
+  it("reentrant start reconnects an active new turn from the live cursor", async () => {
+    const transport = new FakeTransport();
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot({
+          cursor: { epoch: "e1", seq: 2 },
+          running: false,
+        }),
+      },
+      { transport },
+    );
+
+    const stopFirst = store.start();
+    expect(transport.connectAgent).not.toHaveBeenCalled();
+
+    expect(await store.sendMessage("hello")).toBe(true);
+    transport.emit(cursorEvent("e1", 6));
+    stopFirst();
+
+    const stopSecond = store.start();
+    await vi.waitFor(() =>
+      expect(transport.connectAgent).toHaveBeenCalledTimes(1),
+    );
+    expect(transport.connectAgent.mock.calls[0]![0]?.forwardedProps).toEqual({
+      afterSeq: 6,
+      epoch: "e1",
+    });
+    stopSecond();
   });
 
   it("emits zero times for a cursor-only event and keeps the snapshot reference stable", () => {

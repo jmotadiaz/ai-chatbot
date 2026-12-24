@@ -3,26 +3,12 @@ import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupMswServer } from "../../helpers/msw-server";
+import { makeSseResponse } from "../../helpers/agent-code-chat-seam";
 import {
   useCodingAgent,
   type ReadonlyCodingAgentResult,
   type UseCodingAgentResult,
 } from "@/lib/features/code/hooks/use-coding-agent";
-
-function makeSseResponse(events: object[]): Response {
-  const encoder = new TextEncoder();
-  return new Response(
-    new ReadableStream({
-      start(controller) {
-        for (const event of events) {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-        }
-        controller.close();
-      },
-    }),
-    { headers: { "Content-Type": "text/event-stream" } },
-  );
-}
 
 const snapshotUrl = "*/api/agent/code/sessions/s/snapshot";
 const connectUrl = "*/api/agent/code/connect";

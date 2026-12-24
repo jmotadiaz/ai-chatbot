@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   seedPendingComments,
   setupAgentCodeChatSeam,
+  stubCssSupport,
 } from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
 import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
@@ -11,19 +12,19 @@ import type { PendingComment } from "@/components/code/file-browser/types";
 
 // AgentConversation renders the real transcript, whose shells expect the app
 // environment providers.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/app/providers", () => ({
-  useSidebarContext: () => ({
-    showSidebar: false,
-    setShowSidebar: () => {},
-    toggleSidebar: () => {},
-  }),
-}));
-vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
+vi.mock("next/navigation", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockNextNavigation(),
+);
+vi.mock("@/app/providers", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppProviders(),
+);
+vi.mock("@/app/actions/theme", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppThemeActions(),
+);
 
 const seam = setupAgentCodeChatSeam();
 
-vi.stubGlobal("CSS", { supports: () => true });
+stubCssSupport();
 
 const modelThinking = new Map([
   ["m", { levels: ["low"] as ("low")[], defaultLevel: "low" as const }],

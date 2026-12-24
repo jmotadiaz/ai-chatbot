@@ -196,25 +196,14 @@ export interface FrameScheduler {
 /**
  * Injectable platform seams. Every field has a production default: the real
  * `ConnectableHttpAgent` with the BFF URLs, global `fetch`, `document` /
- * `window` when present, and the browser rAF scheduler.
+ * `window` when present, and the browser rAF scheduler. `null` explicitly
+ * disables a target or the scheduler (for example, to run in node with no
+ * batching).
  */
 export interface CodingAgentSessionStoreDeps {
   transport?: CodingAgentTransport | CodingAgentTransportFactory;
-  /** Alias for `transport` for callers that name the fake agent directly. */
-  agent?: CodingAgentTransport | CodingAgentTransportFactory;
-  createTransport?: CodingAgentTransportFactory;
   fetch?: typeof fetch;
   document?: PageDocumentTarget | null;
   window?: PageWindowTarget | null;
-  documentTarget?: PageDocumentTarget | null;
-  windowTarget?: PageWindowTarget | null;
-  targets?: {
-    document?: PageDocumentTarget | null;
-    window?: PageWindowTarget | null;
-  };
   scheduler?: FrameScheduler | null;
-  requestAnimationFrame?: FrameScheduler["requestAnimationFrame"];
-  cancelAnimationFrame?: FrameScheduler["cancelAnimationFrame"];
-  raf?: FrameScheduler["requestAnimationFrame"];
-  cancelRaf?: FrameScheduler["cancelAnimationFrame"];
 }

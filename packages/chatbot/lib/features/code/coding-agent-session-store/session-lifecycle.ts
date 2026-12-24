@@ -403,12 +403,16 @@ export function createSessionLifecycle(
 
     if (initialSnapshot) {
       // The server render already delivered the messages and the cursor they
-      // correspond to. Resume from that cursor directly; the worker replays
-      // everything after it, including whatever it emitted while the HTML was
-      // in flight. loadSnapshot stays reachable as the recovery path (409
-      // cursor reset from a worker restart, or a run with no cursor yet).
-      if (initialSnapshot.running && initialSnapshot.cursor) {
-        void connect(initialSnapshot.cursor);
+      // correspond to. On the first start those seed ControlState; on a
+      // reentrant start (React StrictMode start → stop → start) ControlState
+      // may have moved on, so decide from the live values instead of the
+      // stale seed. The worker replays everything after the cursor,
+      // including whatever it emitted while the HTML was in flight;
+      // loadSnapshot stays reachable as the recovery path (409 cursor reset
+      // from a worker restart, or a run with no cursor yet).
+      const current = getControl();
+      if (current.shouldReconnect && current.cursor) {
+        void connect(current.cursor);
       }
     } else {
       void loadSnapshot();

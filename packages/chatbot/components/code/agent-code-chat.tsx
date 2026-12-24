@@ -126,8 +126,8 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   // Exclusive dispatch. The worker keeps one pending message at a time
   // (promote is clear-then-enqueue), so each queue owns a different surface
-  // and they never coexist: `followUp` is the armed-but-unsent Mensaje en
-  // Espera, editable/discardable/promotable from the chip above the
+  // and they never coexist: `followUp` is the armed-but-unsent Pending
+  // Message, editable/discardable/promotable from the chip above the
   // textarea; `steering` is already sent, so it lives read-only in the
   // transcript as a bubble until the model receives it. Both are derived
   // from the same raw queues — the worker's queues are the only source of
