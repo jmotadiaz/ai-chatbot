@@ -1,83 +1,44 @@
 /** @vitest-environment jsdom */
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import { setupAgentCodeChatSeam } from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
-import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
+import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
 
-const mocks = vi.hoisted(() => ({
-  cancel: vi.fn(() => Promise.resolve(null)),
-  sendMessage: vi.fn(() => Promise.resolve(true)),
-  enqueueFollowUp: vi.fn(() => Promise.resolve()),
-  clearQueue: vi.fn(() => Promise.resolve()),
-  promoteToSteering: vi.fn(() => Promise.resolve()),
-  conversation: vi.fn((_props: unknown) => null),
-  hookResult: {
-    messages: [],
-    items: [],
-    toolErrors: new Map(),
-    turnFiles: new Map(),
-    isRunning: true,
-    isLoading: false,
-    sendMessage: undefined as unknown as () => Promise<boolean>,
-    pendingQueues: { steering: [] as string[], followUp: [] as string[] },
-    enqueueFollowUp: undefined as unknown as (text: string) => Promise<void>,
-    clearQueue: undefined as unknown as () => Promise<void>,
-    promoteToSteering: undefined as unknown as (text: string) => Promise<void>,
-    status: { kind: "thinking" } as AgentStatus,
-    error: null as string | null,
-    cancel: undefined as unknown as () => Promise<string | null>,
-  },
-}));
-mocks.hookResult.sendMessage = mocks.sendMessage;
-mocks.hookResult.enqueueFollowUp = mocks.enqueueFollowUp;
-mocks.hookResult.clearQueue = mocks.clearQueue;
-mocks.hookResult.promoteToSteering = mocks.promoteToSteering;
-mocks.hookResult.cancel = mocks.cancel;
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: () => mocks.hookResult,
-}));
-vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
-  usePromptRefiner: () => ({
-    isLoadingRefinedPrompt: false,
-    refinePrompt: vi.fn(),
-    undo: vi.fn(),
-    hasPreviousMessage: false,
+// AgentConversation renders the real transcript, whose shells expect the app
+// environment providers.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/app/providers", () => ({
+  useSidebarContext: () => ({
+    showSidebar: false,
+    setShowSidebar: () => {},
+    toggleSidebar: () => {},
   }),
 }));
-vi.mock("@/components/code/agent-conversation", () => ({
-  // Spy: the steering bubble is a prop derived from the rehydrated queues.
-  AgentConversation: (props: unknown) => {
-    mocks.conversation(props);
-    return null;
-  },
-}));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  useFileBrowser: () => ({
-    state: { pendingComments: [] },
-    actions: { clearComments: vi.fn() },
-  }),
-}));
-vi.mock("@/components/code/file-browser/pending-comments-bar", () => ({
-  PendingCommentsBar: () => null,
-}));
+vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
+
+const seam = setupAgentCodeChatSeam();
 
 // jsdom in this setup does not expose the CSS global the Textarea autosize
 // effect probes.
 vi.stubGlobal("CSS", { supports: () => true });
 
+beforeEach(() => {
+  seam.reset();
+  window.localStorage.clear();
+});
+
 afterEach(() => {
   cleanup();
-  mocks.sendMessage.mockClear();
-  mocks.sendMessage.mockImplementation(() => Promise.resolve(true));
-  mocks.hookResult.isRunning = true;
-  mocks.hookResult.pendingQueues = { steering: [], followUp: [] };
-  mocks.conversation.mockClear();
-  mocks.hookResult.error = null;
 });
 
 const renderChat = () =>
-  render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />);
+  render(
+    <FileBrowserProvider project="p" sessionId="s">
+      <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />
+    </FileBrowserProvider>,
+  );
 
 const submitForm = () => {
   const form = screen.getByTestId("chat-input").closest("form");
@@ -87,37 +48,44 @@ const submitForm = () => {
 
 describe("AgentCodeChat mid-turn submit edge cases (ticket 04)", () => {
   it("keeps the draft and shows the banner error when the worker rejects the send", async () => {
-    mocks.sendMessage.mockImplementation(() => Promise.resolve(false));
-    mocks.hookResult.error =
-      "Failed to queue follow-up: worker unreachable (Failed to fetch)";
+    seam.snapshot = { messages: [], cursor: null, running: true };
+    seam.followUpResponse = () => HttpResponse.error();
     renderChat();
+    await screen.findByLabelText("Queue follow-up");
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "do not lose me" },
     });
     submitForm();
 
-    await vi.waitFor(() => {
-      expect(mocks.sendMessage).toHaveBeenCalledWith("do not lose me");
+    await waitFor(() => expect(seam.requests.followUp).toHaveLength(1));
+    expect(seam.requests.followUp[0]).toEqual({
+      sessionId: "s",
+      text: "do not lose me",
     });
     // The text survives in the textarea and the failure is visible.
     expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).value).toBe(
       "do not lose me",
     );
-    expect(screen.getByRole("alert").textContent).toMatch(/worker unreachable/i);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/worker unreachable/i),
+    );
   });
 
   it("clears the composer once the worker accepts the mid-turn send", async () => {
-    mocks.sendMessage.mockImplementation(() => Promise.resolve(true));
+    seam.snapshot = { messages: [], cursor: null, running: true };
     renderChat();
+    await screen.findByLabelText("Queue follow-up");
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "steer a bit" },
     });
     submitForm();
 
-    await vi.waitFor(() => {
-      expect(mocks.sendMessage).toHaveBeenCalledWith("steer a bit");
+    await waitFor(() => expect(seam.requests.followUp).toHaveLength(1));
+    expect(seam.requests.followUp[0]).toEqual({
+      sessionId: "s",
+      text: "steer a bit",
     });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(
         (screen.getByTestId("chat-input") as HTMLTextAreaElement).value,
       ).toBe("");
@@ -126,19 +94,20 @@ describe("AgentCodeChat mid-turn submit edge cases (ticket 04)", () => {
 });
 
 describe("AgentCodeChat steering bubble after a reload (ticket 03)", () => {
-  it("shows the steering rehydrated from snapshot.pending and no chip", () => {
-    // The hook already rehydrates `snapshot.pending` into the raw queues
-    // (ticket 01): a steering-only payload lands in `steering`, and the
-    // transcript bubble is rendered from there on the first paint.
-    mocks.hookResult.pendingQueues = {
-      steering: ["steered before reload"],
-      followUp: [],
+  it("shows the steering rehydrated from snapshot.pending and no chip", async () => {
+    // The store rehydrates `snapshot.pending` into the raw queues (ticket 01):
+    // a steering-only payload lands in `steering`, and the transcript bubble is
+    // rendered from there on the first paint.
+    seam.snapshot = {
+      messages: [],
+      cursor: null,
+      running: true,
+      pending: { steering: ["steered before reload"], followUp: [] },
     };
     renderChat();
 
-    expect(mocks.conversation.mock.calls.at(-1)?.[0]).toMatchObject({
-      steeringPending: "steered before reload",
-    });
+    const bubble = await screen.findByTestId("steering-pending-bubble");
+    expect(bubble.textContent).toContain("steered before reload");
     expect(screen.queryByTestId("followup-chip")).toBeNull();
     // The composer stays locked to cancel while the queue drains.
     expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).disabled).toBe(
@@ -146,18 +115,18 @@ describe("AgentCodeChat steering bubble after a reload (ticket 03)", () => {
     );
   });
 
-  it("shows a rehydrated follow-up as the chip and no bubble", () => {
-    mocks.hookResult.pendingQueues = {
-      steering: [],
-      followUp: ["queued before reload"],
+  it("shows a rehydrated follow-up as the chip and no bubble", async () => {
+    seam.snapshot = {
+      messages: [],
+      cursor: null,
+      running: true,
+      pending: { steering: [], followUp: ["queued before reload"] },
     };
     renderChat();
 
-    expect(screen.getByTestId("followup-chip").textContent).toContain(
+    expect((await screen.findByTestId("followup-chip")).textContent).toContain(
       "queued before reload",
     );
-    expect(mocks.conversation.mock.calls.at(-1)?.[0]).toMatchObject({
-      steeringPending: null,
-    });
+    expect(screen.queryByTestId("steering-pending-bubble")).toBeNull();
   });
 });

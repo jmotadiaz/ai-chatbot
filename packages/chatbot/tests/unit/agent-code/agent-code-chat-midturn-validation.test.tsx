@@ -1,108 +1,75 @@
 /** @vitest-environment jsdom */
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import {
+  seedPendingComments,
+  setupAgentCodeChatSeam,
+} from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
-import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
+import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
+import {
+  IDLE_SESSION_CAPABILITIES,
+  type SessionCapabilities,
+} from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 
-const mocks = vi.hoisted(() => ({
-  cancel: vi.fn((): Promise<string | null> => Promise.resolve(null)),
-  sendMessage: vi.fn(() => Promise.resolve(true)),
-  enqueueFollowUp: vi.fn(() => Promise.resolve()),
-  clearComments: vi.fn(),
-  toggleSkill: undefined as unknown as (name: string) => void,
-  hookResult: {
-    messages: [],
-    items: [],
-    toolErrors: new Map(),
-    turnFiles: new Map(),
-    isRunning: true,
-    isLoading: false,
-    sendMessage: undefined as unknown as () => Promise<boolean>,
-    pendingQueues: { steering: [] as string[], followUp: [] as string[] },
-    enqueueFollowUp: undefined as unknown as (text: string) => Promise<void>,
-    status: { kind: "thinking" } as AgentStatus,
-    error: null as string | null,
-    cancel: undefined as unknown as () => Promise<string | null>,
-  },
-}));
-mocks.hookResult.sendMessage = mocks.sendMessage;
-mocks.hookResult.enqueueFollowUp = mocks.enqueueFollowUp;
-mocks.hookResult.cancel = mocks.cancel;
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: () => mocks.hookResult,
-}));
-vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
-  usePromptRefiner: () => ({
-    isLoadingRefinedPrompt: false,
-    refinePrompt: vi.fn(),
-    undo: vi.fn(),
-    hasPreviousMessage: false,
+// AgentConversation renders the real transcript, whose shells expect the app
+// environment providers.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/app/providers", () => ({
+  useSidebarContext: () => ({
+    showSidebar: false,
+    setShowSidebar: () => {},
+    toggleSidebar: () => {},
   }),
 }));
-vi.mock("@/components/code/agent-conversation", () => ({
-  AgentConversation: () => null,
-}));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  useFileBrowser: () => ({
-    state: {
-      pendingComments: [
-        {
-          id: "c1",
-          file: "src/a.ts",
-          startLine: 3,
-          endLine: 3,
-          lineText: "const x = 1;",
-          text: "fix this",
-          createdAt: 1,
-        },
-      ],
-    },
-    actions: { clearComments: mocks.clearComments },
-  }),
-}));
-// Test double exposing the toggle: the real picker needs dropdown
-// interaction, but the guard only cares about the armed selection.
-vi.mock("@/components/code/skills-control", () => ({
-  SkillsControl: ({
-    onToggle,
-  }: {
-    onToggle: (name: string) => void;
-  }) => {
-    mocks.toggleSkill = onToggle;
-    return (
-      <button type="button" aria-label="Toggle test skill" onClick={() => onToggle("review")}>
-        toggle skill
-      </button>
-    );
-  },
-}));
+vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
+
+const seam = setupAgentCodeChatSeam();
 
 // jsdom in this setup does not expose the CSS global the Textarea autosize
 // effect probes.
 vi.stubGlobal("CSS", { supports: () => true });
 
-afterEach(() => {
-  cleanup();
-  mocks.cancel.mockClear();
-  mocks.sendMessage.mockClear();
-  mocks.enqueueFollowUp.mockClear();
-  mocks.clearComments.mockClear();
-  mocks.sendMessage.mockImplementation(() => Promise.resolve(true));
-  mocks.enqueueFollowUp.mockImplementation(() => Promise.resolve());
-  mocks.hookResult.isRunning = true;
-  mocks.hookResult.isLoading = false;
-  mocks.hookResult.pendingQueues = { steering: [], followUp: [] };
-  mocks.hookResult.error = null;
-});
+const capabilities: SessionCapabilities = {
+  ...IDLE_SESSION_CAPABILITIES,
+  skills: [{ name: "review", description: "Review code changes" }],
+};
 
 const modelThinking = new Map([
   ["m", { levels: ["low"] as ("low")[], defaultLevel: "low" as const }],
 ]);
 
+const fileComment = {
+  id: "c1",
+  file: "src/a.ts",
+  startLine: 3,
+  endLine: 3,
+  lineText: "const x = 1;",
+  text: "fix this",
+  createdAt: 1,
+};
+
+beforeEach(() => {
+  seam.reset();
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
 const renderChat = () =>
   render(
-    <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={modelThinking} />,
+    <FileBrowserProvider project="p" sessionId="s">
+      <AgentCodeChat
+        project="p"
+        sessionId="s"
+        modelId="m"
+        modelThinking={modelThinking}
+        capabilities={capabilities}
+      />
+    </FileBrowserProvider>,
   );
 
 const submitForm = () => {
@@ -111,59 +78,81 @@ const submitForm = () => {
   fireEvent.submit(form);
 };
 
+// Arms a Skill while the initial snapshot is still loading (the controls only
+// lock once the session reports running), then resolves a running snapshot so
+// the armed selection survives into an active turn.
+async function renderRunningWithArmedSkill() {
+  let resolveSnapshot!: (response: Response) => void;
+  seam.snapshot = () =>
+    new Promise<Response>((resolve) => {
+      resolveSnapshot = resolve;
+    });
+  renderChat();
+
+  fireEvent.click(screen.getByLabelText("Select skills"));
+  fireEvent.click(await screen.findByText("review"));
+  expect(screen.getByLabelText("Selected skills").textContent).toContain("review");
+
+  resolveSnapshot(HttpResponse.json({ messages: [], cursor: null, running: true }));
+  await screen.findByLabelText("Queue follow-up");
+}
+
 describe("AgentCodeChat mid-turn submit validation (US8)", () => {
   it("blocks a mid-turn submit with an armed skill: precise error, draft preserved, worker untouched", async () => {
-    renderChat();
-    fireEvent.click(screen.getByLabelText("Toggle test skill"));
+    await renderRunningWithArmedSkill();
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "steer a bit" },
     });
     submitForm();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toMatch(
         /skills cannot be queued.*plain text only/i,
       );
     });
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(mocks.enqueueFollowUp).not.toHaveBeenCalled();
+    expect(seam.requests.run).toHaveLength(0);
+    expect(seam.requests.followUp).toHaveLength(0);
     expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).value).toBe(
       "steer a bit",
     );
   });
 
   it("blocks a mid-turn submit with pending file comments: precise error, draft preserved", async () => {
+    seedPendingComments("s", [fileComment]);
+    seam.snapshot = { messages: [], cursor: null, running: true };
     renderChat();
+    await screen.findByLabelText("Queue follow-up");
+    await screen.findByLabelText("Remove comment on src/a.ts line 3");
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "steer a bit" },
     });
     submitForm();
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toMatch(
         /file comments cannot be queued.*plain text only/i,
       );
     });
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(seam.requests.run).toHaveLength(0);
+    expect(seam.requests.followUp).toHaveLength(0);
     expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).value).toBe(
       "steer a bit",
     );
   });
 
   it("blocks the follow-up button with an armed skill instead of silently enqueueing the bare text", async () => {
-    renderChat();
-    fireEvent.click(screen.getByLabelText("Toggle test skill"));
+    await renderRunningWithArmedSkill();
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "steer a bit" },
     });
     fireEvent.click(screen.getByLabelText("Queue follow-up"));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toMatch(
         /skills cannot be queued.*plain text only/i,
       );
     });
-    expect(mocks.enqueueFollowUp).not.toHaveBeenCalled();
+    expect(seam.requests.followUp).toHaveLength(0);
     expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).value).toBe(
       "steer a bit",
     );
