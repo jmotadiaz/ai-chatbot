@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import {
   makeControllableSse,
   setupAgentCodeChatSeam,
+  stubCssSupport,
   type ControllableSse,
 } from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
@@ -11,21 +12,19 @@ import { FileBrowserProvider } from "@/components/code/file-browser/file-browser
 
 // AgentConversation renders the real transcript, whose shells expect the app
 // environment providers.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/app/providers", () => ({
-  useSidebarContext: () => ({
-    showSidebar: false,
-    setShowSidebar: () => {},
-    toggleSidebar: () => {},
-  }),
-}));
-vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
+vi.mock("next/navigation", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockNextNavigation(),
+);
+vi.mock("@/app/providers", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppProviders(),
+);
+vi.mock("@/app/actions/theme", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppThemeActions(),
+);
 
 const seam = setupAgentCodeChatSeam();
 
-// jsdom in this setup does not expose the CSS global the Textarea autosize
-// effect probes.
-vi.stubGlobal("CSS", { supports: () => true });
+stubCssSupport();
 
 beforeEach(() => {
   seam.reset();

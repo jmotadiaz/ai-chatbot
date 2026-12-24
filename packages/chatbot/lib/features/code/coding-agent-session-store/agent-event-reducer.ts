@@ -279,7 +279,3 @@ export function reduceAgentEvent(
   if (hasControlPatch) result.controlPatch = controlPatch;
   return result;
 }
-
-/** Alias kept for callers that prefer the noun form. */
-export const agentEventReducer = reduceAgentEvent;
-export default reduceAgentEvent;

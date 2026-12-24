@@ -153,8 +153,6 @@ function resolveDocument(
   deps: CodingAgentSessionStoreDeps,
 ): PageDocumentTarget | null {
   if (deps.document !== undefined) return deps.document;
-  if (deps.documentTarget !== undefined) return deps.documentTarget;
-  if (deps.targets?.document !== undefined) return deps.targets.document;
   return typeof document !== "undefined"
     ? (document as unknown as PageDocumentTarget)
     : null;
@@ -164,8 +162,6 @@ function resolveWindow(
   deps: CodingAgentSessionStoreDeps,
 ): PageWindowTarget | null {
   if (deps.window !== undefined) return deps.window;
-  if (deps.windowTarget !== undefined) return deps.windowTarget;
-  if (deps.targets?.window !== undefined) return deps.targets.window;
   return typeof window !== "undefined"
     ? (window as unknown as PageWindowTarget)
     : null;
@@ -175,20 +171,16 @@ function resolveScheduler(
   deps: CodingAgentSessionStoreDeps,
 ): FrameScheduler | null {
   if (deps.scheduler !== undefined) return deps.scheduler;
-  const request =
-    deps.requestAnimationFrame ??
-    deps.raf ??
-    (typeof requestAnimationFrame === "function"
-      ? (callback: FrameRequestCallback) => requestAnimationFrame(callback)
-      : undefined);
-  if (!request) return null;
-  const cancel =
-    deps.cancelAnimationFrame ??
-    deps.cancelRaf ??
-    (typeof cancelAnimationFrame === "function"
-      ? (handle: number) => cancelAnimationFrame(handle)
-      : undefined);
-  return { requestAnimationFrame: request, cancelAnimationFrame: cancel };
+  if (
+    typeof requestAnimationFrame !== "function" ||
+    typeof cancelAnimationFrame !== "function"
+  ) {
+    return null;
+  }
+  return {
+    requestAnimationFrame: (callback) => requestAnimationFrame(callback),
+    cancelAnimationFrame: (handle) => cancelAnimationFrame(handle),
+  };
 }
 
 export function createCodingAgentSessionStore(
@@ -202,8 +194,7 @@ export function createCodingAgentSessionStore(
   const windowTarget = resolveWindow(deps);
   const scheduler = resolveScheduler(deps);
 
-  const transportSource =
-    deps.transport ?? deps.agent ?? deps.createTransport;
+  const transportSource = deps.transport;
   const transportConfig = {
     runUrl: "/api/agent/code",
     connectUrl: "/api/agent/code/connect",
@@ -379,6 +370,12 @@ export function createCodingAgentSessionStore(
     }
   };
 
+  const processAgentEventOnce = (event: BaseEvent) => {
+    if (lastProcessedEvent === event) return;
+    lastProcessedEvent = event;
+    processAgentEvent(event);
+  };
+
   const subscribeToAgent = (): (() => void) => {
     if (agentSubscription) {
       const existing = agentSubscription;
@@ -398,30 +395,13 @@ export function createCodingAgentSessionStore(
         lastProcessedEvent = event;
         processAgentEvent(event);
       },
-      onRunStartedEvent: ({ event }) => {
-        if (lastProcessedEvent !== event) {
-          lastProcessedEvent = event;
-          processAgentEvent(event);
-        }
-      },
-      onRunFinishedEvent: ({ event }) => {
-        if (lastProcessedEvent !== event) {
-          lastProcessedEvent = event;
-          processAgentEvent(event);
-        }
-      },
-      onRunErrorEvent: ({ event }) => {
-        if (lastProcessedEvent !== event) {
-          lastProcessedEvent = event;
-          processAgentEvent(event);
-        }
-      },
-      onMessagesSnapshotEvent: ({ event }) => {
-        if (lastProcessedEvent !== event) {
-          lastProcessedEvent = event;
-          processAgentEvent(event);
-        }
-      },
+      // @ag-ui calls `onEvent` first and then the type-specific callback with
+      // the same event object; the shared guard keeps the latter from
+      // processing an event twice.
+      onRunStartedEvent: ({ event }) => processAgentEventOnce(event),
+      onRunFinishedEvent: ({ event }) => processAgentEventOnce(event),
+      onRunErrorEvent: ({ event }) => processAgentEventOnce(event),
+      onMessagesSnapshotEvent: ({ event }) => processAgentEventOnce(event),
       onRunFinalized: () => {
         applySnapshotPatch({ messages: [...agent.messages] });
       },

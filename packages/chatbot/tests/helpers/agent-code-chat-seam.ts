@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { SetupServerApi } from "msw/node";
+import { vi } from "vitest";
 import { setupMswServer } from "./msw-server";
 import type { SessionSnapshot } from "@/lib/features/code/types";
 import type { PendingComment } from "@/components/code/file-browser/types";
@@ -261,4 +262,35 @@ export function seedPendingComments(
     `coding-agent:comments:${sessionId}`,
     JSON.stringify(comments),
   );
+}
+
+/**
+ * Shared `vi.mock` factories for the app-environment modules that
+ * `AgentCodeChat`'s transcript shells import. Vitest hoists `vi.mock`, so
+ * suites keep the literal registration but use an async factory that imports
+ * this helper at execution time instead of capturing a module-scope binding.
+ * Importing this helper has no side effects and does not mock anything
+ * globally for other suites.
+ */
+export function mockNextNavigation() {
+  return { useRouter: () => ({ push: vi.fn() }) };
+}
+
+export function mockAppProviders() {
+  return {
+    useSidebarContext: () => ({
+      showSidebar: false,
+      setShowSidebar: () => {},
+      toggleSidebar: () => {},
+    }),
+  };
+}
+
+export function mockAppThemeActions() {
+  return { updateTheme: vi.fn() };
+}
+
+/** jsdom does not expose the CSS global the Textarea autosize effect probes. */
+export function stubCssSupport(): void {
+  vi.stubGlobal("CSS", { supports: () => true });
 }
