@@ -103,6 +103,31 @@ describe("useChatHub", () => {
     expect(result.current.instances).toHaveLength(1);
   });
 
+  it("records the user turns already sent as the hub's common history", async () => {
+    const { result } = renderHook(() => useChatHub(), { wrapper });
+    act(() => result.current.addInstance("model-a"));
+    const handler = vi.fn<(message: SubmitMessage) => Promise<void>>(async () => {});
+    act(() => {
+      result.current.submitSubscribe(handler);
+    });
+    act(() => result.current.setInput("first question"));
+    await act(async () => {
+      await result.current.handleSubmit(submitEvent);
+    });
+    act(() => result.current.setInput("follow-up"));
+    await act(async () => {
+      await result.current.handleSubmit(submitEvent);
+    });
+
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.messages.map((message) =>
+      message.parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join(""),
+    )).toEqual(["first question", "follow-up"]);
+  });
+
   it("does not send or lock when the input is empty", async () => {
     const { result } = renderHook(() => useChatHub(), { wrapper });
     act(() => result.current.addInstance("model-a"));

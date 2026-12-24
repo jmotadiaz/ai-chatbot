@@ -30,6 +30,8 @@ const refinePromptBodySchema = z.object({
   messages: z.array(refinePromptMessageSchema).optional(),
   mode: z.enum(["chat", "coding-agent", "system-prompt"]).optional(),
   projectId: z.string().min(1).optional(),
+  projectTitle: z.string().optional(),
+  contextHint: z.string().optional(),
 });
 
 export async function POST(req: Request) {
@@ -53,7 +55,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const { message, messages, mode, projectId } = parsed.data;
+  const { message, messages, mode, projectId, projectTitle, contextHint } =
+    parsed.data;
   const input = (message.parts ?? [])
     .filter((part) => part.type === "text")
     .map((part) => part.text ?? "")
@@ -69,8 +72,11 @@ export async function POST(req: Request) {
   const text = await refinePrompt({
     input,
     messages,
+    draftMessage: message,
     mode,
     projectId,
+    projectTitle,
+    contextHint,
     userId: session.user.id,
   });
 

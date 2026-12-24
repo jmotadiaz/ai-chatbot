@@ -24,7 +24,10 @@ export interface RefinePromptMessage {
 export interface RefinePromptInput {
   input: string;
   messages?: RefinePromptMessage[];
+  draftMessage?: RefinePromptMessage;
   mode?: RefinePromptMode;
   projectId?: string;
+  projectTitle?: string;
+  contextHint?: string;
   userId: string;
 }

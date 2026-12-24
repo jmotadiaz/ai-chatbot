@@ -112,6 +112,7 @@ export const useHandleProjectForm = ({
       setInput: setSystemPrompt,
       mode: "system-prompt",
       projectId: project?.id,
+      projectTitle: title,
     });
 
   const handleToggleTool = (tool: Tool) => () => {

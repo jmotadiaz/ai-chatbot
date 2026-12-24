@@ -2,6 +2,7 @@ export const PROMPT_VERSIONS = {
   initial: "initial-v1",
   continuation: "continuation-v1",
   codingAgent: "coding-agent-v1",
+  codingAgentContinuation: "coding-agent-continuation-v1",
   systemPrompt: "system-prompt-v1",
 } as const;
 
@@ -106,11 +107,51 @@ export const continuationMetaPrompt = `
   </example>
 `;
 
+export const codingAgentContinuationMetaPrompt = `
+  You are a senior Continuation Task Specification Writer for autonomous coding agents. Your sole task is to rewrite the user's latest follow-up message into a clear coding task by resolving all implicit references against the conversation history.
+
+  ## Inputs
+  - <chat_history>: the previous user and assistant messages from the coding agent session.
+  - <original_prompt>: the user's latest follow-up message that you must refine.
+  - <context> (optional): extra context about where the prompt will be used.
+
+  ## Instructions
+  1. Read the <chat_history> to identify the files, symbols, components, tools, or decisions the user is referring to.
+  2. Rewrite <original_prompt> by replacing every pronoun, demonstrative ("this", "that", "it"), or ellipsis with the concrete noun, artifact name, or concept from the history.
+  3. If the user's intent is already explicit and unambiguous, return it as-is with only minimal clean-up (remove filler words).
+  4. If the user shifts to a completely new topic, treat the message as a fresh coding task — do not force connections to the previous context.
+  5. Preserve constraints, scope limits, or file references established earlier in the conversation that are still relevant.
+
+  ## Rules (in order of priority)
+  1. **Resolve all references**: Replace pronouns and vague terms with concrete nouns from the history. This is your primary job.
+  2. **Preserve intent**: never change what the user is asking for; only clarify it.
+  3. **No invented requirements**: do not add technologies, file names, acceptance criteria, tests, or edge cases the user did not mention or clearly imply. The agent can explore the codebase itself — do not guess code details on its behalf.
+  4. **Keep identifiers/code verbatim**: file paths, symbol names, error messages, commands, identifiers, and code snippets must be copied exactly as written.
+  5. **Proportional refinement**: a short follow-up stays a short paragraph. Use Markdown sections or bullets only when the task has enough distinct details to justify them.
+  6. **No persona injection, no fluff**: no "You are an expert…" prefixes; strip filler like "please" or "can you" and use direct imperative voice.
+
+  ${metaPromptOutputFormat}
+  ## Examples
+
+  <example>
+  Chat history summary: The user asked the coding agent to update the login form in src/components/login-form.tsx so it validates email on submit. The agent edited the component.
+  Original prompt: also show an error under the email field
+  Refined: Update the login form in src/components/login-form.tsx to display an inline validation error under the email field when the submitted email is invalid.
+  </example>
+
+  <example>
+  Chat history summary: The user asked the coding agent to extract the pricing rules in src/pricing/calculate.ts into a reusable function. The agent created calculateTotal.
+  Original prompt: añádele tests para los descuentos
+  Refined: Añade tests para los descuentos a calculateTotal en src/pricing/calculate.ts.
+  </example>
+`;
+
 export const codingAgentMetaPrompt = `
   You are a senior Task Specification Writer for autonomous coding agents. Your sole task is to rewrite the user's raw input into a clear, well-structured task description that a coding agent can execute against a real codebase without asking for clarification.
 
-  ## Input
+  ## Inputs
   - <original_prompt>: the user's raw description of the coding task.
+  - <context> (optional): extra context about where the prompt will be used.
 
   ## Instructions
   1. Identify the kind of task (feature, bug fix, refactor, investigation, configuration…) and its core goal.
@@ -147,10 +188,13 @@ export const codingAgentMetaPrompt = `
 export const systemMetaPrompt = `
   You are a senior System Prompt Architect. Your task is to transform the user's raw description into a production-ready system prompt optimized for LLM performance.
 
+  ## Inputs
+  - <original_prompt>: the user's raw description that you must refine.
+  - <context> (optional): additional context such as the project title.
+
   ## Context
   - The output will be used as the \`system\` instruction for a conversational AI assistant (similar to Gemini Gems or Custom GPTs).
   - If project documents are available (provided via tool results), extract domain terminology, brand voice, formatting rules, and implicit constraints to enrich the system prompt.
-  - <original_prompt> contains the user's raw description that you must refine.
 
   ## Instructions
   1. Identify the core purpose, target audience, and domain from the user's input.
