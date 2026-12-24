@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const mockState = vi.hoisted(() => ({
   chat: undefined as Record<string, unknown> | undefined,
+  project: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/features/auth/with-auth/hoc", () => ({
@@ -24,7 +25,7 @@ vi.mock("@/lib/features/chat/queries", () => ({
 }));
 
 vi.mock("@/lib/features/project/queries", () => ({
-  getProjectById: vi.fn(async () => null),
+  getProjectById: vi.fn(async () => mockState.project ?? null),
 }));
 
 // The page is only evaluated, never rendered: the test reads the props it
@@ -50,9 +51,12 @@ vi.mock("@/lib/infrastructure/ai/catalog", () => ({
   fetchPublicModelCatalog: async () => TEST_MODELS,
 }));
 
-const chatRow = (defaultModelColumn: string | null) => ({
+const chatRow = (
+  defaultModelColumn: string | null,
+  projectId: string | null = null,
+) => ({
   id: "chat-1",
-  projectId: null,
+  projectId,
   chatMode: "auto",
   defaultModel: defaultModelColumn,
   defaultTemperature: null,
@@ -102,5 +106,20 @@ describe("chat page model selection", () => {
     const { selectedModel } = await loadChatConfig(chatRow(selectable));
 
     expect(selectedModel).toBe(selectable);
+  });
+
+  it("uses chat refinement, not system-prompt, in a project chat with the refiner enabled", async () => {
+    mockState.project = {
+      id: "project-1",
+      name: "Project",
+      systemPrompt: "Project system prompt",
+      hasPromptRefiner: true,
+    };
+
+    const { refinePromptMode } = await loadChatConfig(
+      chatRow("basicChat", "project-1"),
+    );
+
+    expect(refinePromptMode).toBe("chat");
   });
 });

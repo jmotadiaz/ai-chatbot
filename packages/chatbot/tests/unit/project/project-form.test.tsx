@@ -96,19 +96,24 @@ const PROJECT: Project = {
 };
 
 let postBodies: Record<string, unknown>[];
+let refineBodies: Record<string, unknown>[];
 setupMswServer(
   http.post<PathParams, Record<string, unknown>>("*/api/chat", async ({ request }) => {
     const body: Record<string, unknown> = await request.json();
     postBodies.push(body);
     return new HttpResponse(null, { status: 500 });
   }),
+  http.post("*/api/refine-prompt", async ({ request }) => {
+    refineBodies.push((await request.json()) as Record<string, unknown>);
+    return HttpResponse.json({ text: "Refined draft prompt" });
+  }),
 );
 
-const renderForm = () =>
+const renderForm = (project: Project = PROJECT) =>
   render(
     <ModelCatalogProvider catalog={[MODEL]}>
       <NuqsTestingAdapter searchParams="">
-        <ProjectForm project={PROJECT} mode="edit" />
+        <ProjectForm project={project} mode="edit" />
       </NuqsTestingAdapter>
     </ModelCatalogProvider>,
   );
@@ -125,6 +130,7 @@ const sendFromTestChat = async () => {
 
 beforeEach(() => {
   postBodies = [];
+  refineBodies = [];
   vi.mocked(updateProject).mockReset();
   vi.mocked(updateProject).mockResolvedValue(undefined as never);
   vi.mocked(getProjectResourcesAction).mockResolvedValue({
@@ -161,6 +167,17 @@ describe("ProjectForm Test Chat", () => {
       temperature: 0.8,
       preventChatPersistence: true,
     });
+  });
+
+  it("refines the Test Chat draft in chat mode when the refiner is enabled", async () => {
+    renderForm({ ...PROJECT, hasPromptRefiner: true });
+    fireEvent.click(screen.getByRole("button", { name: "Test Chat" }));
+    const input = await screen.findByTestId("chat-input");
+    fireEvent.change(input, { target: { value: "Draft question" } });
+    fireEvent.click(screen.getByLabelText("Refine prompt"));
+
+    await waitFor(() => expect(refineBodies).toHaveLength(1));
+    expect(refineBodies[0]).toMatchObject({ mode: "chat" });
   });
 });
 

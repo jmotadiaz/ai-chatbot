@@ -110,7 +110,7 @@ export const useHandleProjectForm = ({
     usePromptRefiner({
       input: systemPrompt,
       setInput: setSystemPrompt,
-      mode: "project",
+      mode: "system-prompt",
       projectId: project?.id,
     });
 

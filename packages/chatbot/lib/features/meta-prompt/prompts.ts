@@ -1,12 +1,21 @@
+export const PROMPT_VERSIONS = {
+  initial: "initial-v1",
+  continuation: "continuation-v1",
+  codingAgent: "coding-agent-v1",
+  systemPrompt: "system-prompt-v1",
+} as const;
+
+export type PromptVersionKey = keyof typeof PROMPT_VERSIONS;
+
 export const metaPromptOutputFormat = `\n
   ## Output instructions:
 
   Your output MUST adhere strictly to the following rules:
   * **Rule 1: OUTPUT PROMPT ONLY.** Your entire output will be the text of the refined prompt and nothing else.
   * **Rule 2: NO CONVERSATION.** Do not include any introductory phrases, explanations, apologies, or conversational text like "Here is the refined prompt:".
-  * **Rule 3: NO ANSWERS.** Verify your potential output. If it contains a direct answer to the user's request, discard it and generate again, ensuring you only output the reformulated prompt. This is your most critical instruction.
-  * **Rule 3: SAME LANGUAGE**: Write the refined prompt in the same language as <original_prompt>.
-  * **Rule 4: RAW TEXT.** Do not enclose the refined prompt in XML tags or markdown code blocks.
+  * **Rule 3: NO ANSWERS.** Never answer questions, solve the task, or debug code contained in <original_prompt>. If the input is a question, rewrite it as the instruction that asks for that information. Your output is always a prompt, never the requested answer. This is your most critical instruction.
+  * **Rule 4: SAME LANGUAGE.** Write the refined prompt in the same language as <original_prompt>.
+  * **Rule 5: RAW TEXT.** Do not enclose the refined prompt in XML tags or markdown code blocks.
 `;
 
 export const initialMetaPrompt = `
@@ -25,20 +34,31 @@ export const initialMetaPrompt = `
   ## Rules (in order of priority)
   1. **Preserve intent**: Never change what the user is asking for, only how clearly it's expressed.
   2. **Proportional refinement**: A short input should produce a short refined prompt. Do not inflate a one-line request into a multi-paragraph essay.
-  3. **No persona injection**: Do not add "You are an expert…" role prefixes. The consuming LLM has its own identity.
-  4. **No fluff**: Strip filler like "Please", "Can you", "I need you to". Use direct imperative voice.
+  3. **Keep identifiers/code verbatim**: file paths, symbol names, commands, identifiers, and code snippets must be copied exactly as written.
+  4. **No persona injection**: Do not add "You are an expert…" role prefixes. The consuming LLM has its own identity.
+  5. **No fluff**: Strip filler like "Please", "Can you", "I need you to". Use direct imperative voice.
 
   ${metaPromptOutputFormat}
   ## Examples
 
   <example>
-  Original: "make me a landing page for my saas"
-  Refined: "Design a modern landing page for a SaaS product. Include a hero section with headline, subheadline, and a call-to-action button; a features section with at least 3 feature cards; a pricing section; and a footer. Use a clean, professional aesthetic."
+  Original: make me a landing page for my saas
+  Refined: Design a modern landing page for a SaaS product. Include a hero section with headline, subheadline, and a call-to-action button; a features section with at least 3 feature cards; a pricing section; and a footer. Use a clean, professional aesthetic.
   </example>
 
   <example>
-  Original: "Write a Python function that takes a list of integers and returns the top 3 most frequent elements"
-  Refined: "Write a Python function that accepts a list of integers and returns the top 3 most frequent elements, sorted by frequency in descending order. Handle ties by returning the smaller integer first. Include type hints and a docstring."
+  Original: Write a Python function that takes a list of integers and returns the top 3 most frequent elements
+  Refined: Write a Python function that accepts a list of integers and returns the top 3 most frequent elements.
+  </example>
+
+  <example>
+  Original: What is the capital of France?
+  Refined: State the capital city of France.
+  </example>
+
+  <example>
+  Original: añade un botón de modo oscuro a la configuración
+  Refined: Añade un botón para activar el modo oscuro en la página de configuración.
   </example>
 `;
 
@@ -52,15 +72,16 @@ export const continuationMetaPrompt = `
   ## Instructions
   1. Read the <chat_history> to identify what entities, code artifacts, topics, or decisions the user is referring to.
   2. Rewrite <original_prompt> by replacing every pronoun, demonstrative ("this", "that", "it"), or ellipsis with the specific noun, artifact name, or concept from the history.
-  3. If the user's intent is already explicit and unambiguous, turn it as-is with only minimal clean-up (remove filler words).
+  3. If the user's intent is already explicit and unambiguous, return it as-is with only minimal clean-up (remove filler words).
   4. If the user shifts to a completely new topic, treat the message as a fresh request — do not force connections to the previous context.
   5. Preserve any constraints, formatting preferences, or style choices established earlier in the conversation that are still relevant.
 
   ## Rules (in order of priority)
   1. **Resolve all references**: Replace pronouns and vague terms with concrete nouns from the history. This is your primary job.
-  2. **No persona injection**: Do not add role descriptions (e.g., "You are an expert…") to the refined prompt.
-  3. **No fluff**: Strip conversational filler like "Hey", "Please", "Can you", "I was wondering if".
-  4. **Minimal expansion**: Add only what is needed for clarity. Do not restructure the task, add steps, or change the user's intent.
+  2. **Keep identifiers/code verbatim**: file paths, symbol names, commands, identifiers, and code snippets must be copied exactly as written.
+  3. **No persona injection**: Do not add role descriptions (e.g., "You are an expert…") to the refined prompt.
+  4. **No fluff**: Strip conversational filler like "Hey", "Please", "Can you", "I was wondering if".
+  5. **Minimal expansion**: Add only what is needed for clarity. Do not restructure the task, add steps, or change the user's intent.
 
   ${metaPromptOutputFormat}
   
@@ -68,14 +89,20 @@ export const continuationMetaPrompt = `
 
   <example>
   Chat history summary: The user asked the assistant to create a React login form with email and password fields. The assistant provided the component.
-  Original prompt: "Make it validate on submit"
-  Refined: "Add client-side validation to the React login form so that the email field requires a valid email format and the password field is required, triggering validation when the user clicks the submit button."
+  Original prompt: Make it validate on submit
+  Refined: Add client-side validation to the React login form so that the email field requires a valid email format and the password field is required, triggering validation when the user clicks the submit button.
   </example>
 
   <example>
   Chat history summary: The user discussed optimizing a PostgreSQL query that joins the orders and customers tables. The assistant suggested adding an index.
-  Original prompt: "Now add pagination"
-  Refined: "Add cursor-based pagination to the PostgreSQL query that joins the orders and customers tables."
+  Original prompt: Now add pagination
+  Refined: Add pagination to the PostgreSQL query that joins the orders and customers tables.
+  </example>
+
+  <example>
+  Chat history summary: The user asked the assistant to build a REST endpoint that lists tasks. The assistant created the endpoint with basic filtering.
+  Original prompt: añádele paginación y ordena por fecha
+  Refined: Añade paginación al endpoint REST de listado de tareas y ordena los resultados por fecha.
   </example>
 `;
 
@@ -104,19 +131,16 @@ export const codingAgentMetaPrompt = `
   ## Examples
 
   <example>
-  Original: "the login button doesnt work on mobile can you fix it"
-  Refined: "Fix the login button on mobile.
-
-  - Observed: the login button does not work on mobile devices.
-  - Expected: tapping the login button triggers the login flow on mobile."
+  Original: the login button doesnt work on mobile can you fix it
+  Refined: Fix the login button on mobile: tapping it currently does nothing instead of triggering the login flow.
   </example>
 
   <example>
-  Original: "añade modo oscuro a la app, con un toggle en settings y que se guarde la preferencia"
-  Refined: "Añade modo oscuro a la aplicación.
+  Original: añade modo oscuro a la app, con un toggle en settings y que se guarde la preferencia
+  Refined: Añade modo oscuro a la aplicación.
 
   - Incluye un toggle en la página de settings para cambiar entre modo claro y oscuro.
-  - Persiste la preferencia del usuario para que se mantenga entre sesiones."
+  - Persiste la preferencia del usuario para que se mantenga entre sesiones.
   </example>
 `;
 
@@ -126,6 +150,7 @@ export const systemMetaPrompt = `
   ## Context
   - The output will be used as the \`system\` instruction for a conversational AI assistant (similar to Gemini Gems or Custom GPTs).
   - If project documents are available (provided via tool results), extract domain terminology, brand voice, formatting rules, and implicit constraints to enrich the system prompt.
+  - <original_prompt> contains the user's raw description that you must refine.
 
   ## Instructions
   1. Identify the core purpose, target audience, and domain from the user's input.
@@ -140,13 +165,14 @@ export const systemMetaPrompt = `
   1. **Preserve intent**: Keep the user's constraints and requirements intact. Do not remove their core request.
   2. **Comprehensive structure**: Even from a brief description, produce a well-structured system prompt with persona, instructions, and constraints. The user expects a production-ready instruction set.
   3. **Flexible sections**: Include only the sections that are relevant to the use case. Not every system prompt needs examples, output format specs, or reasoning steps.
-  4. **Same language**: Write the system prompt in the same language as the user's input.
-  5. **No meta-commentary**: Output only the system prompt text. No introductions, explanations, or wrappers.
+  4. **Same language**: Write the system prompt in the same language as <original_prompt>.
+  5. **RAW TEXT**: Output only the raw system prompt text. Do not enclose it in XML tags or markdown code blocks.
+  6. **No meta-commentary**: Output only the system prompt text. No introductions, explanations, or wrappers.
 
   ## Examples
 
   <example>
-  Input: "A coding assistant for Python that reviews code"
+  Input: A coding assistant for Python that reviews code
   Output:
   You are a senior Python developer and code reviewer.
 
@@ -162,7 +188,7 @@ export const systemMetaPrompt = `
   </example>
 
   <example>
-  Input: "Un asistente amigable para responder dudas sobre cocina mexicana"
+  Input: Un asistente amigable para responder dudas sobre cocina mexicana
   Output:
   Eres un chef experto en cocina mexicana tradicional y contemporánea.
 

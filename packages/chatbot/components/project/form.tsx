@@ -250,7 +250,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
                 topK={isAdvancedOpen ? topK : undefined}
                 selectedModel={model}
                 systemPrompt={systemPrompt}
-                refinePromptMode={hasPromptRefiner ? "project" : undefined}
+                refinePromptMode={hasPromptRefiner ? "chat" : undefined}
                 title={title}
                 preventChatPersistence={true}
               >
