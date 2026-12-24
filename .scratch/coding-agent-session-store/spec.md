@@ -1,6 +1,6 @@
 # Spec: Store de sesión headless del Coding Agent Client y composer compartido
 
-**Status:** borrador — pendiente de revisión y cierre de decisiones (D1–D5) por el operador (2026-12-21)
+**Status:** aprobada — lista para implementar (decisiones D1–D5 cerradas el 2026-12-21)
 
 Origen: candidato 1 ("Sólido · Coding Agent UI") del architecture review
 `architecture-review-es` (2026-11-19): extraer un store de sesión headless y un único módulo de
@@ -22,10 +22,10 @@ código actual:
 |---|---|---|
 | 1 | `useCodingAgent` (1.218L) con 6 máquinas de estado en closures | Confirmado y peor: 1.294 líneas. El store ya existe pero atrapado: `useMemo` en `use-coding-agent.ts:378-727` crea `subscribe/getSnapshot/getServerSnapshot/update` y cierra sobre 4 refs (`cursorRef`, `pendingTerminalCursorRef`, `shouldReconnectRef`, `pendingOptimisticIdRef`, líneas 344-347) y sobre `agentRef`. El ciclo de vida connect/reconnect/snapshot vive en un `useEffect` (728-1038) con `connect`, `loadSnapshot`, `ensureConnected`, `cutStream` y 7 listeners (`visibilitychange`, `freeze`, `resume`, `pagehide`, `pageshow`, `online`, `focus`). Los comandos (1045-1275) cierran sobre `state.isRunning`/`state.isLoading` de React. La interfaz devuelve 16 campos. |
 | 2 | `ConnectableHttpAgent` superficial | Confirmado: clase de 75 líneas en `connectable-http-agent.ts`, único consumidor el hook. La superficie que el hook usa es pequeña: `messages`, `isRunning`, `setMessages`, `addMessage`, `subscribe`, `runAgent`, `connectAgent`, `detachActiveRun`, `abortRun`. |
-| 3 | Composer en línea en `AgentCodeChat`; el modal lo clona | Parcialmente desactualizado: el Bridge ya quitó los 4 hooks de metadatos del modal (usa `useSessionCapabilities()`), pero la duplicación del shell persiste: ambos surfaces cablean `SkillChip`/`SkillsControl`, `PromptFormModal`, `usePromptRefiner` y controles `Textarea`/`ChatControl` (`agent-code-chat.tsx:74-410` estado y handlers; `markdown-to-session-modal.tsx:46-115`). El modal además repide `/models` por su cuenta. |
+| 3 | Composer en línea en `AgentCodeChat`; el modal lo clona | Parcialmente desactualizado: el Bridge ya quitó los 4 hooks de metadatos del modal (usa `useSessionCapabilities()`), pero la duplicación del shell persiste: ambos surfaces cablean `SkillChip`/`SkillsControl`, `PromptFormModal`, `usePromptRefiner` y controles `Textarea`/`ChatControl` (`agent-code-chat.tsx:74-410` estado y handlers; `markdown-to-session-modal.tsx:46-115`), y el modal incluso omite `isLoadingRefinedPrompt` en `Textarea`. El modal pide `/api/agent/code/models` porque `SessionCapabilitiesData` solo expone el `modelId` actual, no el catálogo para el picker. |
 | 4 | `SubagentSessionView` pasa un `modelId=""` ficticio | Confirmado (`subagent-session-view.tsx:35`). Solo consume `items`, `isRunning`, `status`, `turnFiles`; la interfaz ancha le obliga a fingir un modelo para una vista de solo lectura. |
-| 5 | `SubagentToolLink` importa acciones `"use server"` | Confirmado: importa `getSubagentSessionAction` de `actions.ts` (`"use server"`). Es su único consumidor en el producto y no existe ruta BFF para esa lectura (el Bridge ya autoriza al padre, pero no hay reader de subagent en `bridge/`). |
-| 6 | 9 suites mockean 6-8 módulos internos | Desactualizado a mejor: las suites del hook ya prueban en el seam HTTP con MSW y 0 `vi.mock` (`use-coding-agent.lifecycle` 1.049L, `guards`, `rehydration`, `ssr`, `ssr-seed`). Lo que mockea el módulo entero son las 8 suites de `agent-code-chat-*` (4-5 mocks cada una: el hook, el refiner, la conversación, el File Browser) y `optimistic-reconciliation` (4 mocks). Esas suites son la red de caracterización del refactor. |
+| 5 | `SubagentToolLink` importa acciones `"use server"` | Confirmado: importa `getSubagentSessionAction` de `actions.ts` (`"use server"`). Es su único consumidor en el producto y no existe ruta BFF para esa lectura (el Bridge ya autoriza al padre, pero no hay reader de subagent en `bridge/`). Además, ese import contamina el grafo de `AgentConversation` y obliga a mockear `actions.ts` en **10 suites de tests** de componentes. |
+| 6 | 9 suites mockean 6-8 módulos internos | Desactualizado a mejor: las suites del hook ya prueban en el seam HTTP con MSW y 0 `vi.mock` (`use-coding-agent.lifecycle` 1.049L, `guards`, `rehydration`, `ssr`, `ssr-seed`, `message-edit-hook`). Lo que mockea el hook entero son las 8 suites de `agent-code-chat-*` + `message-edit-chat` (4-5 mocks cada una: el hook, el refiner, la conversación, el File Browser). Esas suites son la red de caracterización del refactor. |
 | 7 | Solo dos consumidores del hook | `AgentCodeChat` (interactivo completo) y `SubagentSessionView` (solo lectura). El radio de explosión de la extracción es mínimo. |
 
 Hallazgo que abarata el esfuerzo: el store interno ya implementa el patrón
@@ -41,26 +41,35 @@ de closures de React, lo que además elimina la clase de bugs de stale closure.
    que absorbe todo lo que hoy vive en el hook. El hook actual mezcla tres ejes de cambio que
    comparten el estado de la sesión (cursor, `shouldReconnect`, id optimista pendiente); el store
    es el único dueño de ese estado compartido, pero **no una sola clase monolítica**: su interfaz
-   externa es estrecha (`subscribe`/`getSnapshot`/`getServerSnapshot`, `start`/`dispose`,
+   externa es estrecha (`subscribe`/`getSnapshot`/`getServerSnapshot`, `start() → stop()`,
    `setTurnConfig` y los 5 comandos) y la implementación se descompone en tres piezas internas
    sin exports públicos propios:
-   - **El contenedor del snapshot** (en el módulo principal): siembra SSR, copia defensiva de
-     mensajes, batching rAF (líneas 435-466) y la suscripción al agente, cuyo wiring aplica el
-     reducer y conserva los efectos laterales que no son del reducer (supresión del START de tool
-     duplicado, filtrado del RUN_ERROR de abort local, trazas de cliente).
-   - **El reducer de eventos** (`agent-event-reducer.ts`, puro): evento AG-UI + snapshot → patch
-     (status, timings/errores de tools, turn-files, colas, cursor —incluido el cursor terminal
-     retenido—, binding del id optimista y `renderKey` en `MESSAGES_SNAPSHOT`, poda de
-     turn-files). Sin transporte, sin React, sin listeners: testeable en node con eventos
-     sintéticos. Absorbe los helpers puros que hoy viven en el hook (`statusFromEvent`,
-     `cursorFromEvent`, `isDuplicateToolCallStart` sale al wiring).
-   - **El controlador de ciclo de vida** (`session-lifecycle.ts`): `start()`/`dispose()` con
-     connect (reintentos y backoff), `loadSnapshot` (recuperación tras reset 409),
-     `ensureConnected`/`cutStream` y los 7 listeners de página. Publica sus resultados como
-     patches sobre el snapshot vía un callback del store; no conoce el reducer ni los comandos.
+   - **El contenedor del estado y wiring** (en el módulo principal): separa explícitamente
+     `PublicSnapshot` (inmutable, expuesto a React con siembra SSR, copia defensiva de mensajes y
+     batching rAF) de `ControlState` interno (`cursor`, `pendingTerminalCursor`,
+     `shouldReconnect`, `pendingOptimisticId`) y `TurnConfig` viva (sembrada en `args` y
+     actualizable vía `setTurnConfig`). El wiring de la suscripción al agente aplica el reducer y
+     conserva los efectos laterales no puros (supresión del START de tool duplicado, filtrado del
+     RUN_ERROR de abort local, trazas de cliente), notificando a React **solo cuando el reducer
+     devuelve `snapshotPatch`**.
+   - **El reducer de eventos** (`agent-event-reducer.ts`, puro):
+     `(event, snapshot, control) → { snapshotPatch?, controlPatch?, defer? }` (status,
+     timings/errores de tools, turn-files, colas, cursor y cursor terminal retenido, binding del
+     id optimista y `renderKey` en `MESSAGES_SNAPSHOT`, poda de turn-files). Un evento solo de
+     control (p. ej. cursor) produce únicamente `controlPatch` y provoca **0 re-renders**. Sin
+     transporte, sin React, sin listeners: testeable en node con eventos sintéticos. Absorbe los
+     helpers puros que hoy viven en el hook (`statusFromEvent`, `cursorFromEvent`;
+     `isDuplicateToolCallStart` queda en el wiring).
+   - **El controlador de ciclo de vida** (`session-lifecycle.ts`): `start()` devuelve `stop()`,
+     idempotente y **reentrante** (`start → stop → start` sobre la misma instancia para sobrevivir
+     a React StrictMode sin dejar el store muerto). Gobierna connect (reintentos y backoff),
+     `loadSnapshot` (recuperación tras reset 409), `ensureConnected`/`cutStream`, los 7 listeners
+     de página y la suscripción al agente (nunca abierta en SSR). Publica sus resultados como
+     `snapshotPatch`/`controlPatch` vía callbacks del store; no conoce el reducer ni los comandos.
    - **Los comandos** (en el módulo principal, sobre el contexto del store): `sendMessage`
      (incluida la dualidad mid-turn y el Message Edit optimista), `enqueueFollowUp`, `clearQueue`,
-     `promoteToSteering` y `cancel`, leyendo el estado vivo vía `getSnapshot()`.
+     `promoteToSteering` y `cancel`, leyendo el estado vivo (`PublicSnapshot`, `ControlState` y
+     `TurnConfig`) en vez de closures de React.
    Las dependencias de plataforma se inyectan con defaults de producción: transporte (por
    defecto crea el `ConnectableHttpAgent` con las URLs BFF actuales), `fetch`, objetivos de
    listeners (`document`/`window`) y scheduler rAF. Esto habilita tests unitarios del store en
@@ -68,30 +77,36 @@ de closures de React, lo que además elimina la clase de bugs de stale closure.
    Alternativa descartada: tres módulos públicos (store de stream, manager de reconexión,
    runner de comandos) — el estado compartido (cursor/terminal, flag de reconexión, id optimista)
    tendría que cruzar tres seams, reintroduciendo el acoplamiento que se quiere eliminar.
-   `useCodingAgent` queda como adaptador React fino (`useSyncExternalStore` + `groupItems`
-   memoizado) con **la misma interfaz `UseCodingAgentResult`**, así los consumidores y sus suites
-   no cambian en este ticket.
+   `useCodingAgent` queda como adaptador React fino (`useSyncExternalStore` + `useEffect` sobre
+   `start() → stop()` + `groupItems` memoizado) con **la misma interfaz `UseCodingAgentResult`**,
+   así los consumidores y sus suites no cambian en este ticket.
 2. **Módulo compartido `CodingAgentComposer`** (ticket 02). Shell controlado del composer:
    `Textarea` con chips de Skill líderes, fila de controles (Skills/Prompty, Undo/Refine, submit
-   y acción secundaria), `PromptFormModal` interno y cableado del Prompt Refiner vía props. El
-   borrador (texto, adjuntos, skills seleccionadas) sigue siendo estado del padre — en
-   `AgentCodeChat` eso conserva intactos el parked draft del Message Edit, la guarda mid-turn y
-   el chip de Pending Message, que son lógica de sesión, no de composer. El modal adopta el shell
-   omitiendo las props opcionales que no usa (adjuntos, reasoning, acción secundaria de cola).
-   Los controles extra solo del chat (reasoning, adjuntos) entran por un slot `leadingControls`.
+   y acción secundaria), `PromptFormModal` interno y cableado del Prompt Refiner vía props
+   agrupadas (`capabilities`, `refiner`, `attachments?`, `leadingControls?`, `secondaryAction?`)
+   para evitar una bolsa plana de ~20 props. El borrador (texto, adjuntos, skills seleccionadas)
+   sigue siendo estado del padre — en `AgentCodeChat` eso conserva intactos el parked draft del
+   Message Edit, la guarda mid-turn y el chip de Pending Message, que son lógica de sesión, no de
+   composer. El modal adopta el shell omitiendo las props opcionales que no usa (adjuntos,
+   reasoning, acción secundaria de cola), corrige de paso el `isLoadingRefinedPrompt` omitido en
+   su `Textarea`, y mantiene su `fetch("/api/agent/code/models")` porque `SessionCapabilitiesData`
+   no incluye el catálogo completo para el picker. Los controles extra solo del chat (reasoning,
+   adjuntos) entran por `leadingControls`.
 3. **Modo solo lectura para Subagent** (ticket 03). Args discriminados por modo: interactivo
-   (con `modelId`/`thinkingLevel`) o `readonly` (sin modelo; comandos inertes que resuelven
-   `false`/`void`/`null`). `SubagentSessionView` deja de fingir `modelId: ""`. La lectura
-   `toolCallId → subSessionId` pasa a una ruta BFF del Bridge autorizada por el padre, y
-   `SubagentToolLink` deja de importar el módulo `"use server"`.
-4. **Migración del seam de tests** (ticket 04). Las suites de `agent-code-chat-*` dejan de mockear
-   el hook entero: renderizan contra el store real con MSW en las rutas BFF (el patrón que ya
-   usan las suites del hook), y las del composer lo prueban con props. Se borra el shim
-   `lib/features/code/pi-to-agui-translator.ts` (su único consumidor es su test de conformidad,
-   que pasa a importar `coding-agent/agui/pi-to-agui-translator`).
+   (con `modelId`/`thinkingLevel`) o `{ mode: "readonly" }` (sin modelo; comandos inertes en el
+   store y omitidos en el tipo de retorno mediante overloads de TypeScript en `useCodingAgent`).
+   `SubagentSessionView` deja de fingir `modelId: ""`. La lectura `toolCallId → subSessionId`
+   pasa a una ruta BFF del Bridge autorizada por el padre (`getSubagentSession`), y
+   `SubagentToolLink` deja de importar el módulo `"use server"`, eliminando el mock de
+   `actions.ts` en 10 suites de tests.
+4. **Migración del seam de tests** (ticket 04). Las 8 suites de `agent-code-chat-*` y
+   `message-edit-chat` dejan de mockear el hook entero: renderizan contra el store real con MSW
+   en las rutas BFF (el patrón que ya usan las suites del hook), y las del composer lo prueban
+   con props. Se borran el shim `lib/features/code/pi-to-agui-translator.ts` y su test de
+   identidad `pi-to-agui-translator.test.ts` (único consumidor).
 5. **ADR y glosario** (ticket 05). ADR que registra los dos seams (store headless tras adaptador
-   React fino; composer compartido) y ajuste de la definición de Coding Agent Client en
-   `CONTEXT.md` si el término «store» necesita precisión.
+   React fino con `PublicSnapshot`/`ControlState` y `start() → stop()`; composer compartido) y la
+   ruta BFF de Subagent, más ajuste de la definición de Coding Agent UI / Client en `CONTEXT.md`.
 
 ## Zona protegida: reenganche
 
@@ -102,36 +117,36 @@ reconexión desde cursor con replay, recuperación 409) es comportamiento congel
    contrato de ambas rutas (status, framing SSE, semántica de cancelación) se conserva.
 2. Suites que deben pasar sin cambiar sus aserciones en el ticket 01:
    `use-coding-agent.{guards,lifecycle,rehydration,ssr,ssr-seed,optimistic-reconciliation}`,
-   `connectable-http-agent`, `agent-code-chat-rehydration` y los E2E `reconnect.spec.ts` y
-   `worker-restart.spec.ts`. El ticket 01 exige `pnpm verify:full` antes del merge por mover el
-   ciclo de vida.
+   `message-edit-hook`, `connectable-http-agent`, `agent-code-chat-rehydration` y los E2E
+   `reconnect.spec.ts` y `worker-restart.spec.ts`. El ticket 01 exige `pnpm verify:full` antes
+   del merge por mover el ciclo de vida.
 3. La identidad de mensajes (ADR 0019) no se reabre: `renderKeyByMessageId`, el id optimista
    efímero y el binding en `MESSAGES_SNAPSHOT` se mueven tal cual.
 
-## Decisiones propuestas (pendientes del operador)
+## Decisiones cerradas
 
-- **D1 — Ubicación y nombre del store.** Carpeta `lib/features/code/coding-agent-session-store/`
-  (módulo principal + `agent-event-reducer.ts` + `session-lifecycle.ts` internos) con factory
-  `createCodingAgentSessionStore`. El nombre evita la colisión con `session-store.ts`
-  (server-only, persistencia DB de sesiones, otro concepto). *Propuesta: aprobar.*
-- **D2 — Config de turno dinámica.** `modelId`/`thinkingLevel` cambian entre envíos (picker),
-  hoy vía closures de React. El store expone `setTurnConfig({ modelId, thinkingLevel })`, que el
-  adaptador sincroniza cuando cambian las props; `sendMessage` lee la config viva del store.
-  *Propuesta: aprobar.*
-- **D3 — Forma del modo solo lectura.** Unión discriminada en los args del hook:
-  interactivo por defecto o `{ mode: "readonly" }` sin `modelId`. La interfaz de resultado no
-  cambia; en readonly los comandos son inertes. *Propuesta: aprobar.*
-- **D4 — Lectura de Subagent vía ruta BFF.** Nueva ruta
+- **D1 — Ubicación y nombre del store (aprobada).** Carpeta
+  `lib/features/code/coding-agent-session-store/` (módulo principal + `agent-event-reducer.ts` +
+  `session-lifecycle.ts` internos) con factory `createCodingAgentSessionStore`. El nombre evita
+  la colisión con `session-store.ts` (server-only, persistencia DB de sesiones, otro concepto).
+- **D2 — Config de turno inicial y dinámica (aprobada).** `modelId`/`thinkingLevel` se pasan
+  como valores iniciales en `createCodingAgentSessionStore(args)` (sin ventana vacía en el primer
+  render ni en tests síncronos) y se actualizan vía `setTurnConfig({ modelId, thinkingLevel })`
+  cuando cambian las props en el adaptador; `sendMessage` lee la `TurnConfig` viva del store.
+- **D3 — Forma del modo solo lectura (aprobada con overloads TS).** Unión discriminada en los
+  args: interactivo por defecto o `{ mode: "readonly" }` sin `modelId`. En el store los comandos
+  son inertes en modo readonly; en `useCodingAgent` los overloads de TypeScript devuelven
+  `ReadonlyCodingAgentResult` (sin `sendMessage`/colas/`cancel`) para detectar mal uso en
+  compilación sin afectar al modo interactivo.
+- **D4 — Lectura de Subagent vía ruta BFF (aprobada).** Nueva ruta
   `GET /api/agent/code/sessions/[sessionId]/subagent?toolCallId=…` que autoriza por el padre con
-  el guardián del Bridge y consulta el RPC `getSubagentSessionForToolCall`; se borra
-  `getSubagentSessionAction` de `actions.ts`. Alternativa: conservar la server action (menos
-  cambio, pero el import `"use server"` en un componente cliente permanece).
-  *Propuesta: ruta nueva.*
-- **D5 — Secuencia frente al Prompt Refiner.** La spec `prompt-refiner-improvements` (borrador,
-  tickets 01-02) toca los mismos call sites de `usePromptRefiner` en ambas superficies. Ejecutar
-  el ticket 02 de este esfuerzo después de sus tickets 01-02, o absorber sus args nuevos
-  (`messages`, `status`, contexto) como props del composer. *Propuesta: después; el ticket 01
-  del store es independiente y puede ir primero.*
+  el guardián del Bridge y consulta el RPC `getSubagentSession`; se borra
+  `getSubagentSessionAction` de `actions.ts`, eliminando el import `"use server"` de
+  `SubagentToolLink` y el mock asociado en 10 suites de tests.
+- **D5 — Secuencia frente al Prompt Refiner (aprobada).** Los tickets 01 y 03 son independientes
+  y pueden ejecutarse primero. El ticket 02 se ejecuta después de los tickets 01–02 de
+  `prompt-refiner-improvements` para evitar refactorizar dos veces los mismos call sites de
+  `usePromptRefiner`.
 
 ## Issues
 
