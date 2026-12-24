@@ -5,9 +5,6 @@ import type { Message } from "@ag-ui/client";
 import type { ReActCycle } from "@/lib/features/code/react-cycles";
 import type { ToolCallGroup as Group } from "@/lib/features/code/types";
 
-vi.mock("@/lib/features/code/actions", () => ({
-  getSubagentSessionAction: vi.fn(async () => ({ error: "not found" })),
-}));
 vi.mock("@/lib/features/code/file-browser/highlight", () => ({
   DARK_THEME: "github-dark",
   LIGHT_THEME: "github-light",

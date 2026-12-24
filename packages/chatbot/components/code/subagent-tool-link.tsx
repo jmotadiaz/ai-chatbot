@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { Bot, ArrowRight } from "lucide-react";
-import { getSubagentSessionAction } from "@/lib/features/code/actions";
 
 export interface SubagentToolLinkProps {
   project: string;
@@ -12,10 +11,10 @@ export interface SubagentToolLinkProps {
 }
 
 /**
- * Resolves the `toolCallId → subSessionId` mapping via the worker's
- * getSubagentSession RPC (spec D6) and links to the dedicated read-only
- * sub-session view. Renders nothing while loading or when the lookup
- * fails (e.g. a validation-error result that never created a session).
+ * Resolves the `toolCallId → subSessionId` mapping through the parent-guarded
+ * BFF route (spec D4) and links to the dedicated read-only sub-session view.
+ * Renders nothing while loading or when the lookup fails (e.g. a tool call
+ * that never created a session).
  */
 export const SubagentToolLink: React.FC<SubagentToolLinkProps> = ({
   project,
@@ -28,12 +27,27 @@ export const SubagentToolLink: React.FC<SubagentToolLinkProps> = ({
 
   React.useEffect(() => {
     let cancelled = false;
-    void getSubagentSessionAction({ parentSessionId, toolCallId }).then(
-      (result) => {
+    const resolve = async () => {
+      try {
+        const response = await fetch(
+          `/api/agent/code/sessions/${encodeURIComponent(parentSessionId)}/subagent?toolCallId=${encodeURIComponent(toolCallId)}`,
+        );
+        if (!response.ok) {
+          if (!cancelled) setIds("error");
+          return;
+        }
+        const data = (await response.json()) as { subSessionId?: unknown };
         if (cancelled) return;
-        setIds("error" in result ? "error" : result);
-      },
-    );
+        setIds(
+          typeof data.subSessionId === "string"
+            ? { subSessionId: data.subSessionId }
+            : "error",
+        );
+      } catch {
+        if (!cancelled) setIds("error");
+      }
+    };
+    void resolve();
     return () => {
       cancelled = true;
     };

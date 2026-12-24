@@ -72,16 +72,9 @@ export interface SendMessageOptions {
   branchFromMessageId?: string;
 }
 
-export interface CodingAgentSessionStoreArgs {
+interface CodingAgentSessionStoreCommonArgs {
   project: string;
   sessionId: string;
-  modelId: string;
-  /**
-   * Reasoning level to apply to this turn. Like the model, it is lazy: it
-   * travels with the prompt and the worker applies it before the run. Null
-   * (level not resolved yet) leaves the choice to the server's catalog default.
-   */
-  thinkingLevel?: ThinkingLevel | null;
   /** Set for subagent sub-sessions: the parent app session id (access guard). */
   parentSessionId?: string;
   /**
@@ -100,6 +93,36 @@ export interface CodingAgentSessionStoreArgs {
    */
   initialSnapshot?: SessionSnapshot | null;
 }
+
+/**
+ * The interactive session (the default): a model and optional reasoning level
+ * travel with every prompt, and the five commands are live.
+ */
+export interface InteractiveCodingAgentSessionStoreArgs
+  extends CodingAgentSessionStoreCommonArgs {
+  mode?: "interactive";
+  modelId: string;
+  /**
+   * Reasoning level to apply to this turn. Like the model, it is lazy: it
+   * travels with the prompt and the worker applies it before the run. Null
+   * (level not resolved yet) leaves the choice to the server's catalog default.
+   */
+  thinkingLevel?: ThinkingLevel | null;
+}
+
+/**
+ * The read-only session (subagent view): connect, snapshot and subscription
+ * work as in the interactive mode, but there is no model to send with and
+ * every command is inert.
+ */
+export interface ReadonlyCodingAgentSessionStoreArgs
+  extends CodingAgentSessionStoreCommonArgs {
+  mode: "readonly";
+}
+
+export type CodingAgentSessionStoreArgs =
+  | InteractiveCodingAgentSessionStoreArgs
+  | ReadonlyCodingAgentSessionStoreArgs;
 
 export interface CodingAgentSessionStore {
   subscribe(listener: () => void): () => void;
