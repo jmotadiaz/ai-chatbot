@@ -1,19 +1,31 @@
 /** @vitest-environment jsdom */
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { cleanup, fireEvent, render, screen, act } from "@testing-library/react";
-import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
-import type { AgentItem } from "@/lib/features/code/types";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import {
+  makeControllableSse,
+  setupAgentCodeChatSeam,
+  type ControllableSse,
+} from "../../helpers/agent-code-chat-seam";
+import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
 
-const mocks = vi.hoisted(() => ({
-  cancel: vi.fn(() => Promise.resolve()),
-  sendMessage: vi.fn(() => Promise.resolve(true)),
-  enqueueFollowUp: vi.fn(() => Promise.resolve()),
-  clearQueue: vi.fn(() => Promise.resolve()),
-  promoteToSteering: vi.fn(() => Promise.resolve()),
-  clearComments: vi.fn(),
-  conversation: vi.fn((_props: Record<string, unknown>) => null),
-  hookResult: {} as Record<string, unknown>,
+// AgentConversation renders the real transcript, whose shells expect the app
+// environment providers.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/app/providers", () => ({
+  useSidebarContext: () => ({
+    showSidebar: false,
+    setShowSidebar: () => {},
+    toggleSidebar: () => {},
+  }),
 }));
+vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
+
+const seam = setupAgentCodeChatSeam();
+
+// Direct import is safe: the component reads the mocked environment above and
+// the real store/BFF seam installed by `setupAgentCodeChatSeam`.
+const { AgentCodeChat } = await import("@/components/code/agent-code-chat");
 
 const USER_MESSAGE = {
   id: "u1",
@@ -22,65 +34,33 @@ const USER_MESSAGE = {
 };
 const ASSISTANT_MESSAGE = { id: "a1", role: "assistant" as const, content: "answer" };
 
-mocks.hookResult.messages = [USER_MESSAGE, ASSISTANT_MESSAGE];
-mocks.hookResult.items = [
-  { kind: "user", message: USER_MESSAGE },
-  { kind: "assistant", message: ASSISTANT_MESSAGE, toolGroups: [] },
-] satisfies AgentItem[];
-mocks.hookResult.toolErrors = new Map();
-mocks.hookResult.turnFiles = new Map();
-mocks.hookResult.renderKeyByMessageId = new Map([["u1", "optimistic-u1"]]);
-mocks.hookResult.isRunning = false;
-mocks.hookResult.isLoading = false;
-mocks.hookResult.sendMessage = mocks.sendMessage;
-mocks.hookResult.pendingQueues = { steering: [], followUp: [] };
-mocks.hookResult.enqueueFollowUp = mocks.enqueueFollowUp;
-mocks.hookResult.clearQueue = mocks.clearQueue;
-mocks.hookResult.promoteToSteering = mocks.promoteToSteering;
-mocks.hookResult.status = { kind: "idle" } as AgentStatus;
-mocks.hookResult.error = null;
-mocks.hookResult.cancel = mocks.cancel;
-
-vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: () => mocks.hookResult,
-}));
-vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
-  usePromptRefiner: () => ({
-    isLoadingRefinedPrompt: false,
-    refinePrompt: vi.fn(),
-    undo: vi.fn(),
-    hasPreviousMessage: false,
-  }),
-}));
-vi.mock("@/components/code/agent-conversation", () => ({
-  AgentConversation: (props: Record<string, unknown>) => {
-    mocks.conversation(props);
-    return null;
-  },
-}));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  useFileBrowser: () => ({
-    state: { pendingComments: [] },
-    actions: { clearComments: mocks.clearComments },
-  }),
-}));
-vi.mock("@/components/code/file-browser/pending-comments-bar", () => ({
-  PendingCommentsBar: () => null,
-}));
+const modelThinking = new Map([
+  ["m", { levels: ["low"] as ("low")[], defaultLevel: "low" as const }],
+]);
 
 // jsdom in this setup does not expose the CSS global the Textarea autosize
 // effect probes.
 vi.stubGlobal("CSS", { supports: () => true });
 
-const { AgentCodeChat } = await import("@/components/code/agent-code-chat");
+beforeEach(() => {
+  seam.reset();
+  seam.snapshot = {
+    messages: [USER_MESSAGE, ASSISTANT_MESSAGE],
+    cursor: null,
+    running: false,
+  };
+  window.localStorage.clear();
+});
 
-const modelThinking = new Map([
-  ["m", { levels: ["low"] as ("low")[], defaultLevel: "low" as const }],
-]);
+afterEach(() => {
+  cleanup();
+});
 
 const renderChat = () =>
   render(
-    <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={modelThinking} />,
+    <FileBrowserProvider project="p" sessionId="s">
+      <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={modelThinking} />
+    </FileBrowserProvider>,
   );
 
 const textarea = () => screen.getByTestId("chat-input") as HTMLTextAreaElement;
@@ -89,25 +69,16 @@ const submitForm = () => {
   if (!form) throw new Error("composer form not found");
   fireEvent.submit(form);
 };
-/** The transcript is stubbed; the pencil is one of the props it receives. */
 const clickPencil = (messageId: string) => {
-  const props = mocks.conversation.mock.lastCall?.[0] as {
-    onEditUserMessage?: (id: string) => void;
-  };
-  if (!props?.onEditUserMessage) throw new Error("transcript has no pencil");
-  act(() => props.onEditUserMessage?.(messageId));
+  const pencils = screen.getAllByTestId("edit-user-message");
+  const index = messageId === "u1" ? 0 : pencils.length - 1;
+  fireEvent.click(pencils[index]!);
 };
 
-beforeEach(() => {
-  mocks.sendMessage.mockClear();
-  mocks.conversation.mockClear();
-});
-
-afterEach(cleanup);
-
 describe("AgentCodeChat Message Edit", () => {
-  it("loads the edited Message and its skill chips into the composer", () => {
+  it("loads the edited Message and its skill chips into the composer", async () => {
     renderChat();
+    await screen.findByTestId("edit-user-message");
 
     clickPencil("u1");
 
@@ -120,46 +91,52 @@ describe("AgentCodeChat Message Edit", () => {
 
   it("sends the branch with the submit and leaves the edit mode", async () => {
     renderChat();
+    await screen.findByTestId("edit-user-message");
     clickPencil("u1");
 
     submitForm();
 
-    await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalled());
-    expect(mocks.sendMessage).toHaveBeenCalledWith("/skill:archify\n\noriginal question", {
-      branchFromMessageId: "u1",
+    await waitFor(() => expect(seam.requests.run).toHaveLength(1));
+    const body = seam.requests.run[0]!;
+    expect(body.forwardedProps).toEqual({ branchFromMessageId: "u1" });
+    const messages = body.messages as Array<{ role: string; content: unknown }>;
+    expect(messages.at(-1)).toMatchObject({
+      role: "user",
+      content: "/skill:archify\n\noriginal question",
     });
-    expect(screen.queryByTestId("edit-message-banner")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("edit-message-banner")).toBeNull());
   });
 
   it("keeps the edited text and the edit mode when the worker refuses the rewind", async () => {
-    mocks.sendMessage.mockImplementation(() => Promise.resolve(false));
-    mocks.hookResult.error =
-      'HTTP 409: {"error":"Cannot edit a message while the agent is running"}';
-    try {
-      renderChat();
-      clickPencil("u1");
+    seam.runResponse = () =>
+      HttpResponse.json(
+        { error: "Cannot edit a message while the agent is running" },
+        { status: 409 },
+      );
+    renderChat();
+    await screen.findByTestId("edit-user-message");
+    clickPencil("u1");
 
-      submitForm();
+    submitForm();
 
-      await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalled());
-      // The run never reached the worker (a session it is still running): the
-      // edited text returns to the composer and the edit banner stays, so the
-      // refusal is acted on instead of retyped.
-      await vi.waitFor(() => {
-        expect(textarea().value).toBe("original question");
-      });
-      expect(screen.getByTestId("edit-message-banner")).toBeDefined();
+    await waitFor(() => expect(seam.requests.run).toHaveLength(1));
+    // The run never reached the worker (a session it is still running): the
+    // edited text returns to the composer and the edit banner stays, so the
+    // refusal is acted on instead of retyped.
+    await waitFor(() => {
+      expect(textarea().value).toBe("original question");
+    });
+    expect(screen.getByTestId("edit-message-banner")).toBeDefined();
+    await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toMatch(
         /Cannot edit a message while the agent is running/,
-      );
-    } finally {
-      mocks.sendMessage.mockImplementation(() => Promise.resolve(true));
-      mocks.hookResult.error = null;
-    }
+      ),
+    );
   });
 
-  it("parks the current draft while editing and puts it back on cancel", () => {
+  it("parks the current draft while editing and puts it back on cancel", async () => {
     renderChat();
+    await screen.findByTestId("edit-user-message");
     fireEvent.change(textarea(), { target: { value: "a draft I was writing" } });
 
     clickPencil("u1");
@@ -171,8 +148,9 @@ describe("AgentCodeChat Message Edit", () => {
     expect(screen.queryByTestId("edit-message-banner")).toBeNull();
   });
 
-  it("keeps text typed while editing instead of clobbering it with the parked draft", () => {
+  it("keeps text typed while editing instead of clobbering it with the parked draft", async () => {
     renderChat();
+    await screen.findByTestId("edit-user-message");
     fireEvent.change(textarea(), { target: { value: "draft before editing" } });
     clickPencil("u1");
 
@@ -184,8 +162,9 @@ describe("AgentCodeChat Message Edit", () => {
     expect(screen.queryByTestId("edit-message-banner")).toBeNull();
   });
 
-  it("closes the edit on Escape, keeping the parked draft", () => {
+  it("closes the edit on Escape, keeping the parked draft", async () => {
     renderChat();
+    await screen.findByTestId("edit-user-message");
     fireEvent.change(textarea(), { target: { value: "draft" } });
     clickPencil("u1");
 
@@ -197,24 +176,61 @@ describe("AgentCodeChat Message Edit", () => {
     expect(screen.queryByTestId("edit-message-banner")).toBeNull();
   });
 
-  it("offers no pencil while a turn is running", () => {
-    mocks.hookResult.isRunning = true;
-    try {
-      renderChat();
-      const props = mocks.conversation.mock.lastCall?.[0] as {
-        onEditUserMessage?: unknown;
-      };
-      expect(props.onEditUserMessage).toBeUndefined();
-    } finally {
-      mocks.hookResult.isRunning = false;
-    }
+  it("offers no pencil while a turn is running", async () => {
+    seam.snapshot = {
+      messages: [USER_MESSAGE, ASSISTANT_MESSAGE],
+      cursor: null,
+      running: true,
+    };
+    renderChat();
+
+    await screen.findByText("original question");
+    expect(screen.queryByTestId("edit-user-message")).toBeNull();
   });
 
-  it("forwards renderKeyByMessageId from useCodingAgent to AgentConversation", () => {
-    renderChat();
-    const props = mocks.conversation.mock.lastCall?.[0] as {
-      renderKeyByMessageId?: ReadonlyMap<string, string>;
+  it("forwards renderKeyByMessageId from useCodingAgent to AgentConversation", async () => {
+    seam.snapshot = { messages: [], cursor: null, running: false };
+    let stream: ControllableSse | null = null;
+    seam.runResponse = () => {
+      stream = makeControllableSse();
+      return stream.response;
     };
-    expect(props.renderKeyByMessageId).toBe(mocks.hookResult.renderKeyByMessageId);
+    const { container } = renderChat();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Send message").getAttribute("type")).toBe("submit"),
+    );
+
+    fireEvent.change(textarea(), { target: { value: "hello from user" } });
+    submitForm();
+    await waitFor(() => expect(seam.requests.run).toHaveLength(1));
+    await waitFor(() => {
+      expect(container.querySelector('[data-role="user"]')?.textContent).toContain(
+        "hello from user",
+      );
+    });
+    const userBefore = container.querySelector('[data-role="user"]');
+    const blockBefore = userBefore?.parentElement ?? null;
+    expect(userBefore).not.toBeNull();
+    expect(blockBefore).not.toBeNull();
+
+    const workerUuid = "11111111-1111-4111-8111-111111111111";
+    act(() => {
+      stream!.push({ type: "RUN_STARTED", threadId: "s", runId: "r" });
+      stream!.push({
+        type: "MESSAGES_SNAPSHOT",
+        messages: [{ id: workerUuid, role: "user", content: "hello from user" }],
+      });
+      stream!.push({ type: "RUN_FINISHED", threadId: "s", runId: "r" });
+      stream!.close();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Send message").getAttribute("type")).toBe("submit"),
+    );
+    // The block key follows the optimistic reconciliation map: the persisted
+    // UUID maps back to the initial optimistic key, keeping the bubble mounted.
+    const userAfter = container.querySelector('[data-role="user"]');
+    expect(userAfter).toBe(userBefore);
+    expect(userAfter?.parentElement).toBe(blockBefore);
   });
 });
