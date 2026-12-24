@@ -3,9 +3,6 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, render, fireEvent } from "@testing-library/react";
 import type { ToolCallGroup as Group } from "@/lib/features/code/types";
 
-vi.mock("@/lib/features/code/actions", () => ({
-  getSubagentSessionAction: vi.fn(async () => ({ error: "not found" })),
-}));
 vi.mock("@/lib/features/code/file-browser/highlight", () => ({
   DARK_THEME: "github-dark",
   LIGHT_THEME: "github-light",

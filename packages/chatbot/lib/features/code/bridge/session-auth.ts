@@ -18,9 +18,9 @@ import { getSession } from "@/lib/features/code/session-store";
  *
  * This is the one authorization decision for reaching a Coding Agent Session
  * (and, through it, its Subagents). Routes and actions stop consulting
- * `getSession` on their own: `/snapshot`, `/connect` and
- * `getSubagentSessionAction` all resolve through here, so ownership of a
- * Subagent's parent is checked in exactly one place.
+ * `getSession` on their own: `/snapshot`, `/connect` and the Subagent lookup
+ * route all resolve through here, so ownership of a Subagent's parent is
+ * checked in exactly one place.
  */
 export type CodingAgentSessionAccess =
   | { outcome: "owner"; project: string; session: CodingAgentSession }

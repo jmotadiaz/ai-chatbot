@@ -384,6 +384,54 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
     }
   });
 
+  it("keeps commands inert in readonly mode while connect and stream still work", async () => {
+    const transport = new FakeTransport();
+    const { fetchImpl, fetchMock } = makeFetch(() =>
+      jsonResponse({ messages: [], cursor: null, running: false }),
+    );
+    const store = createCodingAgentSessionStore(
+      {
+        mode: "readonly",
+        project: "p",
+        sessionId: "s",
+        initialSnapshot: seedSnapshot({
+          cursor: { epoch: "e1", seq: 1 },
+          running: true,
+        }),
+      },
+      { transport, fetch: fetchImpl },
+    );
+
+    const stop = store.start();
+    await vi.waitFor(() => expect(transport.connectAgent).toHaveBeenCalledTimes(1));
+
+    transport.emit({
+      type: EventType.RUN_STARTED,
+      threadId: "s",
+      runId: "r1",
+    } as BaseEvent);
+    transport.emit({
+      type: EventType.MESSAGES_SNAPSHOT,
+      messages: [{ id: "a1", role: "assistant", content: "from stream" }],
+    } as BaseEvent);
+    expect(store.getSnapshot().isRunning).toBe(true);
+    expect(store.getSnapshot().messages).toEqual([
+      { id: "a1", role: "assistant", content: "from stream" },
+    ]);
+
+    store.setTurnConfig({ modelId: "m2", thinkingLevel: "high" });
+    expect(await store.sendMessage("hello")).toBe(false);
+    await store.enqueueFollowUp("queued");
+    await store.clearQueue();
+    await store.promoteToSteering("steer");
+    expect(await store.cancel()).toBeNull();
+
+    expect(transport.runAgent).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store.getSnapshot().error).toBeNull();
+    stop();
+  });
+
   it("binds the optimistic message id to the worker UUID and reads live TurnConfig", async () => {
     const transport = new FakeTransport();
     const store = createCodingAgentSessionStore(

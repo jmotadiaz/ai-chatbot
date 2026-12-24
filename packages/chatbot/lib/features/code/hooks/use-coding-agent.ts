@@ -11,6 +11,8 @@ import {
   type AgentStatus,
   type CodingAgentSessionStore,
   type CodingAgentSessionStoreArgs,
+  type InteractiveCodingAgentSessionStoreArgs,
+  type ReadonlyCodingAgentSessionStoreArgs,
   type SendMessageOptions,
 } from "@/lib/features/code/coding-agent-session-store";
 
@@ -23,6 +25,8 @@ export {
 export type {
   AgentStatus,
   SendMessageOptions,
+  InteractiveCodingAgentSessionStoreArgs,
+  ReadonlyCodingAgentSessionStoreArgs,
 } from "@/lib/features/code/coding-agent-session-store";
 export type { SessionCursor, SessionSnapshot } from "@/lib/features/code/types";
 
@@ -78,37 +82,52 @@ export interface UseCodingAgentResult {
   cancel: () => Promise<string | null>;
 }
 
-export function useCodingAgent({
-  project,
-  sessionId,
-  modelId,
-  thinkingLevel,
-  parentSessionId,
-  initialSnapshot,
-}: UseCodingAgentArgs): UseCodingAgentResult {
+/**
+ * The read-only session's result: it observes the stream and snapshot but
+ * exposes none of the mutating commands, so calling one is a compile error.
+ */
+export type ReadonlyCodingAgentResult = Omit<
+  UseCodingAgentResult,
+  | "sendMessage"
+  | "enqueueFollowUp"
+  | "clearQueue"
+  | "promoteToSteering"
+  | "cancel"
+>;
+
+export function useCodingAgent(
+  args: ReadonlyCodingAgentSessionStoreArgs,
+): ReadonlyCodingAgentResult;
+export function useCodingAgent(
+  args: InteractiveCodingAgentSessionStoreArgs,
+): UseCodingAgentResult;
+export function useCodingAgent(
+  args: CodingAgentSessionStoreArgs,
+): UseCodingAgentResult | ReadonlyCodingAgentResult;
+export function useCodingAgent(
+  args: UseCodingAgentArgs,
+): UseCodingAgentResult | ReadonlyCodingAgentResult {
+  const { project, sessionId, parentSessionId } = args;
+  const isReadonly = args.mode === "readonly";
+  const modelId = isReadonly ? undefined : args.modelId;
+  const thinkingLevel = isReadonly ? undefined : args.thinkingLevel;
   const storeRef = useRef<{
     key: string;
     store: CodingAgentSessionStore;
   } | null>(null);
-  const key = `${project}\u0000${sessionId}\u0000${parentSessionId ?? ""}`;
+  const key = `${project}\u0000${sessionId}\u0000${parentSessionId ?? ""}\u0000${isReadonly ? "readonly" : "interactive"}`;
   if (storeRef.current === null || storeRef.current.key !== key) {
     storeRef.current = {
       key,
-      store: createCodingAgentSessionStore({
-        project,
-        sessionId,
-        modelId,
-        thinkingLevel,
-        parentSessionId,
-        initialSnapshot,
-      }),
+      store: createCodingAgentSessionStore(args),
     };
   }
   const store = storeRef.current.store;
 
   useEffect(() => {
+    if (isReadonly || modelId === undefined) return;
     store.setTurnConfig({ modelId, thinkingLevel });
-  }, [store, modelId, thinkingLevel]);
+  }, [store, isReadonly, modelId, thinkingLevel]);
 
   useEffect(() => {
     const stop = store.start();
@@ -129,7 +148,7 @@ export function useCodingAgent({
     [state.messages, state.toolErrors, state.toolTimings, project],
   );
 
-  return {
+  const observed = {
     messages: state.messages,
     items,
     renderKeyByMessageId: state.renderKeyByMessageId,
@@ -137,13 +156,19 @@ export function useCodingAgent({
     turnFiles: state.turnFiles,
     isRunning: state.isRunning,
     isLoading: state.isLoading,
-    sendMessage: store.sendMessage,
     pendingQueues: state.pendingQueues,
+    status: state.status,
+    error: state.error,
+  };
+
+  if (isReadonly) return observed;
+
+  return {
+    ...observed,
+    sendMessage: store.sendMessage,
     enqueueFollowUp: store.enqueueFollowUp,
     clearQueue: store.clearQueue,
     promoteToSteering: store.promoteToSteering,
-    status: state.status,
-    error: state.error,
     cancel: store.cancel,
   };
 }

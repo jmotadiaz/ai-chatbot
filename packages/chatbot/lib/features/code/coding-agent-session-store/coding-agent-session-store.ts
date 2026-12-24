@@ -40,9 +40,11 @@ export type {
   CodingAgentTransport,
   ControlState,
   FrameScheduler,
+  InteractiveCodingAgentSessionStoreArgs,
   PageDocumentTarget,
   PageWindowTarget,
   PublicSnapshot,
+  ReadonlyCodingAgentSessionStoreArgs,
   SendMessageOptions,
   ToolTiming,
   TurnConfig,
@@ -193,6 +195,7 @@ export function createCodingAgentSessionStore(
   args: CodingAgentSessionStoreArgs,
   deps: CodingAgentSessionStoreDeps = {},
 ): CodingAgentSessionStore {
+  const isReadonly = args.mode === "readonly";
   const seed = args.initialSnapshot ?? null;
   const fetchImpl = resolveFetch(deps);
   const documentTarget = resolveDocument(deps);
@@ -251,8 +254,8 @@ export function createCodingAgentSessionStore(
   };
 
   let turnConfig: TurnConfig = {
-    modelId: args.modelId,
-    thinkingLevel: args.thinkingLevel ?? null,
+    modelId: isReadonly ? "" : args.modelId,
+    thinkingLevel: isReadonly ? null : (args.thinkingLevel ?? null),
   };
 
   const listeners = new Set<() => void>();
@@ -308,6 +311,7 @@ export function createCodingAgentSessionStore(
   };
 
   const setTurnConfig = (config: Partial<TurnConfig>) => {
+    if (isReadonly) return;
     const next: TurnConfig = { ...turnConfig };
     if ("modelId" in config && typeof config.modelId === "string") {
       next.modelId = config.modelId;
@@ -518,6 +522,7 @@ export function createCodingAgentSessionStore(
   };
 
   const enqueueFollowUp = async (text: string): Promise<void> => {
+    if (isReadonly) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     // The composer keeps its draft until this resolves: on failure the
@@ -536,6 +541,7 @@ export function createCodingAgentSessionStore(
     content: string | InputContent[],
     options?: SendMessageOptions,
   ): Promise<boolean> => {
+    if (isReadonly) return false;
     const current = snapshot;
     if (current.isRunning) {
       // Message Edit is a rewind of a finished history: it cannot run
@@ -710,6 +716,7 @@ export function createCodingAgentSessionStore(
   };
 
   const clearQueue = async (): Promise<void> => {
+    if (isReadonly) return;
     // Edit/delete share this: the textarea draft is owned by the caller
     // (edit restores the pending text, delete drops it), so the hook only
     // surfaces the error in the banner and rejects.
@@ -721,6 +728,7 @@ export function createCodingAgentSessionStore(
   };
 
   const promoteToSteering = async (text: string): Promise<void> => {
+    if (isReadonly) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     await postQueue(
@@ -734,6 +742,7 @@ export function createCodingAgentSessionStore(
   };
 
   const cancel = async (): Promise<string | null> => {
+    if (isReadonly) return null;
     const runId = crypto.randomUUID();
     trace({
       runId,

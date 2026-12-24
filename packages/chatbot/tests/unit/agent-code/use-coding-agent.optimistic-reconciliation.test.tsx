@@ -6,9 +6,6 @@ import { setupMswServer } from "../../helpers/msw-server";
 import type { SessionSnapshot } from "@/lib/features/code/types";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/lib/features/code/actions", () => ({
-  getSubagentSessionAction: vi.fn(),
-}));
 vi.mock("@/app/providers", () => ({
   useSidebarContext: () => ({
     showSidebar: false,
