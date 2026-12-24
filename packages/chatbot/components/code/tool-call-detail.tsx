@@ -1,12 +1,36 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { ChevronDown } from "lucide-react";
 import { HighlightedCode } from "./highlighted-code";
 import { useFileBrowserIds } from "./file-browser/file-browser-provider";
 import { SubagentToolLink } from "./subagent-tool-link";
 import type { ToolCallGroup as Group } from "@/lib/features/code/types";
 
-const MAX_LINES = 20;
+const MAX_LINES = 10;
+const MAX_CHARS = 800;
+
+interface ClampedContent {
+  content: string;
+  language: string;
+  isLong: boolean;
+}
+
+function clampContent(
+  info: { content: string; language: string },
+  expanded: boolean,
+): ClampedContent {
+  const { content, language } = info;
+  const lines = content.split("\n");
+  const isLong = lines.length > MAX_LINES || content.length > MAX_CHARS;
+  if (!isLong || expanded) {
+    return { content, language, isLong };
+  }
+  const byLines = lines.slice(0, MAX_LINES).join("\n");
+  const visible =
+    byLines.length > MAX_CHARS ? byLines.slice(0, MAX_CHARS) : byLines;
+  return { content: visible, language, isLong };
+}
 
 function prettyArgs(args: string): { content: string; language: string } {
   if (!args || args.trim() === "" || args.trim() === "{}") {
@@ -40,19 +64,19 @@ export interface ToolCallDetailProps {
 }
 
 export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
-  const [expanded, setExpanded] = useState(false);
+  const [argsExpanded, setArgsExpanded] = useState(false);
+  const [resultExpanded, setResultExpanded] = useState(false);
   const fileBrowserIds = useFileBrowserIds();
 
-  const argsInfo = useMemo(() => prettyArgs(group.args), [group.args]);
+  const argsInfo = useMemo(
+    () => clampContent(prettyArgs(group.args), argsExpanded),
+    [group.args, argsExpanded],
+  );
 
   const resultInfo = useMemo(() => {
     if (group.result === undefined) return null;
-    const lines = group.result.split("\n");
-    const clamped = lines.length > MAX_LINES && !expanded;
-    const visible = clamped ? lines.slice(0, MAX_LINES).join("\n") : group.result;
-    const detected = detectResult(visible);
-    return { ...detected, clamped, fullLines: lines.length };
-  }, [group.result, expanded]);
+    return clampContent(detectResult(group.result), resultExpanded);
+  }, [group.result, resultExpanded]);
 
   const isError = group.status === "error";
 
@@ -67,6 +91,19 @@ export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
             <pre className="p-3 text-xs font-mono text-muted-foreground">(no parameters)</pre>
           ) : (
             <HighlightedCode content={argsInfo.content} language={argsInfo.language} />
+          )}
+          {argsInfo.isLong && (
+            <button
+              type="button"
+              aria-expanded={argsExpanded}
+              onClick={() => setArgsExpanded((v) => !v)}
+              className="flex w-full items-center justify-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 border-t border-border cursor-pointer"
+            >
+              {argsExpanded ? "Show less" : "Show more"}
+              <ChevronDown
+                className={`size-3.5 transition-transform ${argsExpanded ? "rotate-180" : ""}`}
+              />
+            </button>
           )}
         </div>
       </div>
@@ -92,13 +129,17 @@ export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
             ) : (
               <HighlightedCode content={resultInfo.content} language={resultInfo.language} />
             )}
-            {resultInfo.clamped && (
+            {resultInfo.isLong && (
               <button
                 type="button"
-                onClick={() => setExpanded(true)}
-                className="block w-full px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 border-t border-border"
+                aria-expanded={resultExpanded}
+                onClick={() => setResultExpanded((v) => !v)}
+                className="flex w-full items-center justify-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 border-t border-border cursor-pointer"
               >
-                Show more
+                {resultExpanded ? "Show less" : "Show more"}
+                <ChevronDown
+                  className={`size-3.5 transition-transform ${resultExpanded ? "rotate-180" : ""}`}
+                />
               </button>
             )}
           </div>

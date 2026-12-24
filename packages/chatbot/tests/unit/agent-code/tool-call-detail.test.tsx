@@ -45,14 +45,76 @@ describe("ToolCallDetail", () => {
     expect(queryByText("Result")).toBeNull();
   });
 
-  it("clamps long result to 20 lines and shows Show more", async () => {
-    const long = Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n");
-    const { findByText, queryByText } = render(<ToolCallDetail group={{ ...base, result: long }} />);
+  it("clamps long result to 10 lines and toggles between Show more and Show less", async () => {
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n");
+    const { findByText, getByText, queryByText } = render(
+      <ToolCallDetail group={{ ...base, result: long }} />,
+    );
+    const toggle = await findByText("Show more");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // only first 10 lines visible initially
+    expect(queryByText("line 15")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(await findByText("line 15")).toBeDefined();
+    const showLess = getByText("Show less");
+    expect(showLess.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(showLess);
     expect(await findByText("Show more")).toBeDefined();
-    // only first 20 lines visible initially
-    expect(queryByText("line 25")).toBeNull();
-    fireEvent.click(await findByText("Show more"));
-    expect(await findByText("line 25")).toBeDefined();
+    expect(queryByText("line 15")).toBeNull();
+  });
+
+  it("shows content of 10 lines or less in full without a toggle", async () => {
+    const medium = Array.from({ length: 10 }, (_, i) => `row ${i}`).join("\n");
+    const { findByText, queryByText } = render(
+      <ToolCallDetail group={{ ...base, result: medium }} />,
+    );
+    expect(await findByText("row 9")).toBeDefined();
+    expect(queryByText("Show more")).toBeNull();
+  });
+
+  it("clamps long parameters with its own independent Show more / Show less control", async () => {
+    const longArgs = JSON.stringify(
+      { files: Array.from({ length: 60 }, (_, i) => `file-${i}.ts`) },
+      null,
+      2,
+    );
+    const { findAllByText, findByText, getAllByText, queryByText } = render(
+      <ToolCallDetail group={{ ...base, args: longArgs, result: "short result" }} />,
+    );
+
+    const moreButtons = await findAllByText("Show more");
+    // short result must not render its own toggle
+    expect(moreButtons).toHaveLength(1);
+    expect(queryByText("short result")).not.toBeNull();
+
+    fireEvent.click(moreButtons[0]);
+    expect(await findByText(/file-50\.ts/)).toBeDefined();
+
+    fireEvent.click(getAllByText("Show less")[0]);
+    expect((await findAllByText("Show more")).length).toBe(1);
+    expect(queryByText(/file-50\.ts/)).toBeNull();
+  });
+
+  it("clamps single-line content exceeding the character threshold", async () => {
+    const longLine = "x".repeat(3000);
+    const { findAllByText, queryByText } = render(
+      <ToolCallDetail group={{ ...base, args: longLine, result: longLine }} />,
+    );
+    const buttons = await findAllByText("Show more");
+    expect(buttons).toHaveLength(2);
+    expect(queryByText(longLine)).toBeNull();
+  });
+
+  it("renders short input and output in full without Show more controls", async () => {
+    const { queryByText, findByText } = render(
+      <ToolCallDetail group={{ ...base, result: "short output" }} />,
+    );
+    expect(await findByText(/ls -la/)).toBeDefined();
+    expect(await findByText("short output")).toBeDefined();
+    expect(queryByText("Show more")).toBeNull();
+    expect(queryByText("Show less")).toBeNull();
   });
 
   it("has left border container class", async () => {
