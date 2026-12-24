@@ -1,9 +1,25 @@
 import fs from "node:fs";
 import path from "node:path";
+import { afterAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite/vector";
 import { drizzle } from "drizzle-orm/pglite";
 import { schema, setDb, type DB } from "@/lib/infrastructure/db/db";
+
+const activeClients: PGlite[] = [];
+
+export async function closeTestDbs(): Promise<void> {
+  const clients = activeClients.splice(0);
+  await Promise.all(
+    clients.map(async (client) => {
+      if (!client.closed) {
+        await client.close();
+      }
+    }),
+  );
+}
+
+afterAll(closeTestDbs);
 
 /**
  * Applies the SQL migrations in filename order, limited to the optional
@@ -41,6 +57,7 @@ export async function setupTestDb(): Promise<DB> {
       vector,
     },
   });
+  activeClients.push(pglite);
 
   // 2. Run migrations
   await applySqlMigrations(pglite);

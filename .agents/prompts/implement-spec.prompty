@@ -40,7 +40,11 @@ Implementa `{{ spec }}` y sus tickets como un grafo de tareas con frontera de tr
 {% else %}
 - Crea una rama nueva desde `main` (p. ej. `feat/<slug>`) antes de tocar código y trabaja ahí.
 {% endif %}
-- **No abras un PR**: al terminar, deja la rama lista y para.
+- **No abras un PR** (anula los pasos de PR de `implement-spec/SKILL.md`): al terminar, deja la rama lista y para.
+
+## Worktrees — obligatorio
+
+- Al instalar dependencias en cada worktree con código, usa `pnpm install --frozen-lockfile --prefer-offline` (sin `--ignore-scripts`) para que Husky genere `.husky/_/` y el pre-commit (`pnpm lint:staged`) corra en cada `git commit`.
 
 ## Subagentes — obligatorio
 
@@ -48,10 +52,11 @@ Implementa `{{ spec }}` y sus tickets como un grafo de tareas con frontera de tr
   - Implementadores, merges y exploración: `model: "model-gateway/{{ implementer }}"`
   - Revisores (`/code-review` y auditorías): `model: "model-gateway/{{ reviewer }}"`
 - **Ámbito de verificación**:
-  - **Implementadores (worktrees)**: solo checks del paquete tocado (`pnpm --filter <pkg> test:unit`, `lint`, `type:check`). Nunca `test:e2e`, `test:infra` ni `verify:full` (comparten puertos únicos `:3001`, `:3017`, `:4001`, `:5434`).
+  - **Implementadores (worktrees paralelos)**: deja que `git commit` ejecute el pre-commit (`lint-staged`: `eslint --fix` → `type:check` → `vitest related --run`), sin duplicar esos checks manualmente antes ni usar `--no-verify`. Nunca corras la suite completa `test:unit` desde worktrees en paralelo (satura la CPU y provoca timeouts en los hooks de PGlite), ni `test:e2e`, `test:infra` o `verify:full`.
+  - **Mergers**: integran ramas y resuelven conflictos (si un conflicto toca código, valida con `lint-staged` en el commit o con tests focalizados); no repitas la suite completa tras cada merge intermedio.
   - **Revisores**: solo lectura; sin editar archivos ni correr tests.
-  - **Orquestador (rama integrada)**: corre `pnpm verify:fast` / `verify:full` **una sola vez** al integrar todos los tickets (y solo otra vez si los fixes de revisión cambian código).
+  - **Orquestador (rama integrada)**: corre `pnpm verify:fast` / `verify:full` **una sola vez**, de forma serializada, al integrar todos los tickets (y solo otra vez si los fixes de revisión cambian código).
 - **Incluye estas reglas en cada `task` de subagente**:
   - Agrupa lecturas, búsquedas e inspecciones independientes en el mismo turno.
-  - En worktrees, corre solo los checks del paquete tocado; nunca `test:e2e`, `test:infra` ni `verify:full`.
-  - Redirige verificaciones largas a un log imprimiendo el exit code (`cmd > /tmp/verify.log 2>&1; echo "EXIT=$?"`) en vez de encadenar `| tail`/`| grep`, y no repitas la verificación tras cambios solo de docs, staging o commits si el código ya pasó.
+  - En worktrees paralelos, deja que `git commit` ejecute el pre-commit (`lint-staged`); no dupliques `lint`, `type:check` ni `vitest` manualmente, y nunca corras la suite completa `test:unit`, `test:e2e`, `test:infra` ni `verify:full`.
+  - Redirige verificaciones largas a un log único por worktree/paso imprimiendo el exit code (`cmd > /tmp/verify-<worktree>-<paso>.log 2>&1; echo "EXIT=$?"`) en vez de encadenar `| tail`/`| grep`, y no repitas la verificación tras cambios solo de docs, staging o commits si el código ya pasó.

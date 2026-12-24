@@ -91,6 +91,9 @@ export const sharedTest = {
   // unconfigured `localStorage` global, which makes vitest's jsdom
   // environment skip jsdom's own. See tests/helpers/web-storage-setup.ts.
   setupFiles: ["./tests/helpers/web-storage-setup.ts"],
+  // In-memory PGlite startup plus full SQL migrations takes ~6-10s per file on
+  // a loaded machine, so the 10s Vitest default produces spurious timeouts.
+  hookTimeout: 30_000,
   clearMocks: true,
   restoreMocks: true,
 };

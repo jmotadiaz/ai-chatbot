@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   GatewayScenarioError,
   embeddingsResponse,
@@ -55,12 +55,16 @@ const gateway = setupGatewayHarness();
 
 let db: DB;
 
-beforeEach(async () => {
+beforeAll(async () => {
   db = await setupTestDb();
   await db.insert(userTable).values([
     { id: USER_ID, email: "memory-tester@example.com" },
     { id: OTHER_USER_ID, email: "other-memory-tester@example.com" },
   ]);
+});
+
+beforeEach(async () => {
+  await db.delete(userMemoryTable);
 });
 
 const requestsOn = (scenario: GatewayScenario, path: string): RecordedRequest[] =>
