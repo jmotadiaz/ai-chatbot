@@ -57,7 +57,7 @@ const Page: React.FC<ProjectPageProps> = async ({
           topP: project.defaultTopP ?? undefined,
           topK: project.defaultTopK ?? undefined,
           systemPrompt: project.systemPrompt,
-          refinePromptMode: project.hasPromptRefiner ? "project" : undefined,
+          refinePromptMode: project.hasPromptRefiner ? "chat" : undefined,
           title: project.name,
           webSearchNumResults:
             project.webSearchNumResults ?? defaultWebSearchNumResults,

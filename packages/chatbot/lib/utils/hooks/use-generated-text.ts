@@ -42,41 +42,42 @@ export const useGeneratedText = ({ api }: UseGenerateTextParams) => {
       setIsLoading(true);
       setText("");
 
-      await fetch(api, {
-        method: "POST",
-        body: JSON.stringify({
-          message: {
-            role: "user",
-            parts: [{ type: "text", text: prompt || input }, ...filesInput],
-          },
-          ...body,
-        }),
-      })
-        .then((response) => {
-          if (!response.ok) {
-            return Promise.reject(response.statusText || response.status);
-          }
-          response.json().then((json) => {
-            if (json.files) {
-              setFiles(
-                json.files.map((file: ImageResponse) => ({
-                  url: `data:image/png;base64,${file.base64Data}`,
-                  mediaType: file.mediaType,
-                }))
-              );
-            }
-            if (json.text) {
-              setText(json.text);
-            }
-            onFinish?.(json.text);
-            setIsLoading(false);
-          });
-        })
-        .catch((error) => {
-          toast.error(`Error generating text: ${error}`);
-          console.error("Error generating text:", error);
-          setIsLoading(false);
+      try {
+        const response = await fetch(api, {
+          method: "POST",
+          body: JSON.stringify({
+            message: {
+              role: "user",
+              parts: [{ type: "text", text: prompt || input }, ...filesInput],
+            },
+            ...body,
+          }),
         });
+        if (!response.ok) {
+          throw new Error(response.statusText || String(response.status));
+        }
+        const json = (await response.json()) as {
+          files?: ImageResponse[];
+          text?: string;
+        };
+        if (json.files) {
+          setFiles(
+            json.files.map((file: ImageResponse) => ({
+              url: `data:image/png;base64,${file.base64Data}`,
+              mediaType: file.mediaType,
+            }))
+          );
+        }
+        if (typeof json.text === "string") {
+          setText(json.text);
+          onFinish?.(json.text);
+        }
+      } catch (error) {
+        toast.error(`Error generating text: ${error}`);
+        console.error("Error generating text:", error);
+      } finally {
+        setIsLoading(false);
+      }
     },
     [api, filesInput, input]
   );

@@ -90,7 +90,13 @@ export const MarkdownToSessionModal: React.FC<MarkdownToSessionModalProps> = ({
   } = capabilities;
 
   const { isLoadingRefinedPrompt, refinePrompt, undo, hasPreviousMessage } =
-    usePromptRefiner({ input: prefix, setInput: setPrefix, mode: "coding-agent" });
+    usePromptRefiner({
+      input: prefix,
+      setInput: setPrefix,
+      mode: "coding-agent",
+      contextHint: `The contents of the Markdown file ${path} will be appended as the prompt body after refinement.`,
+      status: isConverting ? "submitted" : undefined,
+    });
 
   const canSubmit =
     !isConverting &&
@@ -214,7 +220,7 @@ export const MarkdownToSessionModal: React.FC<MarkdownToSessionModalProps> = ({
               <ChatControl
                 Icon={WandSparkles}
                 onClick={refinePrompt}
-                disabled={!prefix.length}
+                disabled={!prefix.trim()}
                 isLoading={isLoadingRefinedPrompt}
                 aria-label="Refine prompt"
               />

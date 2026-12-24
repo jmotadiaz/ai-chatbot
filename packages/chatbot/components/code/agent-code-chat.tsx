@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowUp, Pencil, Undo, WandSparkles, X } from "lucide-react";
 import type { PromptSummary } from "coding-agent/client";
+import type { Message } from "@ag-ui/client";
 import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
 import { SkillChip } from "./skill-chip";
@@ -22,6 +23,7 @@ import {
   type SessionCapabilities,
 } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
+import type { RefinePromptMessage } from "@/lib/features/meta-prompt/types";
 import { prependSkillCommands, parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";
 import { handleLocalFileUpload } from "@/lib/features/attachment/utils";
@@ -40,6 +42,21 @@ import {
   MAX_TOTAL_ATTACHMENT_BYTES,
   totalAttachmentBytes,
 } from "@/lib/features/code/attachments";
+
+const MAX_REFINE_HISTORY_MESSAGES = 10;
+
+const toRefineHistory = (messages: Message[]): RefinePromptMessage[] =>
+  messages
+    .filter((message) => message.role === "user" || message.role === "assistant")
+    .map((message) => {
+      const { text } = contentToDisplay(message.content);
+      return {
+        role: message.role,
+        parts: text.trim() ? [{ type: "text", text }] : [],
+      };
+    })
+    .filter((message) => (message.parts ?? []).length > 0)
+    .slice(-MAX_REFINE_HISTORY_MESSAGES);
 
 export interface AgentCodeChatProps {
   project: string;
@@ -231,10 +248,13 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   // modal flow can close it when inserting the text (not on cancel).
   const [promptDropdownOpen, setPromptDropdownOpen] = useState(false);
 
+  const refineHistory = useMemo(() => toRefineHistory(messages), [messages]);
+
   const { isLoadingRefinedPrompt, refinePrompt, undo, hasPreviousMessage } =
     usePromptRefiner({
       input,
       setInput,
+      messages: refineHistory,
       mode: "coding-agent",
       status: isRunning ? "submitted" : undefined,
     });
@@ -581,7 +601,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
             <ChatControl
               Icon={WandSparkles}
               onClick={refinePrompt}
-              disabled={!input.length || hasPending}
+              disabled={!input.trim() || hasPending}
               isLoading={isLoadingRefinedPrompt}
               aria-label="Refine prompt"
             />

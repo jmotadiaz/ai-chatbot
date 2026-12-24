@@ -56,6 +56,9 @@ export interface ChatHub {
     minRagResourcesScore?: number;
   }) => Promise<{ chatId: string }>;
 
+  /** User turns already sent from the hub, shared by every instance. */
+  messages: ChatbotMessage[];
+
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
   handleInputChange: (

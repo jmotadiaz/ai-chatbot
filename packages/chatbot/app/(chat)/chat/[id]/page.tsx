@@ -48,7 +48,7 @@ const ChatPage: React.FC<ChatPageProps & Authenticated> = async ({
   let refinePromptMode: RefinePromptMode | undefined = "chat";
 
   if (project) {
-    refinePromptMode = project.hasPromptRefiner ? "project" : undefined;
+    refinePromptMode = project.hasPromptRefiner ? "chat" : undefined;
   }
 
   // Convert to UI messages format
