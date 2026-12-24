@@ -36,7 +36,7 @@ describe("markdownBlocks", () => {
     expect(blocks[3]?.content).toContain("const x = 1;");
   });
 
-  it("selects the source line when a rendered block is clicked", () => {
+  it("selects the source line on double-click or marker button click (not single click on text)", () => {
     const onSelectLine = vi.fn();
     const view = render(
       <MarkdownPreview
@@ -44,23 +44,33 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={onSelectLine}
-        renderComposer={() => null}
       />,
     );
 
-    fireEvent.click(
-      view.getByRole("button", {
-        name: "Comment on Markdown block starting at line 3",
-      }),
+    const block = view.getByRole("button", {
+      name: "Comment on Markdown block starting at line 3",
+    });
+    fireEvent.click(block);
+    expect(onSelectLine).not.toHaveBeenCalled();
+
+    fireEvent.doubleClick(block);
+    expect(onSelectLine).toHaveBeenCalledWith(
+      3,
+      block.querySelector("[data-comment-marker='3']"),
+      "bottom-left",
     );
 
-    expect(onSelectLine).toHaveBeenCalledWith(3);
+    const marker = view.getByRole("button", {
+      name: "Add comment on block starting at line 1",
+    });
+    fireEvent.click(marker);
+    expect(onSelectLine).toHaveBeenCalledWith(1, marker, "bottom-left");
     expect(view.getByTestId("markdown-preview").className).toContain(
       "space-y-3",
     );
   });
 
-  it("anchors a comment to the clicked line inside a fenced code block", () => {
+  it("anchors a comment to the double-clicked line or single-clicked gutter inside a fenced code block", () => {
     const onSelectLine = vi.fn();
     const view = render(
       <MarkdownPreview
@@ -68,33 +78,47 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={onSelectLine}
-        renderComposer={() => null}
       />,
     );
 
     // The fence sits on line 3, so its two code lines are 4 and 5.
-    fireEvent.click(view.getByRole("button", { name: "Line 5" }));
+    const line5 = view.getByRole("button", { name: "Line 5" });
+    fireEvent.click(line5);
+    expect(onSelectLine).not.toHaveBeenCalled();
 
-    expect(onSelectLine).toHaveBeenCalledWith(5);
+    fireEvent.doubleClick(line5);
+    expect(onSelectLine).toHaveBeenCalledWith(
+      5,
+      line5.querySelector("[data-line-comment-marker]"),
+      "bottom-right",
+    );
+
+    const line4Marker = view.getByRole("button", {
+      name: "Add comment on line 4",
+    });
+    fireEvent.click(line4Marker);
+    expect(onSelectLine).toHaveBeenCalledWith(4, line4Marker, "bottom-right");
     expect(view.getByRole("button", { name: "Line 4" })).toBeTruthy();
     expect(view.queryByRole("button", { name: "Line 3" })).toBeNull();
   });
 
-  it("renders the composer next to the selected code line", () => {
+  it("marks the selected code line without injecting an inline composer", () => {
     const view = render(
       <MarkdownPreview
         content={"```ts\nconst x = 1;\nconst y = 2;\n```\n"}
         commentsByLine={new Map()}
         selectedLine={3}
         onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
       />,
     );
 
-    expect(view.getByTestId("composer").textContent).toBe("3");
+    expect(
+      view.getByRole("button", { name: "Line 3" }).getAttribute("data-selected"),
+    ).toBe("true");
+    expect(view.container.querySelector("[data-comment-composer]")).toBeNull();
   });
 
-  it("anchors a comment to the clicked table row", async () => {
+  it("anchors a comment to the double-clicked table row", async () => {
     const onSelectLine = vi.fn();
     const view = render(
       <MarkdownPreview
@@ -102,7 +126,6 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={onSelectLine}
-        renderComposer={() => null}
       />,
     );
 
@@ -111,9 +134,12 @@ describe("markdownBlocks", () => {
       view.getByRole("row", { name: "Comment on line 6" }),
     );
     fireEvent.click(row);
+    expect(onSelectLine).not.toHaveBeenCalled();
 
-    expect(onSelectLine).toHaveBeenCalledWith(6);
-    expect(onSelectLine).not.toHaveBeenCalledWith(3);
+    fireEvent.doubleClick(row);
+
+    expect(onSelectLine).toHaveBeenCalledWith(6, row, "bottom-left");
+    expect(onSelectLine).not.toHaveBeenCalledWith(3, expect.anything(), expect.anything());
   });
 
   it("keeps table rows in sync with the selection despite Streamdown's memo", async () => {
@@ -124,7 +150,6 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
       />,
     );
 
@@ -139,7 +164,6 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={3}
         onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
       />,
     );
 
@@ -150,10 +174,10 @@ describe("markdownBlocks", () => {
           .getAttribute("data-selected"),
       ).toBe("true");
     });
-    expect(view.getByTestId("composer").textContent).toBe("3");
+    expect(view.container.querySelector("[data-line-composer]")).toBeNull();
   });
 
-  it("anchors a comment to the clicked list item", async () => {
+  it("anchors a comment to the double-clicked list item", async () => {
     const onSelectLine = vi.fn();
     const view = render(
       <MarkdownPreview
@@ -161,7 +185,6 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={onSelectLine}
-        renderComposer={() => null}
       />,
     );
 
@@ -169,9 +192,12 @@ describe("markdownBlocks", () => {
       view.getByRole("listitem", { name: "Comment on line 4" }),
     );
     fireEvent.click(item);
+    expect(onSelectLine).not.toHaveBeenCalled();
 
-    expect(onSelectLine).toHaveBeenCalledWith(4);
-    expect(onSelectLine).not.toHaveBeenCalledWith(3);
+    fireEvent.doubleClick(item);
+
+    expect(onSelectLine).toHaveBeenCalledWith(4, item, "bottom-left");
+    expect(onSelectLine).not.toHaveBeenCalledWith(3, expect.anything(), expect.anything());
   });
 
   it("anchors a nested list item without selecting its parent", async () => {
@@ -182,52 +208,25 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={onSelectLine}
-        renderComposer={() => null}
       />,
     );
 
     const inner = await waitFor(() =>
       view.getByRole("listitem", { name: "Comment on line 2" }),
     );
-    fireEvent.click(inner);
+    fireEvent.doubleClick(inner);
 
     expect(onSelectLine).toHaveBeenCalledTimes(1);
-    expect(onSelectLine).toHaveBeenCalledWith(2);
+    expect(onSelectLine).toHaveBeenCalledWith(2, inner, "bottom-left");
   });
 
-  it("renders the composer directly under the selected list item", async () => {
-    const view = render(
-      <MarkdownPreview
-        content={"Intro\n\n- first\n- second\n- third\n"}
-        commentsByLine={new Map()}
-        selectedLine={3}
-        onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
-      />,
-    );
-
-    const item = await waitFor(() =>
-      view.getByRole("listitem", { name: "Comment on line 3" }),
-    );
-    const composer = view.getByTestId("composer");
-    expect(composer.textContent).toBe("3");
-    // The composer lives in a sibling `<li>` right under the item, not at
-    // the end of the `<ul>`.
-    const wrapper = composer.closest("li[data-line-composer]");
-    expect(wrapper?.tagName).toBe("LI");
-    expect(wrapper?.getAttribute("data-line-composer")).toBe("3");
-    expect(item.nextElementSibling).toBe(wrapper);
-    expect(view.queryAllByTestId("composer")).toHaveLength(1);
-  });
-
-  it("renders the composer under a middle list item instead of the end of the list", async () => {
+  it("highlights the selected list item without injecting an inline composer row", async () => {
     const view = render(
       <MarkdownPreview
         content={"Intro\n\n- first\n- second\n- third\n"}
         commentsByLine={new Map()}
         selectedLine={4}
         onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
       />,
     );
 
@@ -235,55 +234,76 @@ describe("markdownBlocks", () => {
       view.getByRole("listitem", { name: "Comment on line 4" }),
     );
     const third = view.getByRole("listitem", { name: "Comment on line 5" });
-    const composer = view.getByTestId("composer");
-    const wrapper = composer.closest("li[data-line-composer]");
-    expect(second.nextElementSibling).toBe(wrapper);
-    // The rest of the list still follows the composer.
-    expect(wrapper?.nextElementSibling).toBe(third);
+    expect(second.getAttribute("data-selected")).toBe("true");
+    expect(second.nextElementSibling).toBe(third);
+    expect(view.container.querySelector("li[data-line-composer]")).toBeNull();
+    const marker = view.getByRole("button", { name: "Add comment on line 4" });
+    expect(marker.className).toContain("opacity-100");
+    expect(marker.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("renders the composer directly under the selected table row", async () => {
+  it("shows a comment bubble on a commented non-first list item without duplicating line 1", async () => {
+    const onSelectLine = vi.fn();
+    const view = render(
+      <MarkdownPreview
+        content={"Intro\n\n- first\n- second\n- third\n"}
+        commentsByLine={new Map([[3, { id: "c1" }], [4, { id: "c2" }]])}
+        selectedLine={null}
+        onSelectLine={onSelectLine}
+      />,
+    );
+
+    const secondMarker = await waitFor(() =>
+      view.getByRole("button", { name: "Edit comment on line 4" }),
+    );
+    expect(secondMarker.className).toContain("opacity-100");
+    fireEvent.click(secondMarker);
+    expect(onSelectLine).toHaveBeenCalledWith(4, secondMarker, "bottom-left");
+
+    // Line 3 is covered by the list block's own marker button, not duplicated inside <li>.
+    expect(
+      view.queryByRole("button", { name: "Edit comment on line 3" }),
+    ).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Edit comment on block starting at line 3" }),
+    ).toBeTruthy();
+  });
+
+  it("highlights the selected table row without injecting an inline composer row", async () => {
     const view = render(
       <MarkdownPreview
         content={"Intro\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n"}
         commentsByLine={new Map()}
         selectedLine={6}
         onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
       />,
     );
 
     const row = await waitFor(() =>
       view.getByRole("row", { name: "Comment on line 6" }),
     );
-    const composer = view.getByTestId("composer");
-    expect(composer.textContent).toBe("6");
-    // The composer lives in a sibling `<tr>` right under the row, not below
-    // the whole table.
-    const wrapper = composer.closest("tr[data-line-composer]");
-    expect(wrapper?.tagName).toBe("TR");
-    expect(row.nextElementSibling).toBe(wrapper);
-    expect(view.queryAllByTestId("composer")).toHaveLength(1);
+    expect(row.getAttribute("data-selected")).toBe("true");
+    expect(view.container.querySelector("tr[data-line-composer]")).toBeNull();
   });
 
-  it("renders a single block-end composer when a quote opens with a list", async () => {
+  it("keeps the marker button visible while a block is selected", async () => {
     const view = render(
       <MarkdownPreview
-        content={"> - quoted\n"}
+        content={"Paragraph text\n"}
         commentsByLine={new Map()}
         selectedLine={1}
         onSelectLine={vi.fn()}
-        renderComposer={(line) => <div data-testid="composer">{line}</div>}
       />,
     );
 
-    await waitFor(() =>
-      view.getByRole("listitem", { name: "Comment on line 1" }),
+    const marker = await waitFor(() =>
+      view.getByRole("button", {
+        name: "Add comment on block starting at line 1",
+      }),
     );
-    // The item sits on the block's first line, so it defers to the block-end
-    // composer instead of rendering a second one inline.
-    expect(view.queryAllByTestId("composer")).toHaveLength(1);
-    expect(view.getByTestId("composer").closest("li")).toBeNull();
+    expect(marker.className).not.toContain("hidden");
+    expect(marker.className).toContain("opacity-100");
+    expect(marker.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("does not select a line when a link inside an item is clicked", async () => {
@@ -295,12 +315,11 @@ describe("markdownBlocks", () => {
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={onSelectLine}
-          renderComposer={() => null}
         />
       </FileBrowserProvider>,
     );
 
-    fireEvent.click(
+    fireEvent.doubleClick(
       await waitFor(() => view.getByRole("link", { name: "docs" })),
     );
 
@@ -314,7 +333,6 @@ describe("markdownBlocks", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={vi.fn()}
-        renderComposer={() => null}
       />,
     );
 
@@ -336,7 +354,6 @@ describe("markdownBlocks", () => {
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
-          renderComposer={() => null}
         />
       </FileBrowserProvider>,
     );
@@ -356,7 +373,6 @@ describe("markdownBlocks", () => {
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
-          renderComposer={() => null}
           containerPath="proyectos/Foo/Foo.md"
         />
       </FileBrowserProvider>,
@@ -383,7 +399,6 @@ describe("markdownBlocks", () => {
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
-          renderComposer={() => null}
           containerPath="proyectos/Foo/Foo.md"
         />
       </FileBrowserProvider>,
@@ -405,7 +420,6 @@ describe("markdownBlocks", () => {
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
-          renderComposer={() => null}
           containerPath="proyectos/Foo/Foo.md"
         />
       </FileBrowserProvider>,
@@ -424,7 +438,6 @@ describe("markdownBlocks", () => {
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
-          renderComposer={() => null}
         />
       </FileBrowserProvider>,
     );
@@ -443,7 +456,6 @@ describe("MarkdownPreview heading rhythm", () => {
         commentsByLine={new Map()}
         selectedLine={null}
         onSelectLine={vi.fn()}
-        renderComposer={() => null}
       />,
     );
 

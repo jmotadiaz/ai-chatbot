@@ -11,10 +11,8 @@ import {
   type ComponentProps,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
 } from "react";
 import { MessageSquare } from "lucide-react";
-import { createPortal } from "react-dom";
 import { Block, parseMarkdownIntoBlocks } from "streamdown";
 import { CodingAgentMarkdownAnchor } from "./coding-agent-markdown-anchor";
 import {
@@ -24,7 +22,10 @@ import {
   isHeadingSource,
   type MarkdownBlockKind,
 } from "./line-comments";
-import { CommentComposer } from "./file-browser/comment-composer";
+import {
+  CommentComposer,
+  type CommentPopupAlign,
+} from "./file-browser/comment-composer";
 import { useFileBrowser } from "./file-browser/file-browser-provider";
 import {
   COMMENTED_CODE_LINE_CLASSES,
@@ -51,15 +52,25 @@ interface ResponseBlock extends LineRange {
   lang: string | null;
 }
 
-type SelectedAnchor = LineRange;
+interface SelectedAnchor extends LineRange {
+  anchorEl: HTMLElement | null;
+  align: CommentPopupAlign;
+}
 
 interface ResponseCommentsContextValue {
   blocks: (ResponseBlock | null)[];
   commentsByLine: Map<number, ResponsePendingComment>;
   selectedLine: number | null;
-  onSelectLine: (line: number) => void;
-  onSelectBlock: (range: LineRange) => void;
-  renderComposer: (line: number) => ReactNode;
+  onSelectLine: (
+    line: number,
+    anchorEl?: HTMLElement | null,
+    align?: CommentPopupAlign,
+  ) => void;
+  onSelectBlock: (
+    range: LineRange,
+    anchorEl?: HTMLElement | null,
+    align?: CommentPopupAlign,
+  ) => void;
 }
 
 const ResponseCommentsContext =
@@ -139,13 +150,13 @@ type StreamdownBlockProps = ComponentProps<typeof Block>;
 
 function selectCodeLine(
   event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>,
-): number | null {
+): { lineNumber: number; anchorEl: HTMLElement } | null {
   const target = event.target as HTMLElement;
   if (target.closest(INTERACTIVE)) return null;
   const line = target.closest<HTMLElement>("[data-response-line]");
   if (!line) return null;
   const lineNumber = Number(line.dataset.responseLine);
-  return Number.isInteger(lineNumber) ? lineNumber : null;
+  return Number.isInteger(lineNumber) ? { lineNumber, anchorEl: line } : null;
 }
 
 const RESPONSE_COMPONENTS = {
@@ -175,15 +186,7 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
     commentsByLine: comments.commentsByLine,
     selectedLine: comments.selectedLine,
     onSelectLine: comments.onSelectLine,
-    renderComposer: comments.renderComposer,
   };
-  const blockComposer =
-    !ordinaryCode &&
-    block.kind !== "list" &&
-    block.kind !== "table" &&
-    isSelected
-      ? block.lineNumber
-      : null;
 
   const renderedBlock = (
     <LineCommentsContext.Provider value={lineContext}>
@@ -192,6 +195,11 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
   );
 
   if (ordinaryCode) return renderedBlock;
+
+  const markerForBlock = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>(
+      `[data-comment-marker="${block.lineNumber}"]`,
+    ) ?? container;
 
   return (
     <div
@@ -206,24 +214,49 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
         commentableBlockClass(hasComment, isSelected),
         isHeading && !isLeading && "mt-3.5",
       )}
-      onClick={(event) => {
+      onDoubleClick={(event) => {
         if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
-        comments.onSelectBlock({ start: block.start, end: block.end });
+        window.getSelection()?.removeAllRanges();
+        comments.onSelectBlock(
+          { start: block.start, end: block.end },
+          markerForBlock(event.currentTarget),
+          "bottom-left",
+        );
       }}
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
-        comments.onSelectBlock({ start: block.start, end: block.end });
+        comments.onSelectBlock(
+          { start: block.start, end: block.end },
+          markerForBlock(event.currentTarget),
+          "bottom-left",
+        );
       }}
     >
-      <span
+      <button
+        type="button"
+        data-comment-marker={block.lineNumber}
+        aria-expanded={isSelected}
+        aria-haspopup="dialog"
         className={commentMarkerClass(hasComment, isSelected)}
-        aria-hidden="true"
+        aria-label={
+          hasComment
+            ? `Edit comment on block starting at line ${block.lineNumber}`
+            : `Add comment on block starting at line ${block.lineNumber}`
+        }
+        title={hasComment ? "Edit comment" : "Add comment"}
+        onClick={(event) => {
+          event.stopPropagation();
+          comments.onSelectBlock(
+            { start: block.start, end: block.end },
+            event.currentTarget,
+            "bottom-left",
+          );
+        }}
       >
-        <MessageSquare size={13} />
-      </span>
+        <MessageSquare size={13} aria-hidden="true" />
+      </button>
       {renderedBlock}
-      {blockComposer !== null && comments.renderComposer(blockComposer)}
     </div>
   );
 };
@@ -254,16 +287,34 @@ export const CommentableAgentResponse: React.FC<
   const existingComment =
     selectedLine !== null ? commentsByLine.get(selectedLine) : undefined;
 
-  const onSelectLine = useCallback((line: number) => {
-    setSelectedAnchor((current) =>
-      current?.start === line ? null : { start: line, end: line },
-    );
-  }, []);
-  const onSelectBlock = useCallback((range: LineRange) => {
-    setSelectedAnchor((current) =>
-      current?.start === range.start ? null : range,
-    );
-  }, []);
+  const onSelectLine = useCallback(
+    (
+      line: number,
+      anchorEl?: HTMLElement | null,
+      align: CommentPopupAlign = "bottom-left",
+    ) => {
+      setSelectedAnchor((current) =>
+        current?.start === line
+          ? null
+          : { start: line, end: line, anchorEl: anchorEl ?? null, align },
+      );
+    },
+    [],
+  );
+  const onSelectBlock = useCallback(
+    (
+      range: LineRange,
+      anchorEl?: HTMLElement | null,
+      align: CommentPopupAlign = "bottom-left",
+    ) => {
+      setSelectedAnchor((current) =>
+        current?.start === range.start
+          ? null
+          : { ...range, anchorEl: anchorEl ?? null, align },
+      );
+    },
+    [],
+  );
 
   useEffect(() => {
     const root = rootRef.current;
@@ -295,12 +346,7 @@ export const CommentableAgentResponse: React.FC<
             : "false";
           line.dataset.selected =
             selectedLine === lineNumber ? "true" : "false";
-          line.classList.add(
-            "cursor-pointer",
-            "transition-colors",
-            "[&:hover:not(:has([data-comment-anchor]:hover)):not(:has([data-comment-composer]:hover))]:bg-zinc-100/70",
-            "dark:[&:hover:not(:has([data-comment-anchor]:hover)):not(:has([data-comment-composer]:hover))]:bg-zinc-900/70",
-          );
+          line.classList.add("transition-colors");
           for (const className of COMMENTED_CODE_LINE_CLASSES) {
             line.classList.toggle(
               className,
@@ -311,14 +357,6 @@ export const CommentableAgentResponse: React.FC<
             line.classList.toggle(className, selectedLine === lineNumber);
           }
         });
-
-        const hostLine = String(block.lineNumber);
-        let host = codeBlock.nextElementSibling as HTMLElement | null;
-        if (host?.dataset.responseComposerHost !== hostLine) {
-          host = document.createElement("div");
-          host.dataset.responseComposerHost = hostLine;
-          codeBlock.after(host);
-        }
       });
     };
 
@@ -347,21 +385,24 @@ export const CommentableAgentResponse: React.FC<
     setSelectedAnchor(null);
   };
 
-  const renderComposer = (line: number) => {
-    const comment = commentsByLine.get(line);
+  const renderComposer = () => {
+    if (!selectedAnchor) return null;
+    const comment = commentsByLine.get(selectedAnchor.start);
     return (
       <CommentComposer
-        key={`${selectedAnchor?.start ?? line}-${selectedAnchor?.end ?? line}`}
-        lineNumber={line}
-        endLine={selectedAnchor?.end ?? line}
+        key={`${selectedAnchor.start}-${selectedAnchor.end}`}
+        lineNumber={selectedAnchor.start}
+        endLine={selectedAnchor.end}
         existing={comment}
         contextLabel={`Agent response · Turn ${turnNumber}`}
         sourceText={
           comment?.lineText ??
           sourceLines
-            .slice(line - 1, selectedAnchor?.end ?? line)
+            .slice(selectedAnchor.start - 1, selectedAnchor.end)
             .join("\n")
         }
+        anchorEl={selectedAnchor.anchorEl}
+        align={selectedAnchor.align}
         onSave={saveComment}
         onRemove={() => {
           if (comment) actions.removeComment(comment.id);
@@ -372,24 +413,6 @@ export const CommentableAgentResponse: React.FC<
     );
   };
 
-  const selectedCodeBlock =
-    selectedAnchor && selectedAnchor.start === selectedAnchor.end
-      ? blocks.find(
-          (block): block is ResponseBlock =>
-            block !== null &&
-            block.kind === "code" &&
-            block.lang !== "mermaid" &&
-            block.codeRange !== null &&
-            selectedAnchor.start >= block.codeRange.start &&
-            selectedAnchor.start <= block.codeRange.end,
-        )
-      : undefined;
-  const codeComposerHost = selectedCodeBlock
-    ? rootRef.current?.querySelector<HTMLElement>(
-        `[data-response-composer-host="${selectedCodeBlock.lineNumber}"]`,
-      )
-    : null;
-
   return (
     <ResponseCommentsContext.Provider
       value={{
@@ -398,21 +421,23 @@ export const CommentableAgentResponse: React.FC<
         selectedLine,
         onSelectLine,
         onSelectBlock,
-        renderComposer,
       }}
     >
       <div
         ref={rootRef}
-        onClick={(event) => {
-          const line = selectCodeLine(event);
-          if (line !== null) onSelectLine(line);
+        onDoubleClick={(event) => {
+          const hit = selectCodeLine(event);
+          if (hit !== null) {
+            window.getSelection()?.removeAllRanges();
+            onSelectLine(hit.lineNumber, hit.anchorEl, "bottom-left");
+          }
         }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
-          const line = selectCodeLine(event);
-          if (line === null) return;
+          const hit = selectCodeLine(event);
+          if (hit === null) return;
           event.preventDefault();
-          onSelectLine(line);
+          onSelectLine(hit.lineNumber, hit.anchorEl, "bottom-left");
         }}
       >
         <Response
@@ -423,9 +448,7 @@ export const CommentableAgentResponse: React.FC<
         >
           {children}
         </Response>
-        {codeComposerHost && selectedLine !== null
-          ? createPortal(renderComposer(selectedLine), codeComposerHost)
-          : null}
+        {renderComposer()}
       </div>
     </ResponseCommentsContext.Provider>
   );

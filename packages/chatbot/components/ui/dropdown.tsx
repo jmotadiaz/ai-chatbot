@@ -163,7 +163,7 @@ const Dropdown = {
  * subtracted for pinch-zoom. Returns 0 on desktop (≥lg), SSR or without
  * `visualViewport` (older browsers).
  */
-function useKeyboardInset(enabled: boolean): number {
+export function useKeyboardInset(enabled: boolean): number {
   const [inset, setInset] = useState(0);
   useEffect(() => {
     if (!enabled) return;

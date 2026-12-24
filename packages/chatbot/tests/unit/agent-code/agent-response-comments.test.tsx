@@ -78,16 +78,21 @@ function storedComments(view: ReturnType<typeof renderResponse>) {
 }
 
 describe("AgentResponse response comments", () => {
-  it("stores a response anchor with the full prose block snapshot", async () => {
+  it("stores a response anchor on double-click (not single click) and via the marker button", async () => {
     const view = renderResponse("# Result\n\nSecond line");
 
-    fireEvent.click(
-      await waitFor(() =>
-        view.getByRole("button", {
-          name: "Comment on Markdown block starting at line 1",
-        }),
-      ),
+    const headingBlock = await waitFor(() =>
+      view.getByRole("button", {
+        name: "Comment on Markdown block starting at line 1",
+      }),
     );
+
+    // Single click on block text must not accidentally open a comment composer.
+    fireEvent.click(headingBlock);
+    expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+
+    // Double click opens the composer cleanly.
+    fireEvent.doubleClick(headingBlock);
     await writeComment(view, "retitle this");
 
     await waitFor(() => {
@@ -103,18 +108,38 @@ describe("AgentResponse response comments", () => {
         }),
       ]);
     });
+
+    // Single click on the marker button also opens the composer directly.
+    fireEvent.click(
+      view.getByRole("button", {
+        name: "Add comment on block starting at line 3",
+      }),
+    );
+    await writeComment(view, "expand second line");
+
+    await waitFor(() => {
+      expect(storedComments(view)).toHaveLength(2);
+      expect(storedComments(view)[1]).toEqual(
+        expect.objectContaining({
+          startLine: 3,
+          lineText: "Second line",
+          text: "expand second line",
+        }),
+      );
+    });
   });
 
-  it("comments an exact code line while preserving the copy control", async () => {
+  it("comments an exact code line on double-click while preserving the copy control", async () => {
     const view = renderResponse("Before\n\n```ts\nconst x = 1;\n```");
 
     const copy = await waitFor(() => view.getByTitle("Copy Code"));
     expect(copy).not.toBeNull();
-    fireEvent.click(
-      await waitFor(() =>
-        view.getByRole("button", { name: "Comment on line 4" }),
-      ),
+    const codeLine = await waitFor(() =>
+      view.getByRole("button", { name: "Comment on line 4" }),
     );
+    fireEvent.click(codeLine);
+    expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+    fireEvent.doubleClick(codeLine);
     await writeComment(view, "rename this");
 
     await waitFor(() => {
@@ -133,7 +158,7 @@ describe("AgentResponse response comments", () => {
   it("anchors a list item to its source line rather than the whole list", async () => {
     const view = renderResponse("- alpha\n- beta");
 
-    fireEvent.click(
+    fireEvent.doubleClick(
       await waitFor(() =>
         view.getByRole("listitem", { name: "Comment on line 2" }),
       ),
@@ -150,12 +175,22 @@ describe("AgentResponse response comments", () => {
         }),
       ]);
     });
+
+    const editMarker = await waitFor(() =>
+      view.getByRole("button", { name: "Edit comment on line 2" }),
+    );
+    expect(editMarker.className).toContain("opacity-100");
+    fireEvent.click(editMarker);
+    const textarea = await waitFor(() =>
+      view.getByPlaceholderText("Leave a comment…"),
+    );
+    expect((textarea as HTMLTextAreaElement).value).toBe("drop beta");
   });
 
   it("replaces the comment on the same anchor instead of creating duplicates", async () => {
     const view = renderResponse("# Title");
 
-    fireEvent.click(
+    fireEvent.doubleClick(
       await waitFor(() =>
         view.getByRole("button", {
           name: "Comment on Markdown block starting at line 1",
@@ -169,8 +204,8 @@ describe("AgentResponse response comments", () => {
       expect(storedComments(view)[0]?.text).toBe("first version");
     });
 
-    // Click again to edit the existing comment
-    fireEvent.click(
+    // Double-click again (or click the edit marker button) to edit the existing comment
+    fireEvent.doubleClick(
       view.getByRole("button", {
         name: "Comment on Markdown block starting at line 1",
       }),
@@ -214,7 +249,7 @@ describe("AgentResponse response comments", () => {
       }),
     );
     expect(veredictoHeading).toBeDefined();
-    fireEvent.click(veredictoHeading);
+    fireEvent.doubleClick(veredictoHeading);
     await writeComment(view, "comentario en veredicto");
 
     await waitFor(() => {
@@ -236,7 +271,7 @@ describe("AgentResponse response comments", () => {
       }),
     );
     expect(veredictoText).toBeDefined();
-    fireEvent.click(veredictoText);
+    fireEvent.doubleClick(veredictoText);
     await writeComment(view, "comentario en texto");
 
     await waitFor(() => {

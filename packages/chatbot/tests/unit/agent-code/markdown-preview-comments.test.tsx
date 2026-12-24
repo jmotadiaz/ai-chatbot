@@ -97,11 +97,15 @@ async function writeComment(view: ReturnType<typeof renderFrame>, text: string) 
 }
 
 describe("Markdown preview line comments", () => {
-  it("stores a comment on the exact code line inside a fence", async () => {
+  it("stores a comment on the exact code line inside a fence via double-click or gutter button", async () => {
     const view = renderFrame();
 
     // The fence opens on line 3, so its single code line is line 4.
-    fireEvent.click(await waitFor(() => view.getByRole("button", { name: "Line 4" })));
+    const line4 = await waitFor(() => view.getByRole("button", { name: "Line 4" }));
+    fireEvent.click(line4);
+    expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+
+    fireEvent.doubleClick(line4);
     await writeComment(view, "rename this");
 
     await waitFor(() => {
@@ -115,7 +119,7 @@ describe("Markdown preview line comments", () => {
     const view = renderFrame();
 
     // Header row is line 7, the delimiter line 8, so the body row is line 9.
-    fireEvent.click(
+    fireEvent.doubleClick(
       await waitFor(() => view.getByRole("row", { name: "Comment on line 9" })),
     );
     await writeComment(view, "wrong value");
@@ -131,7 +135,7 @@ describe("Markdown preview line comments", () => {
     const view = renderFrame();
 
     // The list starts on line 11, so "beta" is line 12.
-    fireEvent.click(
+    fireEvent.doubleClick(
       await waitFor(() => view.getByRole("listitem", { name: "Comment on line 12" })),
     );
     await writeComment(view, "drop this one");
@@ -143,13 +147,13 @@ describe("Markdown preview line comments", () => {
     });
   });
 
-  it("keeps block-level comments working for prose", async () => {
+  it("keeps block-level comments working for prose via double-click or marker button", async () => {
     const view = renderFrame();
 
     fireEvent.click(
       await waitFor(() =>
         view.getByRole("button", {
-          name: "Comment on Markdown block starting at line 1",
+          name: "Add comment on block starting at line 1",
         }),
       ),
     );

@@ -5,7 +5,6 @@ import {
   useMemo,
   useState,
   type KeyboardEvent,
-  type ReactNode,
 } from "react";
 import { useTheme } from "next-themes";
 import { MessageSquare } from "lucide-react";
@@ -26,6 +25,7 @@ import {
   commentableBlockClass,
 } from "../comment-styles";
 import { CodeViewLine } from "./code-view-line";
+import type { CommentPopupAlign } from "./comment-composer";
 import type { LineRange } from "./types";
 import { cn } from "@/lib/utils/helpers";
 import { Response } from "@/components/chat/response";
@@ -171,8 +171,11 @@ export interface MarkdownPreviewProps {
   content: string;
   commentsByLine: Map<number, unknown>;
   selectedLine: number | null;
-  onSelectLine: (line: number) => void;
-  renderComposer: (line: number) => ReactNode;
+  onSelectLine: (
+    line: number,
+    anchorEl?: HTMLElement | null,
+    align?: CommentPopupAlign,
+  ) => void;
   /** Shiki tokens per source line, so code blocks match the raw view. */
   tokensByLine?: Map<number, ThemedToken[]>;
   /**
@@ -188,7 +191,6 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   commentsByLine,
   selectedLine,
   onSelectLine,
-  renderComposer,
   tokensByLine,
   containerPath,
 }) => {
@@ -205,13 +207,21 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
     return text ? [{ content: text, offset: 0 } as ThemedToken] : [];
   };
 
+  const markerForBlock = (container: HTMLElement, lineNumber: number) =>
+    container.querySelector<HTMLElement>(`[data-comment-marker="${lineNumber}"]`) ??
+    container;
+
   const handleKeyDown = (
     event: KeyboardEvent<HTMLDivElement>,
     lineNumber: number,
   ) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    onSelectLine(lineNumber);
+    onSelectLine(
+      lineNumber,
+      markerForBlock(event.currentTarget, lineNumber),
+      "bottom-left",
+    );
   };
 
   return (
@@ -247,9 +257,10 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                       changeKind="unchanged"
                       hasComment={commentsByLine.has(line)}
                       isSelected={selectedLine === line}
-                      onSelect={onSelectLine}
+                      onSelect={(selected, anchorEl) =>
+                        onSelectLine(selected, anchorEl, "bottom-right")
+                      }
                     />
-                    {selectedLine === line && renderComposer(line)}
                   </div>
                 ))}
               </div>
@@ -258,17 +269,6 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
           const hasComment = commentsByLine.has(block.lineNumber);
           const isSelected = selectedLine === block.lineNumber;
-          // Lists and tables own their composer inline under the selected
-          // item/row (see `inlineComposerLine`), so the block itself only owns
-          // its first line — and only for blocks without inline items. A
-          // mid-block selection can only be stale state from the raw view,
-          // which resets the selection when toggling back to the preview.
-          const composerLine =
-            block.kind !== "list" &&
-            block.kind !== "table" &&
-            selectedLine === block.lineNumber
-              ? selectedLine
-              : null;
           const isHeading =
             block.kind === "other" && isHeadingSource(block.content);
 
@@ -286,7 +286,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 commentableBlockClass(hasComment, isSelected),
                 isHeading && index > 0 && "mt-3.5",
               )}
-              onClick={(event) => {
+              onDoubleClick={(event) => {
                 if (
                   (event.target as HTMLElement).closest(
                     "a, button, input, textarea, select",
@@ -294,24 +294,46 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                 ) {
                   return;
                 }
-                onSelectLine(block.lineNumber);
+                window.getSelection()?.removeAllRanges();
+                onSelectLine(
+                  block.lineNumber,
+                  markerForBlock(event.currentTarget, block.lineNumber),
+                  "bottom-left",
+                );
               }}
               onKeyDown={(event) => handleKeyDown(event, block.lineNumber)}
             >
-              <span
+              <button
+                type="button"
+                data-comment-marker={block.lineNumber}
+                aria-expanded={isSelected}
+                aria-haspopup="dialog"
                 className={commentMarkerClass(hasComment, isSelected)}
-                aria-hidden="true"
+                aria-label={
+                  hasComment
+                    ? `Edit comment on block starting at line ${block.lineNumber}`
+                    : `Add comment on block starting at line ${block.lineNumber}`
+                }
+                title={hasComment ? "Edit comment" : "Add comment"}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectLine(
+                    block.lineNumber,
+                    event.currentTarget,
+                    "bottom-left",
+                  );
+                }}
               >
-                <MessageSquare size={13} />
-              </span>
+                <MessageSquare size={13} aria-hidden="true" />
+              </button>
               <LineCommentsContext.Provider
                 value={{
                   blockLine: block.lineNumber,
                   blockKind: block.kind,
                   commentsByLine,
                   selectedLine,
-                  onSelectLine,
-                  renderComposer,
+                  onSelectLine: (line, anchorEl) =>
+                    onSelectLine(line, anchorEl, "bottom-left"),
                 }}
               >
                 <Response
@@ -321,7 +343,6 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
                   {block.content}
                 </Response>
               </LineCommentsContext.Provider>
-              {composerLine !== null && renderComposer(composerLine)}
             </div>
           );
         })}

@@ -17,7 +17,7 @@ import { CodeViewLine } from "./code-view-line";
 import { FileBrowserEmptyState } from "./empty-states";
 import { useFileBrowser } from "./file-browser-provider";
 import { MarkdownPreview } from "./markdown-preview";
-import { CommentComposer } from "./comment-composer";
+import { CommentComposer, type CommentPopupAlign } from "./comment-composer";
 import { isResponseComment, type DiffLineKind, type PendingComment } from "./types";
 import { cn } from "@/lib/utils/helpers";
 import { Button } from "@/components/ui/button";
@@ -63,7 +63,12 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   const { state, actions, project, sessionId } = useFileBrowser();
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
 
-  const [selectedLine, setSelectedLine] = useState<number | null>(null);
+  const [selectedAnchor, setSelectedAnchor] = useState<{
+    line: number;
+    anchorEl: HTMLElement | null;
+    align: CommentPopupAlign;
+  } | null>(null);
+  const selectedLine = selectedAnchor?.line ?? null;
   const [viewMode, setViewMode] = useState<ViewMode>(
     isMarkdownPath(path) ? "rendered" : "raw",
   );
@@ -147,12 +152,20 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
       text,
       createdAt: existingComment?.createdAt ?? Date.now(),
     });
-    setSelectedLine(null);
+    setSelectedAnchor(null);
   };
 
   const handleSelectLine = useCallback(
-    (line: number) =>
-      setSelectedLine((current) => (current === line ? null : line)),
+    (
+      line: number,
+      anchorEl?: HTMLElement | null,
+      align: CommentPopupAlign = "bottom-right",
+    ) =>
+      setSelectedAnchor((current) =>
+        current?.line === line
+          ? null
+          : { line, anchorEl: anchorEl ?? null, align },
+      ),
     [],
   );
 
@@ -170,22 +183,26 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
     load.status === "ready" && viewMode === "raw" && navigationCount > 0;
   const showPrimaryBar = !isTree || showDiffNav;
 
-  const renderCommentComposer = (lineNumber: number) => {
-    const comment = commentsByLine.get(lineNumber);
+  const renderCommentComposer = () => {
+    if (!selectedAnchor) return null;
+    const comment = commentsByLine.get(selectedAnchor.line);
     return (
       <CommentComposer
-        lineNumber={lineNumber}
+        key={selectedAnchor.line}
+        lineNumber={selectedAnchor.line}
         existing={comment}
         contextLabel={
           viewMode === "rendered" ? "Markdown preview" : "Source view"
         }
-        sourceText={sourceTextFor(lineNumber, comment)}
+        sourceText={sourceTextFor(selectedAnchor.line, comment)}
+        anchorEl={selectedAnchor.anchorEl}
+        align={selectedAnchor.align}
         onSave={saveComment}
         onRemove={() => {
           if (comment) actions.removeComment(comment.id);
-          setSelectedLine(null);
+          setSelectedAnchor(null);
         }}
-        onCancel={() => setSelectedLine(null)}
+        onCancel={() => setSelectedAnchor(null)}
       />
     );
   };
@@ -268,7 +285,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                 aria-label="Raw"
                 aria-pressed={viewMode === "raw"}
                 onClick={() => {
-                  setSelectedLine(null);
+                  setSelectedAnchor(null);
                   setViewMode("raw");
                 }}
                 className={cn(
@@ -287,7 +304,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                 aria-label="Preview"
                 aria-pressed={viewMode === "rendered"}
                 onClick={() => {
-                  setSelectedLine(null);
+                  setSelectedAnchor(null);
                   setViewMode("rendered");
                 }}
                 className={cn(
@@ -356,7 +373,6 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                   commentsByLine={commentsByLine}
                   selectedLine={selectedLine}
                   onSelectLine={handleSelectLine}
-                  renderComposer={renderCommentComposer}
                   tokensByLine={tokensByLine}
                   containerPath={path}
                 />
@@ -378,11 +394,10 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                           lineNumber !== null && commentsByLine.has(lineNumber)
                         }
                         isSelected={selectedLine === lineNumber}
-                        onSelect={handleSelectLine}
+                        onSelect={(selected, anchorEl) =>
+                          handleSelectLine(selected, anchorEl, "bottom-right")
+                        }
                       />
-                      {lineNumber !== null &&
-                        selectedLine === lineNumber &&
-                        renderCommentComposer(lineNumber)}
                     </div>
                   );
                 })
@@ -391,6 +406,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
           )}
         </div>
       </div>
+      {renderCommentComposer()}
       {sessionModalOpen && load.status === "ready" && (
         <MarkdownToSessionModal
           path={path}

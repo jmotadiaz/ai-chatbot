@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Children,
   createContext,
   createElement,
   useContext,
@@ -10,8 +9,9 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { MessageSquare } from "lucide-react";
 import type { LineRange } from "./file-browser/types";
-import { commentRowClass } from "./comment-styles";
+import { commentMarkerClass, commentRowClass } from "./comment-styles";
 import { cn } from "@/lib/utils/helpers";
 
 export type MarkdownBlockKind = "code" | "table" | "list" | "other";
@@ -19,12 +19,11 @@ export type MarkdownBlockKind = "code" | "table" | "list" | "other";
 export interface LineComments {
   /** Source line the surrounding block starts on. */
   blockLine: number;
-  /** Kind of the surrounding block (lists/tables own their composer inline). */
+  /** Kind of the surrounding block. */
   blockKind: MarkdownBlockKind;
   commentsByLine: Map<number, unknown>;
   selectedLine: number | null;
-  onSelectLine: (line: number) => void;
-  renderComposer: (line: number) => ReactNode;
+  onSelectLine: (line: number, anchorEl?: HTMLElement | null) => void;
   /** Set for response code fences whose rendered lines are commentable. */
   codeRange?: LineRange | null;
 }
@@ -64,7 +63,7 @@ interface LineAnchor {
     "data-selected"?: "true";
     tabIndex: number;
     "aria-label": string;
-    onClick: (event: MouseEvent<HTMLElement>) => void;
+    onDoubleClick: (event: MouseEvent<HTMLElement>) => void;
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   };
 }
@@ -76,7 +75,8 @@ function useLineAnchor(node: MarkdownNodeProps["node"]): LineAnchor | null {
   if (!comments || offset === undefined) return null;
 
   const line = comments.blockLine + offset - 1;
-  const select = () => comments.onSelectLine(line);
+  const select = (anchorEl?: HTMLElement | null) =>
+    comments.onSelectLine(line, anchorEl);
 
   return {
     line,
@@ -93,61 +93,33 @@ function useLineAnchor(node: MarkdownNodeProps["node"]): LineAnchor | null {
       "data-selected": comments.selectedLine === line ? "true" : undefined,
       tabIndex: 0,
       "aria-label": `Comment on line ${line}`,
-      onClick: (event) => {
+      onDoubleClick: (event) => {
         if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
         // Do not let an enclosing block or nested list item steal the anchor.
         event.stopPropagation();
-        select();
+        window.getSelection()?.removeAllRanges();
+        select(event.currentTarget);
       },
       onKeyDown: (event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();
-        select();
+        select(event.currentTarget);
       },
     },
   };
 }
 
-/** The line whose composer an li/tr owns inline, if any. */
-function inlineComposerLine(
-  comments: LineComments | null,
-  anchor: LineAnchor | null,
-): number | null {
-  if (!comments || !anchor || comments.selectedLine !== anchor.line) {
-    return null;
-  }
-  if (comments.blockKind === "other" && anchor.line === comments.blockLine) {
-    return null;
-  }
-  return anchor.line;
-}
-
 export const CommentableTableRow: React.FC<
   ComponentPropsWithoutRef<"tr"> & MarkdownNodeProps
 > = ({ children, className, node, ...rest }) => {
-  const comments = useContext(LineCommentsContext);
   const anchor = useLineAnchor(node);
   const base = cn("border-border border-b", className);
-  const inlineLine = inlineComposerLine(comments, anchor);
-  const colSpan = Math.max(Children.count(children), 1);
 
   return (
-    <>
-      <tr className={cn(base, anchor?.className)} {...anchor?.props} {...rest}>
-        {children}
-      </tr>
-      {inlineLine !== null && comments !== null && (
-        <tr
-          data-line-composer={inlineLine}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <td colSpan={colSpan} className="border-0 p-0">
-            {comments.renderComposer(inlineLine)}
-          </td>
-        </tr>
-      )}
-    </>
+    <tr className={cn(base, anchor?.className)} {...anchor?.props} {...rest}>
+      {children}
+    </tr>
   );
 };
 
@@ -157,23 +129,54 @@ export const CommentableListItem: React.FC<
   const comments = useContext(LineCommentsContext);
   const anchor = useLineAnchor(node);
   const base = cn("py-1 [&>p]:inline", className);
-  const inlineLine = inlineComposerLine(comments, anchor);
+  const hasComment =
+    comments !== null &&
+    anchor !== null &&
+    comments.commentsByLine.has(anchor.line);
+  const isSelected =
+    comments !== null && anchor !== null && comments.selectedLine === anchor.line;
+  // Line 1 of the block already shares the block-level marker button in the
+  // right gutter, so only subsequent (or nested) items mount their own bubble.
+  const showMarker =
+    comments !== null &&
+    anchor !== null &&
+    anchor.line !== comments.blockLine &&
+    (hasComment || isSelected);
 
   return (
-    <>
-      <li className={cn(base, anchor?.className)} {...anchor?.props} {...rest}>
-        {children}
-      </li>
-      {inlineLine !== null && comments !== null && (
-        <li
-          data-line-composer={inlineLine}
-          className="list-none p-0 [&::marker]:content-none"
-          onClick={(event) => event.stopPropagation()}
+    <li
+      className={cn(base, anchor?.className, showMarker && "relative")}
+      {...anchor?.props}
+      {...rest}
+    >
+      {children}
+      {showMarker && (
+        <button
+          type="button"
+          data-comment-marker={anchor.line}
+          aria-expanded={isSelected}
+          aria-haspopup="dialog"
+          aria-label={
+            hasComment
+              ? `Edit comment on line ${anchor.line}`
+              : `Add comment on line ${anchor.line}`
+          }
+          title={hasComment ? "Edit comment" : "Add comment"}
+          className={cn(
+            commentMarkerClass(hasComment, isSelected),
+            "-right-[34px] top-0.5",
+          )}
+          onClick={(event) => {
+            event.stopPropagation();
+            comments.onSelectLine(anchor.line, event.currentTarget);
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
         >
-          {comments.renderComposer(inlineLine)}
-        </li>
+          <MessageSquare size={13} aria-hidden="true" />
+        </button>
       )}
-    </>
+    </li>
   );
 };
 

@@ -17,7 +17,7 @@ export interface CodeViewLineProps {
   changeKind: DiffLineKind | "unchanged";
   hasComment: boolean;
   isSelected: boolean;
-  onSelect: (lineNumber: number) => void;
+  onSelect: (lineNumber: number, anchorEl?: HTMLElement | null) => void;
 }
 
 export const CodeViewLine = memo<CodeViewLineProps>(
@@ -39,9 +39,12 @@ export const CodeViewLine = memo<CodeViewLineProps>(
         : changeKind === "deleted"
           ? "bg-red-100 dark:bg-red-950"
           : "bg-(--background)";
-    const selectLine = () => {
-      if (newLineNumber !== null) onSelect(newLineNumber);
+    const selectLine = (anchorEl?: HTMLElement | null) => {
+      if (newLineNumber !== null) onSelect(newLineNumber, anchorEl);
     };
+    const markerFor = (container: HTMLElement): HTMLElement =>
+      container.querySelector<HTMLElement>("[data-line-comment-marker]") ??
+      container;
 
     return (
       <div
@@ -51,16 +54,18 @@ export const CodeViewLine = memo<CodeViewLineProps>(
         aria-disabled={!isCommentable}
         data-commented={hasComment ? "true" : undefined}
         data-selected={isSelected ? "true" : undefined}
-        onClick={selectLine}
+        onDoubleClick={(event) => {
+          if (!isCommentable) return;
+          window.getSelection()?.removeAllRanges();
+          selectLine(markerFor(event.currentTarget));
+        }}
         onKeyDown={(e) => {
           if (!isCommentable || (e.key !== "Enter" && e.key !== " ")) return;
           e.preventDefault();
-          selectLine();
+          selectLine(markerFor(e.currentTarget));
         }}
         className={cn(
-          "flex w-max min-w-full items-stretch font-mono text-xs leading-6 transition-colors",
-          isCommentable &&
-            "cursor-pointer [&:hover:not(:has([data-comment-anchor]:hover)):not(:has([data-comment-composer]:hover))]:bg-zinc-100/70 dark:[&:hover:not(:has([data-comment-anchor]:hover)):not(:has([data-comment-composer]:hover))]:bg-zinc-900/70",
+          "group flex w-max min-w-full items-stretch font-mono text-xs leading-6 transition-colors",
           changeKind === "added" && "bg-emerald-100 dark:bg-emerald-950",
           changeKind === "deleted" && "bg-red-100 dark:bg-red-950",
           isSelected && SELECTED_CODE_LINE_CLASSES.join(" "),
@@ -77,39 +82,92 @@ export const CodeViewLine = memo<CodeViewLineProps>(
             >
               {oldLineNumber ?? ""}
             </span>
-            <span
-              className={cn(
-                "sticky left-10 z-10 flex w-10 shrink-0 select-none items-center justify-end pr-1 text-zinc-400 dark:text-zinc-500",
-                diffGutterClass,
-              )}
-            >
-              {hasComment && (
+            {isCommentable ? (
+              <button
+                type="button"
+                data-line-comment-marker="true"
+                aria-expanded={isSelected}
+                aria-haspopup="dialog"
+                aria-label={
+                  hasComment
+                    ? `Edit comment on line ${lineNumber}`
+                    : `Add comment on line ${lineNumber}`
+                }
+                title={hasComment ? "Edit comment" : "Add comment"}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  selectLine(event.currentTarget);
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className={cn(
+                  "sticky left-10 z-10 flex w-10 shrink-0 cursor-pointer select-none items-center justify-end pr-1 text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200",
+                  diffGutterClass,
+                )}
+              >
                 <MessageSquare
                   size={10}
-                  className="mr-1 text-slate-600 dark:text-slate-300"
+                  aria-hidden="true"
+                  className={cn(
+                    "mr-1 transition-opacity",
+                    isSelected
+                      ? "text-foreground opacity-100"
+                      : hasComment
+                        ? "text-foreground/80 opacity-100"
+                        : "opacity-0 group-hover:opacity-70 focus-visible:opacity-100",
+                  )}
                 />
-              )}
-              {newLineNumber ?? ""}
-            </span>
+                {newLineNumber ?? ""}
+              </button>
+            ) : (
+              <span
+                className={cn(
+                  "sticky left-10 z-10 flex w-10 shrink-0 select-none items-center justify-end pr-1 text-zinc-400 dark:text-zinc-500",
+                  diffGutterClass,
+                )}
+              >
+                {newLineNumber ?? ""}
+              </span>
+            )}
             <span className="w-5 shrink-0 select-none text-center text-zinc-500">
               {changeKind === "added" ? "+" : changeKind === "deleted" ? "-" : " "}
             </span>
           </>
         ) : (
-          <span
+          <button
+            type="button"
+            data-line-comment-marker="true"
+            aria-expanded={isSelected}
+            aria-haspopup="dialog"
+            aria-label={
+              hasComment
+                ? `Edit comment on line ${lineNumber}`
+                : `Add comment on line ${lineNumber}`
+            }
+            title={hasComment ? "Edit comment" : "Add comment"}
+            onClick={(event) => {
+              event.stopPropagation();
+              selectLine(event.currentTarget);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
             className={cn(
-              "sticky left-0 flex w-14 shrink-0 select-none items-center justify-end gap-1 border-l-2 bg-(--background) pr-2 text-zinc-400 dark:text-zinc-500",
+              "sticky left-0 flex w-14 shrink-0 cursor-pointer select-none items-center justify-end gap-1 border-l-2 bg-(--background) pr-2 text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200",
               "border-transparent",
             )}
           >
-            {hasComment && (
-              <MessageSquare
-                size={10}
-                className="text-slate-600 dark:text-slate-300"
-              />
-            )}
+            <MessageSquare
+              size={10}
+              aria-hidden="true"
+              className={cn(
+                "transition-opacity",
+                isSelected
+                  ? "text-foreground opacity-100"
+                  : hasComment
+                    ? "text-foreground/80 opacity-100"
+                    : "opacity-0 group-hover:opacity-70 focus-visible:opacity-100",
+              )}
+            />
             {newLineNumber}
-          </span>
+          </button>
         )}
         <span className="whitespace-pre pl-3 pr-4">
           {tokens.length === 0
