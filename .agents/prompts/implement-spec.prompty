@@ -44,7 +44,7 @@ Implementa `{{ spec }}` y sus tickets como un grafo de tareas con frontera de tr
 
 ## Worktrees — obligatorio
 
-- Al instalar dependencias en cada worktree con código, usa `pnpm install --frozen-lockfile --prefer-offline` (sin `--ignore-scripts`) para que Husky genere `.husky/_/` y el pre-commit (`pnpm lint:staged`) corra en cada `git commit`.
+- Al instalar dependencias en cada worktree con código, usa `pnpm install --frozen-lockfile --ignore-scripts --prefer-offline && pnpm exec husky` para generar `.husky/_/` (activando el pre-commit `pnpm lint:staged`) sin ejecutar los scripts nativos de dependencias.
 
 ## Subagentes — obligatorio
 
@@ -52,11 +52,11 @@ Implementa `{{ spec }}` y sus tickets como un grafo de tareas con frontera de tr
   - Implementadores, merges y exploración: `model: "model-gateway/{{ implementer }}"`
   - Revisores (`/code-review` y auditorías): `model: "model-gateway/{{ reviewer }}"`
 - **Ámbito de verificación**:
-  - **Implementadores (worktrees paralelos)**: deja que `git commit` ejecute el pre-commit (`lint-staged`: `eslint --fix` → `type:check` → `vitest related --run`), sin duplicar esos checks manualmente antes ni usar `--no-verify`. Nunca corras la suite completa `test:unit` desde worktrees en paralelo (satura la CPU y provoca timeouts en los hooks de PGlite), ni `test:e2e`, `test:infra` o `verify:full`.
+  - **Implementadores (worktrees paralelos)**: puedes correr un único archivo de test mientras desarrollas (TDD) o depuras un fallo; tu verificación de cierre es `git commit`, que ejecuta el pre-commit (`lint-staged`: `eslint --fix` → `type:check` → `vitest related --run`). No corras `lint`/`type:check` ni varias suites antes del commit para no duplicarlo, ni uses `--no-verify`. Nunca corras la suite completa `test:unit` desde worktrees en paralelo (satura la CPU y provoca timeouts en los hooks de PGlite), ni `test:e2e`, `test:infra` o `verify:full`.
   - **Mergers**: integran ramas y resuelven conflictos (si un conflicto toca código, valida con `lint-staged` en el commit o con tests focalizados); no repitas la suite completa tras cada merge intermedio.
   - **Revisores**: solo lectura; sin editar archivos ni correr tests.
   - **Orquestador (rama integrada)**: corre `pnpm verify:fast` / `verify:full` **una sola vez**, de forma serializada, al integrar todos los tickets (y solo otra vez si los fixes de revisión cambian código).
 - **Incluye estas reglas en cada `task` de subagente**:
   - Agrupa lecturas, búsquedas e inspecciones independientes en el mismo turno.
-  - En worktrees paralelos, deja que `git commit` ejecute el pre-commit (`lint-staged`); no dupliques `lint`, `type:check` ni `vitest` manualmente, y nunca corras la suite completa `test:unit`, `test:e2e`, `test:infra` ni `verify:full`.
-  - Redirige verificaciones largas a un log único por worktree/paso imprimiendo el exit code (`cmd > /tmp/verify-<worktree>-<paso>.log 2>&1; echo "EXIT=$?"`) en vez de encadenar `| tail`/`| grep`, y no repitas la verificación tras cambios solo de docs, staging o commits si el código ya pasó.
+  - En worktrees paralelos, puedes correr un único archivo de test para iterar o depurar; para cerrar, haz `git add` + `git commit` y deja que el pre-commit (`lint-staged`) valide (`eslint --fix` → `type:check` → `vitest related --run`). Nunca uses `--no-verify` ni corras la suite completa `test:unit`, `test:e2e`, `test:infra` ni `verify:full`.
+  - Redirige comandos largos (`git commit`, `verify:fast`, `verify:full`) a un log único por worktree/paso imprimiendo el exit code (`cmd > /tmp/verify-<worktree>-<paso>.log 2>&1; echo "EXIT=$?"`) en vez de encadenar `| tail`/`| grep`.
