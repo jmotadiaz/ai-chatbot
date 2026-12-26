@@ -4,15 +4,18 @@
 en los seams reales (store con MSW en rutas BFF; composer con props), y desaparece el re-export
 huérfano del translator.
 
-- [ ] Las 8 suites `agent-code-chat-*` renderizan `AgentCodeChat` contra el store real con MSW
-      en `/api/agent/code/**` (patrón de `use-coding-agent.lifecycle.test.tsx`) o, donde el
+- [ ] Las 8 suites `agent-code-chat-*` (salvo `agent-code-chat-layout-guard`, que prueba el
+      layout) y `message-edit-chat.test.tsx` renderizan `AgentCodeChat` contra el store real con
+      MSW en `/api/agent/code/**` (patrón de `use-coding-agent.lifecycle.test.tsx`) o, donde el
       comportamiento sea puramente de props, contra el composer del ticket 02. Se retiran los
       `vi.mock` del hook, del refiner y de `AgentConversation` que queden obsoletos.
-- [ ] `use-coding-agent.optimistic-reconciliation.test.tsx`: retirar los mocks ajenos al seam
-      (navigation/providers) que el store ya no necesite; el binding optimista queda cubierto
-      además por los tests unitarios del store del ticket 01.
-- [ ] Se borra `packages/chatbot/lib/features/code/pi-to-agui-translator.ts`; su test de
-      conformidad importa `PiToAguiTranslator` desde `coding-agent/agui/pi-to-agui-translator`.
+- [ ] `use-coding-agent.optimistic-reconciliation.test.tsx`: verificar que solo queden los mocks
+      que exige `<AgentConversation>` (`next/navigation`, `app/providers`, `app/actions/theme`;
+      el de `getSubagentSessionAction` ya se habrá retirado en el ticket 03). El binding
+      optimista queda cubierto además en node por los tests unitarios del store del ticket 01.
+- [ ] Se borra `packages/chatbot/lib/features/code/pi-to-agui-translator.ts` junto con
+      `packages/chatbot/tests/unit/agent-code/pi-to-agui-translator.test.ts` (su único propósito
+      era verificar la identidad del re-export).
 - [ ] `pnpm verify:fast` verde y `pnpm verify:full` antes del merge si algún cambio toca el
       camino de reenganche.
 
