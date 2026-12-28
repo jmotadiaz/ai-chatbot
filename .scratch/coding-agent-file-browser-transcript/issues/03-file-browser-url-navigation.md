@@ -2,7 +2,7 @@
 
 **What to build:** eliminar el store duplicado de navegación del File Browser y `DeepLinkSync` para que la URL (`/files?scope=...&dir=...&file=...`) sea la única fuente de verdad con navegación nativa Atrás/Adelante (D1), migrar todos los consumidores a `PendingCommentsProvider` y `CodingAgentSessionIdsProvider` (D2, D4), y borrar `file-browser-provider.tsx`.
 
-- [ ] Helpers puros de ubicación y enlaces en `lib/features/code/file-browser/file-links.ts`
+- [x] Helpers puros de ubicación y enlaces en `lib/features/code/file-browser/file-links.ts`
       (o `file-browser-location.ts` reexportado):
       - `FileBrowserLocation { scope: FileBrowserScope; dir: string; file: string | null }`.
       - `parseFileBrowserLocation(searchParams)`: valida `scope` (`"uncommitted"` por defecto o
@@ -12,7 +12,7 @@
         `effectiveDir = location.dir ?? ""`.
       - `fileBrowserLocationHref(project, sessionId, location)`, `dirViewHref`, `fileViewHref`,
         `diffViewHref` y `breadcrumbsForLocation(project, sessionId, location)`.
-- [ ] Refactorizar la ruta `/files` y sus vistas para derivar de `useSearchParams()`:
+- [x] Refactorizar la ruta `/files` y sus vistas para derivar de `useSearchParams()`:
       - `app/(chat)/agent/code/[project]/[sessionId]/files/page.tsx`: validar `searchParams` con
         `parseFileBrowserLocation` para el primer render SSR (manteniendo `capabilitiesProfile`).
       - `FileBrowserPage`: montar `CodingAgentSessionIdsProvider` y `PendingCommentsProvider`
@@ -27,7 +27,7 @@
         `FileListItem`).
       - `FileCodeView`, `DiffCodeView` y `CodeViewFrame`: recibir `project`/`sessionId`/`scope` por
         props o `useCodingAgentSessionIds()` y leer/mutar comentarios con `usePendingComments()`.
-- [ ] Migrar el resto de consumidores y borrar `FileBrowserProvider`:
+- [x] Migrar el resto de consumidores y borrar `FileBrowserProvider`:
       - `AgentCodeChatLayout`: sustituir `FileBrowserProvider` por `CodingAgentSessionIdsProvider`
         + `PendingCommentsProvider`.
       - `SubagentSessionView`: sustituir `FileBrowserProvider` únicamente por
@@ -40,7 +40,7 @@
       - Borrar `components/code/file-browser/file-browser-provider.tsx` y cualquier referencia a
         `FileBrowserProvider`, `createFileBrowserStore`, `useFileBrowser`, `useFileBrowserIds`,
         `applyLocation` y `DeepLinkSync`.
-- [ ] Tests:
+- [x] Tests:
       - Actualizar `file-links.test.ts` y `file-browser-deep-link.test.ts` (round-trip canónico,
         omisión de `dir` con `file`, ignorado en `uncommitted`, rechazo de traversal, breadcrumbs).
       - Actualizar `subagent-session-view.test.tsx` (sin `FileBrowserProvider` ni
@@ -53,4 +53,4 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** cerrado
