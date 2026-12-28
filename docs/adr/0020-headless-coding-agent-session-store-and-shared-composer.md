@@ -5,6 +5,9 @@ date: 2026-12-24
 
 # Coding Agent session state lives in a headless store behind a thin React adapter
 
+> **Update note ([ADR 0021](./0021-coding-agent-transcript-projection-url-file-browser-and-commentable-markdown.md)):**
+> `useCodingAgent` now exposes `projection: TranscriptProjection` instead of `items: AgentItem[]`.
+
 ## Context
 
 The client half of the Coding Agent Session had two shallow modules where it needed two deep
@@ -133,6 +136,14 @@ tested at the HTTP seam with MSW, like the rest of the Coding Agent UI.
 - **Subagent reads stay fail-closed and testable.** The parent ownership check lives in the
   Bridge guardian, and component suites exercise the lookup at the HTTP seam instead of mocking
   an entire `"use server"` module.
+
+## Update (2026-12-28, ADR 0021)
+
+Preserving the decision above as written, [ADR 0021](./0021-coding-agent-transcript-projection-url-file-browser-and-commentable-markdown.md)
+supersedes the adapter's projection field: `useCodingAgent` (and `ReadonlyCodingAgentResult`) now
+exposes `projection: TranscriptProjection` instead of `items: AgentItem[]`, computed by the pure
+single-pass `projectTranscript` with `enableResponseComments: !isReadonly`. The headless session
+store itself and the shared composer ownership described here are unchanged.
 
 ## Related
 
