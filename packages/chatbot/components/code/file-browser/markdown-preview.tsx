@@ -16,6 +16,7 @@ import {
 } from "../coding-agent-markdown-anchor";
 import {
   COMMENTABLE_BLOCK_COMPONENTS,
+  INTERACTIVE,
   LineCommentsContext,
   isHeadingSource,
   type MarkdownBlockKind,
@@ -127,7 +128,9 @@ function useCodeBlockTokens(
 
   useEffect(() => {
     const codeBlocks = blocks.flatMap((block) =>
-      block.codeRange ? [{ range: block.codeRange, lang: block.lang }] : [],
+      block.codeRange && block.lang !== "mermaid"
+        ? [{ range: block.codeRange, lang: block.lang }]
+        : [],
     );
     if (codeBlocks.length === 0) {
       setTokens(NO_TOKENS);
@@ -216,6 +219,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
     lineNumber: number,
   ) => {
     if (event.key !== "Enter" && event.key !== " ") return;
+    if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
     event.preventDefault();
     onSelectLine(
       lineNumber,
@@ -235,7 +239,12 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
           // Code blocks reuse the raw view's line rows, so a fenced block reads
           // and comments exactly like the same lines do in the raw view.
-          if (block.kind === "code" && block.codeRange) {
+          // Mermaid fences fall through to Response so Pele renders them as diagrams.
+          if (
+            block.kind === "code" &&
+            block.codeRange &&
+            block.lang !== "mermaid"
+          ) {
             const { start, end } = block.codeRange;
             const lineNumbers = Array.from(
               { length: Math.max(end - start + 1, 0) },

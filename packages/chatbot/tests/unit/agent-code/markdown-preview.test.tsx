@@ -492,3 +492,72 @@ describe("MarkdownPreview heading rhythm", () => {
     expect(blocks[2]?.className).not.toContain("mt-3.5");
   });
 });
+
+describe("MarkdownPreview mermaid diagrams", () => {
+  it("renders fenced mermaid blocks with Pele while keeping other code blocks as line rows", async () => {
+    // jsdom logs "Not implemented" when Pele probes canvas 2D for text width;
+    // returning null lets Pele fall back cleanly to its built-in table measurer.
+    const canvasSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(null);
+    const onSelectLine = vi.fn();
+
+    try {
+      const content = [
+        "# Diagram",
+        "",
+        "```mermaid",
+        "flowchart LR",
+        '  A["Client"] --> B["Worker"]',
+        "```",
+        "",
+        "```ts",
+        "const x = 1;",
+        "```",
+      ].join("\n");
+
+      const view = render(
+        <MarkdownPreview
+          content={content}
+          commentsByLine={new Map()}
+          selectedLine={null}
+          onSelectLine={onSelectLine}
+        />,
+      );
+
+      const svg = await waitFor(
+        () => {
+          const el = view.container.querySelector(
+            '[data-streamdown="mermaid-block"] [data-streamdown="mermaid"] svg.pele',
+          );
+          expect(el).not.toBeNull();
+          return el as SVGElement;
+        },
+        { timeout: 3000 },
+      );
+
+      expect(svg.classList.contains("pele-flowchart")).toBe(true);
+      expect(svg.textContent).toContain("Client");
+      expect(svg.textContent).toContain("Worker");
+
+      // Mermaid block remains commentable as a block anchored to its opening fence (line 3).
+      const marker = view.getByRole("button", {
+        name: "Add comment on block starting at line 3",
+      });
+      fireEvent.click(marker);
+      expect(onSelectLine).toHaveBeenCalledWith(3, marker, "bottom-left");
+
+      // Keyboard activation of controls inside the diagram must not trigger block commenting.
+      onSelectLine.mockClear();
+      const copyButton = view.getByRole("button", { name: "Copy Code" });
+      fireEvent.keyDown(copyButton, { key: "Enter" });
+      expect(onSelectLine).not.toHaveBeenCalled();
+
+      // Ordinary fenced code blocks still render as commentable raw line rows (line 9).
+      expect(view.getByRole("button", { name: "Line 9" })).toBeTruthy();
+      expect(view.queryByRole("button", { name: "Line 4" })).toBeNull();
+    } finally {
+      canvasSpy.mockRestore();
+    }
+  });
+});
