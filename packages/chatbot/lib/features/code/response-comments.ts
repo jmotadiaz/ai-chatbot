@@ -3,7 +3,7 @@ import {
   isResponseComment,
   type PendingComment,
   type ResponsePendingComment,
-} from "@/components/code/file-browser/types";
+} from "./pending-comments/types";
 
 /**
  * A response comment is orphaned when its message no longer renders as a

@@ -8,11 +8,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  isResponseComment,
   type FileBrowserScope,
   type FileBrowserState,
   type PendingComment,
 } from "./types";
+import { sameAnchor } from "@/lib/features/code/pending-comments/types";
 import type { FileBrowserInitialLocation } from "@/lib/features/code/file-browser/file-links";
 
 const INITIAL_STATE: FileBrowserState = {
@@ -58,23 +58,6 @@ function loadComments(sessionId: string): PendingComment[] {
   } catch {
     return [];
   }
-}
-
-function sameAnchor(a: PendingComment, b: PendingComment): boolean {
-  if (isResponseComment(a) || isResponseComment(b)) {
-    return (
-      isResponseComment(a) &&
-      isResponseComment(b) &&
-      a.messageId === b.messageId &&
-      a.startLine === b.startLine &&
-      a.endLine === b.endLine
-    );
-  }
-  return (
-    a.file === b.file &&
-    a.startLine === b.startLine &&
-    a.endLine === b.endLine
-  );
 }
 
 function persistComments(sessionId: string, comments: PendingComment[]): void {

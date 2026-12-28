@@ -1,3 +1,16 @@
+import type {
+  LineRange,
+  PendingComment,
+} from "@/lib/features/code/pending-comments/types";
+
+export type {
+  FilePendingComment,
+  LineRange,
+  PendingComment,
+  ResponsePendingComment,
+} from "@/lib/features/code/pending-comments/types";
+export { isResponseComment } from "@/lib/features/code/pending-comments/types";
+
 export type FileBrowserScope = "uncommitted" | "tree";
 
 export type GitChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
@@ -6,11 +19,6 @@ export interface FileEntry {
   name: string;
   path: string; // POSIX relative path from project root
   kind: "dir" | "file";
-}
-
-export interface LineRange {
-  start: number; // 1-indexed, inclusive
-  end: number; // 1-indexed, inclusive
 }
 
 export type DiffLineKind = "context" | "added" | "deleted";
@@ -61,31 +69,3 @@ export interface FileBrowserState {
   pendingComments: PendingComment[]; // survives closing the overlay and switching scope
 }
 
-interface PendingCommentBase {
-  id: string;
-  startLine: number;
-  endLine: number; // 1-indexed, inclusive
-  lineText: string; // Source snapshot for context
-  text: string;
-  createdAt: number;
-}
-
-export interface FilePendingComment extends PendingCommentBase {
-  /** Older stored comments have no kind and remain file comments. */
-  kind?: "file";
-  file: string; // POSIX relative path from project root
-}
-
-export interface ResponsePendingComment extends PendingCommentBase {
-  kind: "response";
-  messageId: string;
-  turnNumber: number;
-}
-
-export type PendingComment = FilePendingComment | ResponsePendingComment;
-
-export function isResponseComment(
-  comment: PendingComment,
-): comment is ResponsePendingComment {
-  return comment.kind === "response";
-}
