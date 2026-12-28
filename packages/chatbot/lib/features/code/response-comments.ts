@@ -3,7 +3,7 @@ import {
   isResponseComment,
   type PendingComment,
   type ResponsePendingComment,
-} from "@/components/code/file-browser/types";
+} from "./pending-comments/types";
 
 export interface ResponseCommentTarget {
   turnNumber: number;

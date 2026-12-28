@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { serializeComments } from "@/components/code/file-browser/serialize-comments";
+import { serializeComments } from "@/lib/features/code/pending-comments/serialize-comments";
 import type {
   FilePendingComment,
   PendingComment,
   ResponsePendingComment,
-} from "@/components/code/file-browser/types";
+} from "@/lib/features/code/pending-comments/types";
 
 function comment(overrides: Partial<FilePendingComment> = {}): PendingComment {
   return {
