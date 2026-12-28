@@ -21,6 +21,9 @@ const { useCodingAgent } = await import(
 const { AgentConversation } = await import(
   "@/components/code/agent-conversation"
 );
+const { FileBrowserProvider } = await import(
+  "@/components/code/file-browser/file-browser-provider"
+);
 
 interface ControllableSse {
   response: Response;
@@ -123,7 +126,7 @@ function ConversationHarness({
 }: HarnessProps) {
   const {
     messages,
-    items,
+    projection,
     renderKeyByMessageId,
     isRunning,
     status,
@@ -162,13 +165,15 @@ function ConversationHarness({
       <output data-testid="render-keys">
         {JSON.stringify([...renderKeyByMessageId.entries()])}
       </output>
-      <AgentConversation
-        items={items}
-        renderKeyByMessageId={renderKeyByMessageId}
-        isRunning={isRunning}
-        status={status}
-        onEditUserMessage={isRunning ? undefined : onEditUserMessage}
-      />
+      <FileBrowserProvider project="p" sessionId={sessionId}>
+        <AgentConversation
+          projection={projection}
+          renderKeyByMessageId={renderKeyByMessageId}
+          isRunning={isRunning}
+          status={status}
+          onEditUserMessage={isRunning ? undefined : onEditUserMessage}
+        />
+      </FileBrowserProvider>
     </div>
   );
 }

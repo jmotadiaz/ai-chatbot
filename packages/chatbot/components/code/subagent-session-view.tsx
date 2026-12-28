@@ -28,7 +28,7 @@ export const SubagentSessionView: React.FC<SubagentSessionViewProps> = ({
   parentSessionId,
   subSessionId,
 }) => {
-  const { items, isRunning, status, turnFiles } = useCodingAgent({
+  const { projection, isRunning, status } = useCodingAgent({
     mode: "readonly",
     project,
     sessionId: subSessionId,
@@ -55,10 +55,9 @@ export const SubagentSessionView: React.FC<SubagentSessionViewProps> = ({
       <Main>
         <div className="flex flex-col relative h-full pt-16">
           <AgentConversation
-            items={items}
+            projection={projection}
             isRunning={isRunning}
             status={status}
-            turnFiles={turnFiles}
           />
         </div>
       </Main>

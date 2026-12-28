@@ -17,7 +17,7 @@ describe("useAgentConversationScroll", () => {
 
   it("initializes scroll state with showTop=false and showBottom=false", () => {
     const { result } = renderHook(() =>
-      useAgentConversationScroll({ items: [] }),
+      useAgentConversationScroll({ blockCount: 0 }),
     );
     expect(result.current.showTop).toBe(false);
     expect(result.current.showBottom).toBe(false);
@@ -26,7 +26,7 @@ describe("useAgentConversationScroll", () => {
 
   it("handles scrollToTop and scrollToBottom", () => {
     const { result } = renderHook(() =>
-      useAgentConversationScroll({ items: [] }),
+      useAgentConversationScroll({ blockCount: 0 }),
     );
 
     const mockElement = {

@@ -1,0 +1,687 @@
+import { describe, it, expect, vi } from "vitest";
+import type { Message, ToolCall } from "@ag-ui/client";
+import {
+  projectTranscript,
+  selectAbandonedBranch,
+  type ProjectTranscriptArgs,
+} from "@/lib/features/code/transcript-projector";
+import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";
+import type { ResponsePendingComment } from "@/components/code/file-browser/types";
+
+function userMsg(id: string, content = "hi"): Message {
+  return { id, role: "user", content } as Message;
+}
+function reasoningMsg(id: string, content = "let me think"): Message {
+  return { id, role: "reasoning", content } as Message;
+}
+function assistantMsg(
+  id: string,
+  content = "",
+  toolCalls: ToolCall[] = [],
+): Message {
+  return { id, role: "assistant", content, toolCalls } as Message;
+}
+function toolMsg(id: string, toolCallId: string, content: string): Message {
+  return { id, role: "tool", toolCallId, content } as Message;
+}
+function bashCall(id: string, cmd: string): ToolCall {
+  return {
+    id,
+    type: "function",
+    function: { name: "bash", arguments: JSON.stringify({ command: cmd }) },
+  } as ToolCall;
+}
+function readCall(
+  id: string,
+  path: string,
+  offset?: number,
+  limit?: number,
+): ToolCall {
+  return {
+    id,
+    type: "function",
+    function: {
+      name: "read",
+      arguments: JSON.stringify({ path, offset, limit }),
+    },
+  } as ToolCall;
+}
+
+function project(
+  messages: readonly Message[],
+  overrides: Partial<ProjectTranscriptArgs> = {},
+) {
+  return projectTranscript({
+    messages,
+    isRunning: false,
+    ...overrides,
+  });
+}
+
+function onlyCycle(projection: ReturnType<typeof project>) {
+  const cycle = projection.blocks.find((block) => block.kind === "cycle");
+  if (cycle?.kind !== "cycle") throw new Error("expected cycle block");
+  return cycle;
+}
+
+describe("projectTranscript pairing", () => {
+  it("returns no blocks for empty input", () => {
+    const projection = project([]);
+    expect(projection.blocks).toEqual([]);
+    expect(projection.turnFilesByBlockId.size).toBe(0);
+  });
+
+  it("emits user and response blocks in order and omits empty assistants", () => {
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1", "answer"),
+      assistantMsg("a2"),
+    ]);
+    expect(
+      projection.blocks.map((block) =>
+        block.kind === "cycle" ? "cycle" : block.message.id,
+      ),
+    ).toEqual(["u1", "a1"]);
+  });
+
+  it("pairs a tool result with its toolCallId into the matching group", () => {
+    const projection = project([
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+      toolMsg("r1", "t1", "file.txt\n"),
+    ]);
+    const cycle = onlyCycle(projection);
+    const step = cycle.cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.id).toBe("t1");
+    expect(step.group.name).toBe("bash");
+    expect(step.group.summary).toBe("ls");
+    expect(step.group.result).toBe("file.txt\n");
+    expect(step.group.status).toBe("ok");
+    // No toolTimings were provided, so finishedAt must stay undefined rather
+    // than being fabricated with Date.now().
+    expect(step.group.finishedAt).toBeUndefined();
+  });
+
+  it("marks status error when toolErrors contains the toolCallId", () => {
+    const projection = project(
+      [
+        assistantMsg("a1", "", [bashCall("t1", "false")]),
+        toolMsg("r1", "t1", "exit 1"),
+      ],
+      { toolErrors: new Map([["t1", true]]) },
+    );
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.status).toBe("error");
+  });
+
+  it("drops orphan tool messages silently without console noise", () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const projection = project([
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+      toolMsg("r1", "orphan", "x"),
+    ]);
+    const cycle = onlyCycle(projection);
+    expect(cycle.cycle.steps).toHaveLength(1);
+    const step = cycle.cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.result).toBeUndefined();
+    expect(debug).not.toHaveBeenCalled();
+    debug.mockRestore();
+  });
+
+  it("preserves toolGroups order from the assistant message", () => {
+    const projection = project([
+      assistantMsg("a1", "", [
+        bashCall("t1", "ls"),
+        bashCall("t2", "pwd"),
+      ]),
+      toolMsg("r2", "t2", "/home"),
+      toolMsg("r1", "t1", "a.txt\n"),
+    ]);
+    const steps = onlyCycle(projection).cycle.steps;
+    const ids = steps.map((step) => (step.kind === "tool" ? step.group.id : ""));
+    expect(ids).toEqual(["t1", "t2"]);
+  });
+
+  it("flushes a trailing assistant tool call as a cycle", () => {
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+    ]);
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "cycle",
+    ]);
+  });
+
+  it("folds reasoning messages without touching tool groups", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("r0", "thinking..."),
+      assistantMsg("a1", "done"),
+    ]);
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "cycle",
+      "response",
+    ]);
+    const cycle = onlyCycle(projection);
+    expect(cycle.cycle.steps.map((step) => step.kind)).toEqual(["reasoning"]);
+  });
+
+  it("pairs tool results by id even when reasoning appears between the assistant and result", () => {
+    const projection = project([
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+      reasoningMsg("r0", "thinking..."),
+      toolMsg("r1", "t1", "file.txt\n"),
+    ]);
+    const cycle = onlyCycle(projection);
+    expect(cycle.cycle.steps.map((step) => step.kind)).toEqual([
+      "tool",
+      "reasoning",
+    ]);
+    const tool = cycle.cycle.steps[0];
+    if (tool?.kind !== "tool") throw new Error("expected tool step");
+    expect(tool.group.result).toBe("file.txt\n");
+    expect(tool.group.status).toBe("ok");
+  });
+
+  it("marks a tool as finished when STEP timing finished even if the result is not adjacent yet", () => {
+    const projection = project(
+      [assistantMsg("a1", "", [bashCall("t1", "ls")])],
+      {
+        toolTimings: new Map([["t1", { startedAt: 100, finishedAt: 200 }]]),
+      },
+    );
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group).toEqual(
+      expect.objectContaining({
+        status: "ok",
+        startedAt: 100,
+        finishedAt: 200,
+      }),
+    );
+  });
+
+  it("marks every historical tool group ok/error when loaded with no timings", () => {
+    const projection = project(
+      [
+        assistantMsg("a1", "", [
+          bashCall("t1", "ls"),
+          bashCall("t2", "false"),
+        ]),
+        toolMsg("r1", "t1", "file.txt\n"),
+        toolMsg("r2", "t2", "exit 1"),
+      ],
+      { toolErrors: new Map([["t2", true]]) },
+    );
+    const steps = onlyCycle(projection).cycle.steps;
+    const groups = steps.map((step) =>
+      step.kind === "tool" ? step.group : null,
+    );
+    expect(groups[0]).toEqual(
+      expect.objectContaining({
+        status: "ok",
+        startedAt: undefined,
+        finishedAt: undefined,
+      }),
+    );
+    expect(groups[1]).toEqual(
+      expect.objectContaining({
+        status: "error",
+        startedAt: undefined,
+        finishedAt: undefined,
+      }),
+    );
+  });
+
+  it("leaves a genuinely in-flight tool call as running", () => {
+    const projection = project([
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+    ]);
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.status).toBe("running");
+  });
+
+  it("is memo-stable: identical inputs produce field-equal groups across two calls", () => {
+    const messages = [
+      userMsg("u1"),
+      assistantMsg("a1", "", [bashCall("t1", "ls"), bashCall("t2", "pwd")]),
+      toolMsg("r1", "t1", "file.txt\n"),
+      toolMsg("r2", "t2", "/home"),
+    ];
+    const first = onlyCycle(project(messages)).cycle.steps;
+    const second = onlyCycle(project(messages)).cycle.steps;
+
+    expect(first).toHaveLength(second.length);
+    first.forEach((step, index) => {
+      if (step.kind !== "tool") throw new Error("expected tool step");
+      const other = second[index];
+      if (other?.kind !== "tool") throw new Error("expected tool step");
+      expect(step.group.id).toBe(other.group.id);
+      expect(step.group.name).toBe(other.group.name);
+      expect(step.group.status).toBe(other.group.status);
+      expect(step.group.result).toBe(other.group.result);
+      expect(step.group.startedAt).toBe(other.group.startedAt);
+      expect(step.group.finishedAt).toBe(other.group.finishedAt);
+      expect(step.group.summary).toBe(other.group.summary);
+      expect(step.group.summaryTitle).toBe(other.group.summaryTitle);
+      expect(step.group.args).toBe(other.group.args);
+    });
+  });
+
+  it("relativizes tool paths against project option and sets summaryTitle", () => {
+    const rawPath =
+      "/home/user/ai-chatbot/packages/chatbot/components/code/tool-call-group.tsx";
+    const projection = project(
+      [assistantMsg("a1", "", [readCall("t1", rawPath, 35, 60)])],
+      { project: "ai-chatbot" },
+    );
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.summary).toBe("chatbot/…/code/tool-call-group.tsx:35–95");
+    expect(step.group.summaryTitle).toBe(`${rawPath}:35–95`);
+  });
+
+  it("extracts summary from streaming unparsed JSON arguments", () => {
+    const streamingToolCall = {
+      id: "t1",
+      type: "function",
+      function: {
+        name: "bash",
+        arguments: '{"command":"pnpm build:verify',
+      },
+    } as ToolCall;
+    const projection = project([
+      assistantMsg("a1", "", [streamingToolCall]),
+    ]);
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.summary).toBe("pnpm build:verify");
+  });
+
+  it("recomputes summary and updates summaryTitle when the tool result arrives", () => {
+    const t1 = readCall(
+      "t1",
+      "packages/chatbot/components/code/tool-call-group.tsx",
+    );
+    const projection = project(
+      [
+        assistantMsg("a1", "", [t1]),
+        toolMsg("r1", "t1", "export function ToolCallGroup() {}"),
+      ],
+      { project: "ai-chatbot" },
+    );
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.status).toBe("ok");
+    expect(step.group.summary).toBe("chatbot/…/code/tool-call-group.tsx");
+    expect(step.group.summaryTitle).toBe(
+      "packages/chatbot/components/code/tool-call-group.tsx",
+    );
+  });
+});
+
+describe("projectTranscript ReAct cycles", () => {
+  it("folds reasoning into the cycle that precedes the response", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("a1"),
+      assistantMsg("a1", "done"),
+    ]);
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "cycle",
+      "response",
+    ]);
+  });
+
+  it("keeps tool calls without text inside a cycle", () => {
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+    ]);
+    const cycle = onlyCycle(projection);
+    expect(cycle.cycle.steps.map((step) => step.kind)).toEqual(["tool"]);
+    expect(cycle.cycle.originMessageId).toBe("a1");
+  });
+
+  it("splits one assistant Message at its text: tools emitted with the text open the next cycle", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("a1"),
+      assistantMsg("a1", "Checking the tests first.", [
+        bashCall("t1", "pnpm test"),
+      ]),
+    ]);
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "cycle",
+      "response",
+      "cycle",
+    ]);
+    const cycles = projection.blocks.filter((block) => block.kind === "cycle");
+    expect(cycles).toHaveLength(2);
+    expect(cycles[0]!.kind === "cycle" && cycles[0]!.cycle.steps.map((s) => s.kind)).toEqual([
+      "reasoning",
+    ]);
+    expect(cycles[1]!.kind === "cycle" && cycles[1]!.cycle.steps.map((s) => s.kind)).toEqual([
+      "tool",
+    ]);
+    expect(cycles[0]!.id).not.toBe(cycles[1]!.id);
+  });
+
+  it("opens a new cycle after a response when the agent keeps working", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("a1"),
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+      assistantMsg("a2", "I found the file."),
+      reasoningMsg("a3"),
+      assistantMsg("a3", "", [bashCall("t2", "cat x")]),
+      assistantMsg("a4", "All done."),
+    ]);
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "cycle",
+      "response",
+      "cycle",
+      "response",
+    ]);
+  });
+
+  it("drops empty reasoning messages instead of opening a cycle for them", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("a1", "   "),
+      assistantMsg("a1", "ok"),
+    ]);
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "response",
+    ]);
+  });
+
+  it("anchors the cycle to the last assistant Message that contributed steps", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("a1"),
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+      assistantMsg("a2", "", [bashCall("t2", "cat")]),
+    ]);
+    const cycle = onlyCycle(projection);
+    expect(cycle.cycle.originMessageId).toBe("a2");
+    expect(cycle.cycle.id).toBe("cycle:r:a1");
+  });
+
+  it("normalizes reasoning-only assistant originMessageId by stripping the -reason suffix", () => {
+    // Reloaded transcript: reasoning `${assistantId}-reason` + empty assistant `${assistantId}`.
+    const reloaded = project([
+      userMsg("u1"),
+      reasoningMsg("pk-a1-reason", "thinking through the edit"),
+      assistantMsg("pk-a1", ""),
+    ]);
+    expect(reloaded.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "cycle",
+    ]);
+    const reloadedCycle = onlyCycle(reloaded);
+    expect(reloadedCycle.cycle.originMessageId).toBe("pk-a1");
+    expect(reloadedCycle.cycle.id).toBe("cycle:r:pk-a1-reason");
+
+    // Live stream: only the reasoning message exists so far.
+    const live = project([
+      userMsg("u1"),
+      reasoningMsg("pk-a2-reason", "thinking only"),
+    ]);
+    const liveCycle = onlyCycle(live);
+    expect(liveCycle.cycle.originMessageId).toBe("pk-a2");
+  });
+
+  it("is stable across rebuilds of the same messages", () => {
+    const messages = [
+      userMsg("u1"),
+      reasoningMsg("a1"),
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+    ];
+    const first = project(messages);
+    const second = project(messages);
+    expect(second.blocks.map((block) => block.id)).toEqual(
+      first.blocks.map((block) => block.id),
+    );
+  });
+});
+
+describe("projectTranscript response comment targets", () => {
+  it("enables only the last non-empty assistant message of each completed turn", () => {
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1-intermediate", "answer"),
+      reasoningMsg("r1"),
+      assistantMsg("a1-final", "answer"),
+      userMsg("u2"),
+      assistantMsg("a2-final", "answer"),
+    ]);
+    const targets = projection.blocks.flatMap((block) =>
+      block.kind === "response" && block.commentTarget
+        ? [[block.message.id, block.commentTarget.turnNumber]]
+        : [],
+    );
+    expect(targets).toEqual([
+      ["a1-final", 1],
+      ["a2-final", 2],
+    ]);
+  });
+
+  it("does not enable the active turn but keeps previous turns available", () => {
+    const projection = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "answer"),
+        userMsg("u2"),
+        assistantMsg("a2", "answer"),
+      ],
+      { isRunning: true },
+    );
+    const targets = projection.blocks.flatMap((block) =>
+      block.kind === "response" && block.commentTarget
+        ? [[block.message.id, block.commentTarget.turnNumber]]
+        : [],
+    );
+    expect(targets).toEqual([["a1", 1]]);
+  });
+
+  it("ignores empty assistant messages when choosing the final response", () => {
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1", "answer"),
+      assistantMsg("a1-tools", ""),
+    ]);
+    const targeted = projection.blocks.flatMap((block) =>
+      block.kind === "response" && block.commentTarget
+        ? [block.message.id]
+        : [],
+    );
+    expect(targeted).toEqual(["a1"]);
+  });
+
+  it("emits no commentTarget when response comments are disabled", () => {
+    const projection = project(
+      [userMsg("u1"), assistantMsg("a1", "answer")],
+      { enableResponseComments: false },
+    );
+    expect(
+      projection.blocks.every(
+        (block) => block.kind !== "response" || block.commentTarget === undefined,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("projectTranscript turnFilesByBlockId", () => {
+  it("anchors changed files to the response block carrying the assistant id", () => {
+    const files = [{ path: "src/a.ts", status: "modified" as const }];
+    const projection = project(
+      [userMsg("u1"), assistantMsg("a1", "answer")],
+      { turnFiles: new Map([["a1", files]]) },
+    );
+    const response = projection.blocks.find(
+      (block) => block.kind === "response",
+    );
+    if (!response) throw new Error("expected response block");
+    expect(projection.turnFilesByBlockId.get(response.id)).toEqual(files);
+  });
+
+  it("hosts the card on the last block carrying the assistant id", () => {
+    const files = [{ path: "src/a.ts", status: "modified" as const }];
+    const projection = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "checking", [bashCall("t1", "ls")]),
+      ],
+      { turnFiles: new Map([["a1", files]]) },
+    );
+    expect(projection.blocks.map((block) => block.kind)).toEqual([
+      "user",
+      "response",
+      "cycle",
+    ]);
+    const response = projection.blocks[1]!;
+    const cycle = projection.blocks[2]!;
+    expect(projection.turnFilesByBlockId.get(response.id)).toBeUndefined();
+    expect(projection.turnFilesByBlockId.get(cycle.id)).toEqual(files);
+  });
+
+  it("anchors thinking-only assistant files through the reasoning suffix", () => {
+    const files = [{ path: "src/thought-only.ts", status: "modified" as const }];
+    const projection = project(
+      [
+        userMsg("pk-u1", "think"),
+        reasoningMsg("pk-a1-reason", "only thinking"),
+        assistantMsg("pk-a1", ""),
+      ],
+      { turnFiles: new Map([["pk-a1", files]]) },
+    );
+    const cycle = onlyCycle(projection);
+    expect(projection.turnFilesByBlockId.get(cycle.id)).toEqual(files);
+  });
+
+  it("ignores entries whose message id is not in the transcript", () => {
+    const projection = project(
+      [userMsg("u1")],
+      {
+        turnFiles: new Map([
+          ["missing", [{ path: "src/a.ts", status: "modified" as const }]],
+        ]),
+      },
+    );
+    expect(projection.turnFilesByBlockId.size).toBe(0);
+  });
+});
+
+describe("findOrphanedResponseComment", () => {
+  const orphan: ResponsePendingComment = {
+    id: "c1",
+    kind: "response",
+    messageId: "missing",
+    turnNumber: 2,
+    startLine: 3,
+    endLine: 4,
+    lineText: "old response",
+    text: "revise this",
+    createdAt: 1,
+  };
+
+  it("returns a response comment whose message no longer renders as a response", () => {
+    const projection = project([userMsg("u1"), assistantMsg("a1", "answer")]);
+    expect(findOrphanedResponseComment(projection, [orphan])).toBe(orphan);
+    expect(
+      findOrphanedResponseComment(projection, [
+        { ...orphan, messageId: "a1" },
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("treats an assistant message without a response block as unavailable", () => {
+    const projection = project([userMsg("u1"), assistantMsg("a1", "")]);
+    expect(
+      findOrphanedResponseComment(projection, [
+        { ...orphan, messageId: "a1" },
+      ]),
+    ).toBeDefined();
+  });
+});
+
+describe("selectAbandonedBranch", () => {
+  it("reports nothing abandoned without an edit or a matching user block", () => {
+    const projection = project([userMsg("u1"), assistantMsg("a1", "answer")]);
+    for (const editingMessageId of [undefined, null, "missing"]) {
+      const branch = selectAbandonedBranch(projection, editingMessageId);
+      expect(branch.editedBlockIndex).toBe(-1);
+      expect(branch.discardedMessageCount).toBe(0);
+      expect(branch.isAbandoned(0)).toBe(false);
+      expect(branch.isAbandoned(1)).toBe(false);
+    }
+  });
+
+  it("dims the whole suffix including cycles but counts only user and response messages", () => {
+    const projection = project([
+      userMsg("u1"),
+      reasoningMsg("r1", "plan"),
+      assistantMsg("a1", "", [bashCall("t1", "ls")]),
+      assistantMsg("a2", "answer one"),
+      userMsg("u2"),
+      reasoningMsg("r2", "think again"),
+      assistantMsg("a3", "", [bashCall("t2", "pwd")]),
+      assistantMsg("a4", "answer two"),
+      userMsg("u3"),
+      reasoningMsg("r3", "only thinking"),
+      assistantMsg("a5", ""),
+    ]);
+
+    const branch = selectAbandonedBranch(projection, "u1");
+    expect(branch.editedBlockIndex).toBe(0);
+    expect(branch.isAbandoned(0)).toBe(false);
+    for (let index = 1; index < projection.blocks.length; index++) {
+      expect(branch.isAbandoned(index)).toBe(true);
+    }
+
+    const dimmedMessages = projection.blocks
+      .slice(branch.abandonedStartIndex)
+      .filter((block) => block.kind === "user" || block.kind === "response");
+    const dimmedCycles = projection.blocks
+      .slice(branch.abandonedStartIndex)
+      .filter((block) => block.kind === "cycle");
+    expect(dimmedCycles.length).toBeGreaterThan(0);
+    expect(branch.discardedMessageCount).toBe(dimmedMessages.length);
+    expect(branch.discardedMessageCount).toBe(4);
+
+    // Editing a middle turn keeps earlier blocks undimmed.
+    const second = selectAbandonedBranch(projection, "u2");
+    const u2Index = projection.blocks.findIndex(
+      (block) => block.kind === "user" && block.message.id === "u2",
+    );
+    expect(second.editedBlockIndex).toBe(u2Index);
+    expect(second.isAbandoned(u2Index)).toBe(false);
+    expect(second.isAbandoned(u2Index + 1)).toBe(true);
+    expect(second.discardedMessageCount).toBe(2);
+  });
+
+  it("dims a trailing cycle-only turn without counting it as a discarded message", () => {
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1", "answer"),
+      userMsg("u2"),
+      reasoningMsg("a2-reason", "only thinking"),
+      assistantMsg("a2", ""),
+    ]);
+    const branch = selectAbandonedBranch(projection, "u2");
+    const lastIndex = projection.blocks.length - 1;
+    expect(projection.blocks[lastIndex]?.kind).toBe("cycle");
+    expect(branch.isAbandoned(lastIndex)).toBe(true);
+    expect(branch.discardedMessageCount).toBe(0);
+  });
+});

@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { InputContent, Message } from "@ag-ui/client";
-import { groupItems } from "@/lib/features/code/group-items";
 import type { PendingQueues } from "@/lib/features/code/pending-queues";
 import type { TurnFilesMap } from "@/lib/features/code/turn-files";
-import type { AgentItem } from "@/lib/features/code/types";
+import {
+  projectTranscript,
+  type TranscriptProjection,
+} from "@/lib/features/code/transcript-projector";
 import {
   createCodingAgentSessionStore,
   type AgentStatus,
@@ -34,7 +36,7 @@ export type UseCodingAgentArgs = CodingAgentSessionStoreArgs;
 
 export interface UseCodingAgentResult {
   messages: Message[];
-  items: AgentItem[];
+  projection: TranscriptProjection;
   /**
    * Ephemeral React key overrides for user messages whose optimistic id was
    * reconciled to the worker's persisted UUID via `MESSAGES_SNAPSHOT`.
@@ -140,17 +142,31 @@ export function useCodingAgent(
     store.getServerSnapshot,
   );
 
-  const items = useMemo(
+  const projection = useMemo(
     () =>
-      groupItems(state.messages, state.toolErrors, state.toolTimings, {
+      projectTranscript({
+        messages: state.messages,
+        toolErrors: state.toolErrors,
+        toolTimings: state.toolTimings,
+        turnFiles: state.turnFiles,
+        isRunning: state.isRunning,
         project,
+        enableResponseComments: !isReadonly,
       }),
-    [state.messages, state.toolErrors, state.toolTimings, project],
+    [
+      state.messages,
+      state.toolErrors,
+      state.toolTimings,
+      state.turnFiles,
+      state.isRunning,
+      project,
+      isReadonly,
+    ],
   );
 
   const observed = {
     messages: state.messages,
-    items,
+    projection,
     renderKeyByMessageId: state.renderKeyByMessageId,
     toolErrors: state.toolErrors,
     turnFiles: state.turnFiles,

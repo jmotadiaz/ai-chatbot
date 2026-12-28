@@ -18,6 +18,7 @@ import { Textarea } from "@/components/chat/textarea";
 import { ChatControl } from "@/components/chat/control";
 import { Button } from "@/components/ui/button";
 import { Main } from "@/components/ui/main";
+import { EMPTY_TRANSCRIPT_PROJECTION } from "@/lib/features/code/transcript-projector";
 
 const noop = () => {};
 
@@ -49,7 +50,11 @@ const InertHeaderAction: React.FC<{ children: React.ReactNode }> = ({
  * with no messages shows, so arriving at one is seamless.
  */
 const EmptyConversation: React.FC = () => (
-  <AgentConversation items={[]} isRunning={false} status={{ kind: "idle" }} />
+  <AgentConversation
+    projection={EMPTY_TRANSCRIPT_PROJECTION}
+    isRunning={false}
+    status={{ kind: "idle" }}
+  />
 );
 
 /** Session page: header actions, model picker, conversation and composer. */

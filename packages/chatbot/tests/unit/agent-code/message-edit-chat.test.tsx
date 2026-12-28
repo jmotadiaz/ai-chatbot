@@ -88,6 +88,48 @@ describe("AgentCodeChat Message Edit", () => {
     );
   });
 
+  it("counts only visible message blocks after the edited Message when cycles and reasoning exist", async () => {
+    seam.snapshot = {
+      messages: [
+        USER_MESSAGE,
+        { id: "r1", role: "reasoning", content: "plan" },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "t1",
+              type: "function",
+              function: {
+                name: "bash",
+                arguments: JSON.stringify({ command: "ls" }),
+              },
+            },
+          ],
+        },
+        { id: "res1", role: "tool", toolCallId: "t1", content: "file" },
+        { id: "u2", role: "user", content: "second question" },
+        { id: "r2", role: "reasoning", content: "think again" },
+        { id: "u3", role: "user", content: "third question" },
+        { id: "r3", role: "reasoning", content: "only thinking" },
+      ],
+      cursor: null,
+      running: false,
+    };
+    const { container } = renderChat();
+    await screen.findByText("second question");
+
+    clickPencil("u1");
+
+    expect(screen.getByTestId("edit-message-banner").textContent).toContain(
+      "2 later messages will be discarded on send",
+    );
+    expect(container.querySelectorAll('[data-abandoned="true"]')).toHaveLength(
+      5,
+    );
+  });
+
   it("sends the branch with the submit and leaves the edit mode", async () => {
     renderChat();
     await screen.findByTestId("edit-user-message");

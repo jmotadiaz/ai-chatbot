@@ -1,21 +1,12 @@
 import type { Message } from "@ag-ui/client";
 import { toolDisplayName } from "./tool-presentation";
-import type { AgentItem, ToolCallGroup } from "./types";
+import type { ToolCallGroup } from "./types";
 
 /**
- * What the transcript actually renders, derived from `AgentItem[]`.
- *
- * `groupItems` groups by Message role, which loses the order the model
- * produced: one assistant Message can carry reasoning, its user-facing text
- * and its tool calls at once. A ReAct Cycle is the contiguous run of reasoning
- * and tool calls that precedes an assistant response, so an assistant Message
- * that carries text closes the cycle and its tool calls open the next one.
+ * A ReAct Cycle is the contiguous run of reasoning and tool calls that
+ * precedes an assistant response, so an assistant Message that carries text
+ * closes the cycle and its tool calls open the next one.
  */
-export type ConversationBlock =
-  | { kind: "user"; id: string; message: Message }
-  | { kind: "cycle"; id: string; cycle: ReActCycle }
-  | { kind: "response"; id: string; message: Message };
-
 export type ReActCycleStep =
   | { kind: "reasoning"; id: string; message: Message }
   | { kind: "tool"; id: string; group: ToolCallGroup };
@@ -33,87 +24,18 @@ export interface ReActCycle {
   steps: ReActCycleStep[];
 }
 
-const REASONING_SUFFIX = "-reason";
+export const REASONING_SUFFIX = "-reason";
 
 /**
  * Normalize a reasoning sub-block id (`${assistantId}-reason`) back to its
  * owning assistant message id so thinking-only assistant messages still host
  * `turnFiles` anchored to `assistantId`.
  */
-function assistantOriginId(messageId: string): string {
+export function assistantOriginId(messageId: string): string {
   return messageId.endsWith(REASONING_SUFFIX) &&
     messageId.length > REASONING_SUFFIX.length
     ? messageId.slice(0, -REASONING_SUFFIX.length)
     : messageId;
-}
-
-function contentText(message: Message): string {
-  return typeof message.content === "string" ? message.content : "";
-}
-
-/**
- * Fold `AgentItem[]` into transcript blocks, splitting assistant Messages at
- * their user-facing text: reasoning and tools before the text belong to the
- * cycle, tools emitted alongside it start a new one.
- */
-export function buildConversationBlocks(items: AgentItem[]): ConversationBlock[] {
-  const blocks: ConversationBlock[] = [];
-  let cycle: ReActCycle | null = null;
-
-  const flushCycle = () => {
-    if (cycle && cycle.steps.length > 0) {
-      blocks.push({ kind: "cycle", id: cycle.id, cycle });
-    }
-    cycle = null;
-  };
-
-  const appendStep = (originMessageId: string, step: ReActCycleStep) => {
-    if (!cycle) {
-      // Keyed by the step that opens the cycle: an assistant Message can open
-      // two of them (its reasoning, then the tools it emitted with its text),
-      // so the Message id alone would collide.
-      const key = step.kind === "reasoning" ? `r:${step.id}` : `t:${step.id}`;
-      cycle = { id: `cycle:${key}`, originMessageId, steps: [] };
-    }
-    cycle.originMessageId = originMessageId;
-    cycle.steps.push(step);
-  };
-
-  for (const item of items) {
-    if (item.kind === "user") {
-      flushCycle();
-      blocks.push({ kind: "user", id: item.message.id, message: item.message });
-      continue;
-    }
-
-    if (item.kind === "reasoning") {
-      if (contentText(item.message).trim().length === 0) continue;
-      appendStep(assistantOriginId(item.message.id), {
-        kind: "reasoning",
-        id: item.message.id,
-        message: item.message,
-      });
-      continue;
-    }
-
-    const hasText = contentText(item.message).trim().length > 0;
-    if (hasText) {
-      // The assistant addressed the user: the cycle is over before this text.
-      flushCycle();
-      blocks.push({
-        kind: "response",
-        id: item.message.id,
-        message: item.message,
-      });
-    }
-    if (item.toolGroups.length === 0) continue;
-    for (const group of item.toolGroups) {
-      appendStep(item.message.id, { kind: "tool", id: group.id, group });
-    }
-  }
-
-  flushCycle();
-  return blocks;
 }
 
 export interface ReActCycleHeader {

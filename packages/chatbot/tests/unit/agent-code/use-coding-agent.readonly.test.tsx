@@ -58,8 +58,8 @@ function ReadonlyHarness() {
   void result.cancel?.();
   return (
     <p data-testid="messages">
-      {result.items
-        .map((item) => ("message" in item ? String(item.message.content) : ""))
+      {result.projection.blocks
+        .map((block) => (block.kind === "cycle" ? "" : String(block.message.content)))
         .join("|")}
     </p>
   );
@@ -107,7 +107,7 @@ describe("useCodingAgent readonly overload", () => {
   it("keeps the interactive overload's full result", () => {
     const interactiveResult: UseCodingAgentResult = {
       messages: [],
-      items: [],
+      projection: { blocks: [], turnFilesByBlockId: new Map() },
       renderKeyByMessageId: new Map(),
       toolErrors: new Map(),
       turnFiles: new Map(),
