@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { FileDiff } from "lucide-react";
-import { useFileBrowser } from "./file-browser/file-browser-provider";
+import { useCodingAgentSessionIds } from "./session-ids-context";
 import type { GitChangeStatus } from "./file-browser/types";
 import { diffViewHref } from "@/lib/features/code/file-browser/file-links";
 import type { TurnChangedFile } from "@/lib/features/code/turn-files";
@@ -35,9 +35,10 @@ export interface TurnFilesChangedProps {
  * into the diff view of the file browser.
  */
 export const TurnFilesChanged: React.FC<TurnFilesChangedProps> = ({ files }) => {
-  const { project, sessionId } = useFileBrowser();
+  const sessionIds = useCodingAgentSessionIds();
 
-  if (files.length === 0) return null;
+  if (files.length === 0 || !sessionIds) return null;
+  const { project, sessionId } = sessionIds;
 
   return (
     <div

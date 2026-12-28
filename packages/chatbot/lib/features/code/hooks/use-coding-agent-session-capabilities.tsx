@@ -15,7 +15,7 @@ import type {
   CodingAgentBootstrap,
   CodingAgentCapabilities,
 } from "@/lib/features/code/types";
-import type { CodingAgentSkill } from "@/components/code/skills-control";
+import type { CodingAgentSkill } from "@/lib/features/code/skills/types";
 
 /**
  * The metadata a coding-agent session view consumes, in the shape consumers

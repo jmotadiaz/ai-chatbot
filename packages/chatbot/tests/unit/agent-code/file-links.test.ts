@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  breadcrumbsForLocation,
   diffViewHref,
+  dirViewHref,
+  fileBrowserLocationHref,
+  fileBrowserLocationSearch,
   fileViewHref,
-  initialLocationFrom,
   isSafeRelativePath,
+  parseFileBrowserLocation,
   artifactViewHref,
   parseArtifactHref,
   parseFileReferenceHref,
@@ -134,25 +138,177 @@ describe("resolveNoteLink", () => {
   });
 });
 
-describe("initialLocationFrom", () => {
-  it("keeps valid scopes and safe files", () => {
-    expect(initialLocationFrom({ scope: "tree", file: "src/a.ts" })).toEqual({
+describe("parseFileBrowserLocation", () => {
+  it("defaults to the uncommitted root", () => {
+    expect(parseFileBrowserLocation({})).toEqual({
+      scope: "uncommitted",
+      dir: "",
+      file: null,
+    });
+  });
+
+  it("parses tree folders and files, deriving dir from the file", () => {
+    expect(
+      parseFileBrowserLocation({ scope: "tree", dir: "src/lib" }),
+    ).toEqual({
       scope: "tree",
+      dir: "src/lib",
+      file: null,
+    });
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        dir: "docs",
+        file: "src/lib/utils.ts",
+      }),
+    ).toEqual({
+      scope: "tree",
+      dir: "src/lib",
+      file: "src/lib/utils.ts",
+    });
+    expect(
+      parseFileBrowserLocation({ scope: "tree", file: "README.md" }),
+    ).toEqual({
+      scope: "tree",
+      dir: "",
+      file: "README.md",
+    });
+  });
+
+  it("ignores dir in uncommitted scope", () => {
+    expect(
+      parseFileBrowserLocation({
+        scope: "uncommitted",
+        dir: "src/lib",
+        file: "src/a.ts",
+      }),
+    ).toEqual({
+      scope: "uncommitted",
+      dir: "",
       file: "src/a.ts",
     });
-    expect(initialLocationFrom({ scope: "uncommitted", file: "a.md" })).toEqual({
+  });
+
+  it("degrades invalid params and traversal attempts to safe roots", () => {
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        dir: "../secret",
+        file: "../etc/passwd",
+      }),
+    ).toEqual({ scope: "tree", dir: "", file: null });
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        file: "src\\a.ts",
+      }),
+    ).toEqual({ scope: "tree", dir: "", file: null });
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        dir: "src/\0",
+      }),
+    ).toEqual({ scope: "tree", dir: "", file: null });
+    expect(parseFileBrowserLocation({ scope: "bogus" })).toEqual({
       scope: "uncommitted",
-      file: "a.md",
+      dir: "",
+      file: null,
     });
   });
 
-  it("drops unknown scopes and unsafe files", () => {
-    expect(initialLocationFrom({ scope: "bogus", file: "../etc/passwd" })).toEqual({});
-    expect(initialLocationFrom({})).toEqual({});
+  it("ignores array-valued and repeated params", () => {
+    expect(
+      parseFileBrowserLocation({
+        scope: ["tree"],
+        dir: ["src"],
+        file: ["a.md"],
+      }),
+    ).toEqual({ scope: "uncommitted", dir: "", file: null });
+  });
+});
+
+describe("canonical File Browser URLs", () => {
+  it("omits dir when a file is open in tree scope", () => {
+    expect(
+      fileBrowserLocationHref("p", "s1", {
+        scope: "tree",
+        dir: "docs",
+        file: "src/lib/a.ts",
+      }),
+    ).toBe("/agent/code/p/s1/files?scope=tree&file=src%2Flib%2Fa.ts");
+    expect(fileBrowserLocationSearch({
+      scope: "tree",
+      dir: "ignored",
+      file: "src/lib/a.ts",
+    })).toBe("scope=tree&file=src%2Flib%2Fa.ts");
   });
 
-  it("ignores array-valued params", () => {
-    expect(initialLocationFrom({ scope: ["tree"], file: ["a.md"] })).toEqual({});
+  it("encodes folder views and omits dir in uncommitted scope", () => {
+    expect(dirViewHref("p", "s1", "")).toBe(
+      "/agent/code/p/s1/files?scope=tree",
+    );
+    expect(dirViewHref("p", "s1", "src/lib")).toBe(
+      "/agent/code/p/s1/files?scope=tree&dir=src%2Flib",
+    );
+    expect(
+      fileBrowserLocationHref("p", "s1", {
+        scope: "uncommitted",
+        dir: "src",
+        file: null,
+      }),
+    ).toBe("/agent/code/p/s1/files?scope=uncommitted");
+  });
+
+  it("round-trips canonical hrefs through parseFileBrowserLocation", () => {
+    const locations = [
+      { scope: "uncommitted" as const, dir: "", file: null },
+      { scope: "uncommitted" as const, dir: "", file: "src/a.ts" },
+      { scope: "tree" as const, dir: "", file: null },
+      { scope: "tree" as const, dir: "src/lib", file: null },
+      { scope: "tree" as const, dir: "src/lib", file: "src/lib/a.ts" },
+    ];
+    for (const location of locations) {
+      const href = fileBrowserLocationHref("p", "s1", location);
+      const search = new URL(href, "http://localhost").searchParams;
+      expect(parseFileBrowserLocation(Object.fromEntries(search.entries()))).toEqual(
+        location,
+      );
+    }
+  });
+
+  it("derives breadcrumbs from the effective directory", () => {
+    expect(
+      breadcrumbsForLocation("project", "s1", {
+        scope: "tree",
+        dir: "src/lib",
+        file: "src/lib/utils.ts",
+      }),
+    ).toEqual([
+      {
+        label: "project",
+        href: "/agent/code/project/s1/files?scope=tree",
+      },
+      {
+        label: "src",
+        href: "/agent/code/project/s1/files?scope=tree&dir=src",
+      },
+      {
+        label: "lib",
+        href: "/agent/code/project/s1/files?scope=tree&dir=src%2Flib",
+      },
+    ]);
+    expect(
+      breadcrumbsForLocation("project", "s1", {
+        scope: "uncommitted",
+        dir: "src",
+        file: "src/a.ts",
+      }),
+    ).toEqual([
+      {
+        label: "project",
+        href: "/agent/code/project/s1/files?scope=tree",
+      },
+    ]);
   });
 });
 

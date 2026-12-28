@@ -1,6 +1,6 @@
 import { EventType, type BaseEvent } from "@ag-ui/client";
 import { isSafeRelativePath } from "./file-browser/file-links";
-import type { GitChangeStatus } from "@/components/code/file-browser/types";
+import type { GitChangeStatus } from "./file-browser/types";
 
 /** Mirrors FILES_CHANGED_EVENT emitted by the worker (see turn-runner). */
 export const FILES_CHANGED_EVENT = "coding_agent_files_changed";

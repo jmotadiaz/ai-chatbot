@@ -7,9 +7,9 @@ import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
 import { CodingAgentComposer } from "./coding-agent-composer";
 import { ReasoningControl } from "./reasoning-control";
-import { useFileBrowser } from "./file-browser/file-browser-provider";
-import { PendingCommentsBar } from "./file-browser/pending-comments-bar";
-import { serializeComments } from "./file-browser/serialize-comments";
+import { PendingCommentsBar } from "./comments/pending-comments-bar";
+import { usePendingComments } from "./comments/pending-comments-provider";
+import { serializeComments } from "@/lib/features/code/pending-comments/serialize-comments";
 import { ChatControl } from "@/components/chat/control";
 import { AttachmentsControl } from "@/components/chat/attachments/control";
 import { useCodingAgent } from "@/lib/features/code/hooks/use-coding-agent";
@@ -225,9 +225,8 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     onTurnRunningChange?.(isRunning);
   }, [isRunning, onTurnRunningChange]);
 
-  const { state: fileBrowserState, actions: fileBrowserActions } =
-    useFileBrowser();
-  const pendingComments = fileBrowserState.pendingComments;
+  const { comments: pendingComments, clear: clearComments } =
+    usePendingComments();
 
   const refineHistory = useMemo(() => toRefineHistory(messages), [messages]);
 
@@ -316,14 +315,14 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
         setInput("");
         setFiles([]);
         setSelectedSkills([]);
-        fileBrowserActions.clearComments();
+        clearComments();
       }
       return;
     }
     setInput("");
     setFiles([]);
     setSelectedSkills([]);
-    fileBrowserActions.clearComments();
+    clearComments();
     setEditingMessageId(null);
     setParkedDraft(null);
     const accepted = await sendMessage(submitted.content, { branchFromMessageId });

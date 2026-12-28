@@ -40,7 +40,7 @@ export interface AgentConversationProps {
    */
   steeringPending?: string | null;
   /** Supplied by the main session composer; subagent views stay read-only. */
-  pendingComments?: PendingComment[];
+  pendingComments?: readonly PendingComment[];
   /**
    * Message Edit (ADR 0015): id of the user Message being rewritten. It stays
    * rendered, and everything after it is dimmed — the Abandoned Branch the

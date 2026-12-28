@@ -3,7 +3,7 @@
 import { useState, useMemo } from "react";
 import { ChevronDown } from "lucide-react";
 import { HighlightedCode } from "./highlighted-code";
-import { useFileBrowserIds } from "./file-browser/file-browser-provider";
+import { useCodingAgentSessionIds } from "./session-ids-context";
 import { SubagentToolLink } from "./subagent-tool-link";
 import type { ToolCallGroup as Group } from "@/lib/features/code/types";
 
@@ -66,7 +66,7 @@ export interface ToolCallDetailProps {
 export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
   const [argsExpanded, setArgsExpanded] = useState(false);
   const [resultExpanded, setResultExpanded] = useState(false);
-  const fileBrowserIds = useFileBrowserIds();
+  const sessionIds = useCodingAgentSessionIds();
 
   const argsInfo = useMemo(
     () => clampContent(prettyArgs(group.args), argsExpanded),
@@ -108,10 +108,10 @@ export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
         </div>
       </div>
 
-      {group.name === "subagent" && fileBrowserIds && (
+      {group.name === "subagent" && sessionIds && (
         <SubagentToolLink
-          project={fileBrowserIds.project}
-          parentSessionId={fileBrowserIds.sessionId}
+          project={sessionIds.project}
+          parentSessionId={sessionIds.sessionId}
           toolCallId={group.id}
         />
       )}

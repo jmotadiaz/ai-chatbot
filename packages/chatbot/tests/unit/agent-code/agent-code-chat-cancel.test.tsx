@@ -7,7 +7,8 @@ import {
   stubCssSupport,
 } from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
-import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
+import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 import {
   IDLE_SESSION_CAPABILITIES,
   type SessionCapabilities,
@@ -48,7 +49,8 @@ afterEach(() => {
 
 const renderChat = () =>
   render(
-    <FileBrowserProvider project="p" sessionId="s">
+    <CodingAgentSessionIdsProvider project="p" sessionId="s">
+      <PendingCommentsProvider sessionId="s">
       <AgentCodeChat
         project="p"
         sessionId="s"
@@ -56,7 +58,8 @@ const renderChat = () =>
         modelThinking={new Map()}
         capabilities={capabilities}
       />
-    </FileBrowserProvider>,
+      </PendingCommentsProvider>
+    </CodingAgentSessionIdsProvider>,
   );
 
 describe("AgentCodeChat cancel", () => {

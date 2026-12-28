@@ -15,10 +15,10 @@ import type { ThemedToken } from "shiki";
 import { MarkdownToSessionModal } from "../markdown-to-session-modal";
 import { CodeViewLine } from "./code-view-line";
 import { FileBrowserEmptyState } from "./empty-states";
-import { useFileBrowser } from "./file-browser-provider";
 import { MarkdownPreview } from "./markdown-preview";
 import { CommentComposer, type CommentPopupAlign } from "./comment-composer";
-import { isResponseComment, type DiffLineKind, type PendingComment } from "./types";
+import type { DiffLineKind, FileBrowserScope, PendingComment } from "./types";
+import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
 import { cn } from "@/lib/utils/helpers";
 import { Button } from "@/components/ui/button";
 
@@ -51,7 +51,12 @@ export interface CodeViewFrameProps {
   navigationCount: number;
   selectorForIndex: (index: number) => string | null;
   onBack: () => void;
+  project: string;
+  sessionId: string;
+  scope: FileBrowserScope;
 }
+
+const NO_COMMENTS: ReadonlyMap<number, PendingComment> = new Map();
 
 export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   path,
@@ -59,8 +64,11 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   navigationCount,
   selectorForIndex,
   onBack,
+  project,
+  sessionId,
+  scope,
 }) => {
-  const { state, actions, project, sessionId } = useFileBrowser();
+  const { byFileAndStartLine, upsert, remove } = usePendingComments();
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
 
   const [selectedAnchor, setSelectedAnchor] = useState<{
@@ -103,15 +111,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
     scrollToRange(prevIndex);
   };
 
-  const commentsByLine = useMemo(() => {
-    const map = new Map<number, PendingComment>();
-    for (const comment of state.pendingComments) {
-      if (!isResponseComment(comment) && comment.file === path) {
-        map.set(comment.startLine, comment);
-      }
-    }
-    return map;
-  }, [state.pendingComments, path]);
+  const commentsByLine = byFileAndStartLine.get(path) ?? NO_COMMENTS;
 
   // Seeds the Markdown preview's code blocks with the tokens the raw view
   // already computed, so they render immediately while the preview
@@ -143,7 +143,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
 
   const saveComment = (text: string) => {
     if (selectedLine === null || load.status !== "ready") return;
-    actions.upsertComment({
+    upsert({
       id: existingComment?.id ?? crypto.randomUUID(),
       file: path,
       startLine: selectedLine,
@@ -178,7 +178,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   // back (tap a folder crumb), so the primary bar only appears when there's diff
   // navigation to show. In diff scope there are no breadcrumbs, so the primary
   // bar always shows the filename, diff navigation and a close button.
-  const isTree = state.scope === "tree";
+  const isTree = scope === "tree";
   const showDiffNav =
     load.status === "ready" && viewMode === "raw" && navigationCount > 0;
   const showPrimaryBar = !isTree || showDiffNav;
@@ -199,7 +199,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
         align={selectedAnchor.align}
         onSave={saveComment}
         onRemove={() => {
-          if (comment) actions.removeComment(comment.id);
+          if (comment) remove(comment.id);
           setSelectedAnchor(null);
         }}
         onCancel={() => setSelectedAnchor(null)}

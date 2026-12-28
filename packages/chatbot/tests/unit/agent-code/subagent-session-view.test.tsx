@@ -1,10 +1,20 @@
 /** @vitest-environment jsdom */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+
+const mock = vi.hoisted(() => ({
+  projection: {
+    blocks: [],
+    turnFilesByBlockId: new Map(),
+  } as {
+    blocks: unknown[];
+    turnFilesByBlockId: Map<string, { path: string; status: string }[]>;
+  },
+}));
 
 vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
   useCodingAgent: vi.fn(() => ({
-    projection: { blocks: [], turnFilesByBlockId: new Map() },
+    projection: mock.projection,
     isRunning: false,
     status: { kind: "idle" },
     error: null,
@@ -25,7 +35,10 @@ vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
 const { SubagentSessionView } = await import("@/components/code/subagent-session-view");
 const { useCodingAgent } = await import("@/lib/features/code/hooks/use-coding-agent");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mock.projection = { blocks: [], turnFilesByBlockId: new Map() };
+});
 
 describe("SubagentSessionView", () => {
   it("feeds the hook in readonly mode with sub session and parent ids, without a model", () => {
@@ -49,5 +62,37 @@ describe("SubagentSessionView", () => {
     const back = screen.getByRole("link", { name: /main session/i });
     expect(back.getAttribute("href")).toBe("/agent/code/proj/p");
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("builds file and turn-files links with the shown sub-session id", async () => {
+    mock.projection = {
+      blocks: [
+        {
+          kind: "response",
+          id: "b1",
+          message: {
+            id: "a1",
+            role: "assistant",
+            content: "See [`src/a.ts`](file:src/a.ts)",
+          },
+        },
+      ],
+      turnFilesByBlockId: new Map([
+        ["b1", [{ path: "src/a.ts", status: "modified" }]],
+      ]),
+    };
+    render(
+      <SubagentSessionView project="proj" parentSessionId="p" subSessionId="c" />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("agent-file-link").getAttribute("href"),
+      ).toBe("/agent/code/proj/c/files?scope=tree&file=src%2Fa.ts");
+    });
+    const turnFiles = screen.getByTestId("turn-files-changed");
+    expect(turnFiles.querySelector("a")?.getAttribute("href")).toBe(
+      "/agent/code/proj/c/files?scope=uncommitted&file=src%2Fa.ts",
+    );
   });
 });

@@ -1,4 +1,4 @@
-import type { FileBrowserScope } from "@/components/code/file-browser/types";
+import type { FileBrowserScope } from "./types";
 
 /** How a Markdown link inside a rendered note resolves for navigation. */
 export type NoteLinkResolution =
@@ -8,27 +8,44 @@ export type NoteLinkResolution =
   /** Not a note link: external URL, fragment, or a non-`.md` relative. */
   | { kind: "other" };
 
-export interface FileBrowserInitialLocation {
-  scope?: FileBrowserScope;
-  file?: string;
+/** Normalized File Browser location derived from the URL. */
+export interface FileBrowserLocation {
+  scope: FileBrowserScope;
+  /**
+   * Effective directory whose listing is shown. In `uncommitted` it is always
+   * empty; in `tree` with a file open it is the file's dirname.
+   */
+  dir: string;
+  file: string | null;
 }
 
-/**
- * Parse the route's search params into a deep-link location. Shared by the
- * server page (initial state) and the client sync (same-route query changes),
- * so both agree on what a URL means. Lives in this pure module because the
- * server page imports it: client-module exports are server-side proxies and
- * cannot be called from a Server Component.
- */
-export function initialLocationFrom(searchParams: {
+export interface FileBrowserSearchParams {
   scope?: string | string[];
+  dir?: string | string[];
   file?: string | string[];
-}): FileBrowserInitialLocation {
-  const { scope, file } = searchParams;
-  return {
-    ...(scope === "uncommitted" || scope === "tree" ? { scope } : {}),
-    ...(typeof file === "string" && isSafeRelativePath(file) ? { file } : {}),
-  };
+}
+
+export interface FileBrowserBreadcrumb {
+  label: string;
+  href: string;
+}
+
+export type FileBrowserLocationInput =
+  | FileBrowserSearchParams
+  | { get(name: string): string | null };
+
+function param(
+  searchParams: FileBrowserLocationInput,
+  name: keyof FileBrowserSearchParams,
+): string | undefined {
+  if (typeof (searchParams as { get?: unknown }).get === "function") {
+    return (
+      (searchParams as { get(name: string): string | null }).get(name) ??
+      undefined
+    );
+  }
+  const value = (searchParams as FileBrowserSearchParams)[name];
+  return typeof value === "string" ? value : undefined;
 }
 
 /**
@@ -43,14 +60,79 @@ export function isSafeRelativePath(path: string): boolean {
   return segments.every((s) => s.length > 0 && s !== "." && s !== "..");
 }
 
-function filesUrl(
+function dirname(path: string): string {
+  const idx = path.lastIndexOf("/");
+  return idx === -1 ? "" : path.slice(0, idx);
+}
+
+function effectiveDir(location: FileBrowserLocation): string {
+  if (location.scope !== "tree") return "";
+  if (location.file) return dirname(location.file);
+  return location.dir && isSafeRelativePath(location.dir) ? location.dir : "";
+}
+
+/**
+ * Parse and validate the route's search params into a normalized location.
+ * Shared by the server page (first SSR render) and the client view (live
+ * `useSearchParams()`), so both agree on what a URL means. Invalid params
+ * degrade to the root listing of their scope instead of breaking the page.
+ *
+ * Canonical rules: `dir` is ignored in `uncommitted`; in `tree` a present
+ * `file` always wins and its dirname is the effective directory.
+ */
+export function parseFileBrowserLocation(
+  searchParams: FileBrowserLocationInput,
+): FileBrowserLocation {
+  const rawScope = param(searchParams, "scope");
+  const scope: FileBrowserScope = rawScope === "tree" ? "tree" : "uncommitted";
+  const rawFile = param(searchParams, "file");
+  const file = rawFile && isSafeRelativePath(rawFile) ? rawFile : null;
+
+  if (scope === "uncommitted") {
+    return { scope, dir: "", file };
+  }
+  if (file) {
+    return { scope, dir: dirname(file), file };
+  }
+  const rawDir = param(searchParams, "dir");
+  const dir = rawDir && isSafeRelativePath(rawDir) ? rawDir : "";
+  return { scope, dir, file: null };
+}
+
+/**
+ * Canonical query string for a location. In `scope=tree` the `dir` param is
+ * emitted only when no file is open; with a file open it is always derivable
+ * from the file's dirname. `uncommitted` never emits `dir`.
+ */
+export function fileBrowserLocationSearch(
+  location: FileBrowserLocation,
+): string {
+  const params = new URLSearchParams();
+  params.set("scope", location.scope);
+  const file =
+    location.file && isSafeRelativePath(location.file) ? location.file : null;
+  if (location.scope === "tree") {
+    if (file) {
+      params.set("file", file);
+    } else {
+      const dir =
+        location.dir && isSafeRelativePath(location.dir) ? location.dir : "";
+      if (dir) params.set("dir", dir);
+    }
+  } else if (file) {
+    params.set("file", file);
+  }
+  return params.toString();
+}
+
+/** Single canonical builder for every File Browser URL. */
+export function fileBrowserLocationHref(
   project: string,
   sessionId: string,
-  scope: FileBrowserScope,
-  path: string,
+  location: FileBrowserLocation,
 ): string {
-  const params = new URLSearchParams({ scope, file: path });
-  return `/agent/code/${encodeURIComponent(project)}/${encodeURIComponent(sessionId)}/files?${params}`;
+  const search = fileBrowserLocationSearch(location);
+  return `/agent/code/${encodeURIComponent(project)}/${encodeURIComponent(sessionId)}/files?${search}`;
 }
 
 /** Deep link into the diff view of an uncommitted change. */
@@ -59,7 +141,11 @@ export function diffViewHref(
   sessionId: string,
   path: string,
 ): string {
-  return filesUrl(project, sessionId, "uncommitted", path);
+  return fileBrowserLocationHref(project, sessionId, {
+    scope: "uncommitted",
+    dir: "",
+    file: path,
+  });
 }
 
 /** Deep link into the full-file view. */
@@ -68,7 +154,46 @@ export function fileViewHref(
   sessionId: string,
   path: string,
 ): string {
-  return filesUrl(project, sessionId, "tree", path);
+  return fileBrowserLocationHref(project, sessionId, {
+    scope: "tree",
+    dir: dirname(path),
+    file: path,
+  });
+}
+
+/** Deep link into a directory listing of the tree scope. */
+export function dirViewHref(
+  project: string,
+  sessionId: string,
+  dir: string,
+): string {
+  return fileBrowserLocationHref(project, sessionId, {
+    scope: "tree",
+    dir,
+    file: null,
+  });
+}
+
+/** Folder breadcrumbs derived from the location's effective directory. */
+export function breadcrumbsForLocation(
+  project: string,
+  sessionId: string,
+  location: FileBrowserLocation,
+): FileBrowserBreadcrumb[] {
+  const crumbs: FileBrowserBreadcrumb[] = [
+    { label: project, href: dirViewHref(project, sessionId, "") },
+  ];
+  const dir = effectiveDir(location);
+  if (!dir) return crumbs;
+  let current = "";
+  for (const segment of dir.split("/")) {
+    current = current ? `${current}/${segment}` : segment;
+    crumbs.push({
+      label: segment,
+      href: dirViewHref(project, sessionId, current),
+    });
+  }
+  return crumbs;
 }
 
 const EXTERNAL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;

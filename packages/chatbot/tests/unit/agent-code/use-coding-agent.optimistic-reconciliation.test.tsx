@@ -21,8 +21,11 @@ const { useCodingAgent } = await import(
 const { AgentConversation } = await import(
   "@/components/code/agent-conversation"
 );
-const { FileBrowserProvider } = await import(
-  "@/components/code/file-browser/file-browser-provider"
+const { PendingCommentsProvider } = await import(
+  "@/components/code/comments/pending-comments-provider"
+);
+const { CodingAgentSessionIdsProvider } = await import(
+  "@/components/code/session-ids-context"
 );
 
 interface ControllableSse {
@@ -165,20 +168,23 @@ function ConversationHarness({
       <output data-testid="render-keys">
         {JSON.stringify([...renderKeyByMessageId.entries()])}
       </output>
-      <FileBrowserProvider project="p" sessionId={sessionId}>
-        <AgentConversation
-          projection={projection}
-          renderKeyByMessageId={renderKeyByMessageId}
-          isRunning={isRunning}
-          status={status}
-          onEditUserMessage={isRunning ? undefined : onEditUserMessage}
-        />
-      </FileBrowserProvider>
+      <CodingAgentSessionIdsProvider project="p" sessionId={sessionId}>
+        <PendingCommentsProvider sessionId={sessionId}>
+          <AgentConversation
+            projection={projection}
+            renderKeyByMessageId={renderKeyByMessageId}
+            isRunning={isRunning}
+            status={status}
+            onEditUserMessage={isRunning ? undefined : onEditUserMessage}
+          />
+        </PendingCommentsProvider>
+      </CodingAgentSessionIdsProvider>
     </div>
   );
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   snapshotCalls = [];
   connectCalls = [];
   snapshotHandler = () => ({ messages: [], cursor: null, running: false });

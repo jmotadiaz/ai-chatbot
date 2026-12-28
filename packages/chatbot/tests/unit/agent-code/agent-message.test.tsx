@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import type { Message } from "@ag-ui/client";
-import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
+import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 import type { ResponsePendingComment } from "@/components/code/file-browser/types";
 
 vi.mock("next/navigation", () => ({
@@ -12,12 +13,21 @@ vi.mock("next/navigation", () => ({
 
 const { AgentMessage } = await import("@/components/code/agent-message");
 
-afterEach(cleanup);
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 const wrap = (ui: React.ReactNode) => (
-  <FileBrowserProvider project="proj" sessionId="s1">
+  <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
+    <PendingCommentsProvider sessionId="s1">
     {ui}
-  </FileBrowserProvider>
+    </PendingCommentsProvider>
+  </CodingAgentSessionIdsProvider>
 );
 
 describe("AgentMessage isolation and memoization", () => {

@@ -52,7 +52,7 @@ function formatResponseComment(comment: ResponsePendingComment): string {
  */
 export function serializeComments(
   prompt: string,
-  comments: PendingComment[],
+  comments: readonly PendingComment[],
 ): string {
   const trimmedPrompt = prompt.trim();
   if (comments.length === 0) return trimmedPrompt;

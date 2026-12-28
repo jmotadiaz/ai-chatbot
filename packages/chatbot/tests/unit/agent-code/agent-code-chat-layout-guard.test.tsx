@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { beforeEach, describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, act } from "@testing-library/react";
 import { AgentCodeChatLayout } from "@/components/code/agent-code-chat-layout";
 
@@ -37,15 +37,6 @@ vi.mock("@/lib/features/code/hooks/use-create-coding-agent-session", () => ({
     createNewSession: vi.fn(),
   }),
 }));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  FileBrowserProvider: ({ children }: { children: React.ReactNode }) => (
-    <>{children}</>
-  ),
-  useFileBrowser: () => ({
-    state: { pendingComments: [] },
-    actions: {},
-  }),
-}));
 vi.mock("@/components/code/file-browser/file-browser-entry-button", () => ({
   FileBrowserEntryButton: () => null,
 }));
@@ -55,6 +46,10 @@ vi.mock("@/components/layout/header/logo", () => ({
 vi.mock("@/components/layout/header/theme-toggle", () => ({
   ThemeToggle: () => null,
 }));
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
 
 afterEach(() => {
   cleanup();

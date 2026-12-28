@@ -1,12 +1,12 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   CodeViewFrame,
   type DisplayLine,
   type LoadState,
 } from "@/components/code/file-browser/code-view-frame";
-import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
+import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -50,18 +50,28 @@ const readyLoad = (sourceContent: string): LoadState => ({
 
 const renderFrame = (path: string, load: unknown, scope: "tree" | "uncommitted" = "uncommitted") =>
   render(
-    <FileBrowserProvider project="p" sessionId="s" initialLocation={{ scope }}>
+    <PendingCommentsProvider sessionId="s">
       <CodeViewFrame
         path={path}
         load={load as never}
         navigationCount={0}
         selectorForIndex={() => null}
         onBack={() => {}}
+        project="p"
+        sessionId="s"
+        scope={scope}
       />
-    </FileBrowserProvider>,
+    </PendingCommentsProvider>,
   );
 
-afterEach(cleanup);
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 describe("CodeViewFrame markdown-to-session button", () => {
   it("shows for a ready Markdown file in both the tree and diff scopes", () => {

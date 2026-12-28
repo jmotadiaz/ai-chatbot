@@ -7,7 +7,8 @@ import {
   stubCssSupport,
 } from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
-import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
+import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 import type { PendingComment } from "@/components/code/file-browser/types";
 
 // AgentConversation renders the real transcript, whose shells expect the app
@@ -55,14 +56,16 @@ describe("AgentCodeChat orphaned comment guard", () => {
   it("blocks submission and shows error if a response comment points to a missing message", async () => {
     seedPendingComments("s", [orphanedComment]);
     render(
-      <FileBrowserProvider project="p" sessionId="s">
+      <CodingAgentSessionIdsProvider project="p" sessionId="s">
+        <PendingCommentsProvider sessionId="s">
         <AgentCodeChat
           project="p"
           sessionId="s"
           modelId="m"
           modelThinking={modelThinking}
         />
-      </FileBrowserProvider>,
+        </PendingCommentsProvider>
+      </CodingAgentSessionIdsProvider>,
     );
     await waitFor(() =>
       expect(screen.getByLabelText("Send message").getAttribute("type")).toBe("submit"),

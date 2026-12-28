@@ -6,13 +6,15 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Response } from "@/components/chat/response";
 import { AgentResponse } from "@/components/code/agent-response";
-import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
+import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
 beforeEach(() => {
+  window.localStorage.clear();
   // jsdom logs "Not implemented" when Pele probes canvas 2D for text width;
   // returning null lets Pele fall back cleanly to its built-in table measurer.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -265,11 +267,13 @@ describe("PeleMermaidBlock inside Response", () => {
       "\n",
     );
     const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
-        <AgentResponse messageId="m-1" turnNumber={1} responseComments={[]}>
-          {markdown}
-        </AgentResponse>
-      </FileBrowserProvider>,
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
+        <PendingCommentsProvider sessionId="s1">
+          <AgentResponse messageId="m-1" turnNumber={1} responseComments={[]}>
+            {markdown}
+          </AgentResponse>
+        </PendingCommentsProvider>
+      </CodingAgentSessionIdsProvider>,
     );
 
     const svg = await waitFor(() => {
