@@ -35,7 +35,7 @@ const getScrollPosition = (
 };
 
 export interface UseAgentConversationScrollArgs {
-  items: unknown[];
+  blockCount: number;
 }
 
 export interface UseAgentConversationScrollResult {
@@ -51,7 +51,7 @@ export interface UseAgentConversationScrollResult {
 }
 
 export function useAgentConversationScroll({
-  items,
+  blockCount,
 }: UseAgentConversationScrollArgs): UseAgentConversationScrollResult {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const userScrolledAway = useRef(false);
@@ -94,14 +94,14 @@ export function useAgentConversationScroll({
     };
   }, [handleScroll, checkVisibility]);
 
-  // Depend on the item count, not the array identity: `items` is rebuilt on
-  // every streamed chunk, and checkVisibility reads scrollHeight/clientHeight,
-  // which forces a synchronous reflow over the whole conversation DOM. Keying
-  // on length matches the auto-scroll effect below; the rAF-guarded scroll
-  // listener covers everything else.
+  // Depend on the block count, not the projection identity: the projection is
+  // rebuilt on every streamed chunk, and checkVisibility reads
+  // scrollHeight/clientHeight, which forces a synchronous reflow over the
+  // whole conversation DOM. Keying on the count matches the auto-scroll effect
+  // below; the rAF-guarded scroll listener covers everything else.
   useEffect(() => {
     checkVisibility();
-  }, [items.length, checkVisibility]);
+  }, [blockCount, checkVisibility]);
 
   useEffect(() => {
     const container = scrollContainerRef.current;
@@ -109,7 +109,7 @@ export function useAgentConversationScroll({
     if (!userScrolledAway.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [items.length]);
+  }, [blockCount]);
 
   // Setup IntersectionObserver for first and last user messages (prev/next navigation)
   useEffect(() => {
@@ -175,7 +175,7 @@ export function useAgentConversationScroll({
     return () => {
       observer.disconnect();
     };
-  }, [items.length]);
+  }, [blockCount]);
 
   const scrollToTop = useCallback(() => {
     const container = scrollContainerRef.current;

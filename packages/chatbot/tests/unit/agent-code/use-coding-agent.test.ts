@@ -5,7 +5,7 @@ import {
   statusFromEvent,
   type AgentStatus,
 } from "@/lib/features/code/hooks/use-coding-agent";
-import { groupItems } from "@/lib/features/code/group-items";
+import { projectTranscript } from "@/lib/features/code/transcript-projector";
 
 describe("statusFromEvent", () => {
   const idle: AgentStatus = { kind: "idle" };
@@ -119,9 +119,11 @@ describe("AgentStatus extensions", () => {
   });
 });
 
-describe("groupItems integration (smoke)", () => {
-  it("returns [] for empty input", () => {
-    expect(groupItems([])).toEqual([]);
+describe("transcript projection integration (smoke)", () => {
+  it("returns no blocks for empty input", () => {
+    expect(
+      projectTranscript({ messages: [], isRunning: false }).blocks,
+    ).toEqual([]);
   });
 
   it("pairs tool results with tool calls", () => {
@@ -140,8 +142,11 @@ describe("groupItems integration (smoke)", () => {
       } as Message,
       { id: "r1", role: "tool", toolCallId: "t1", content: "a.txt" } as Message,
     ];
-    const items = groupItems(messages);
-    if (items[0].kind !== "assistant") throw new Error("expected assistant");
-    expect(items[0].toolGroups[0].result).toBe("a.txt");
+    const projection = projectTranscript({ messages, isRunning: false });
+    const cycle = projection.blocks[0];
+    if (cycle?.kind !== "cycle") throw new Error("expected cycle");
+    const step = cycle.cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.result).toBe("a.txt");
   });
 });

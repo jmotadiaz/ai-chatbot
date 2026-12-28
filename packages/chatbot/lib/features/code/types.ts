@@ -122,7 +122,3 @@ export interface ToolCallGroup {
   summaryTitle?: string;
 }
 
-export type AgentItem =
-  | { kind: "user"; message: Message }
-  | { kind: "reasoning"; message: Message }
-  | { kind: "assistant"; message: Message; toolGroups: ToolCallGroup[] };

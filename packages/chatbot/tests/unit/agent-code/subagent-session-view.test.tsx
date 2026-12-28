@@ -3,7 +3,12 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: vi.fn(() => ({ items: [], status: "idle", error: null })),
+  useCodingAgent: vi.fn(() => ({
+    projection: { blocks: [], turnFilesByBlockId: new Map() },
+    isRunning: false,
+    status: { kind: "idle" },
+    error: null,
+  })),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 // Header building blocks pull app-level providers (next-auth) and server

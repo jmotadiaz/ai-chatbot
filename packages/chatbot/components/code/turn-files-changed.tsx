@@ -26,7 +26,7 @@ function dirname(path: string): string {
 }
 
 export interface TurnFilesChangedProps {
-  files: TurnChangedFile[];
+  files: readonly TurnChangedFile[];
 }
 
 /**

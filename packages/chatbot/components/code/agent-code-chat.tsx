@@ -22,6 +22,7 @@ import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-re
 import type { RefinePromptMessage } from "@/lib/features/meta-prompt/types";
 import { prependSkillCommands, parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";
+import { selectAbandonedBranch } from "@/lib/features/code/transcript-projector";
 import { handleLocalFileUpload } from "@/lib/features/attachment/utils";
 import type { FilePart } from "@/lib/features/attachment/types";
 import {
@@ -103,9 +104,8 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   const { level: thinkingLevel, setLevel: setThinkingLevel } = capabilities;
   const {
     messages,
-    items,
+    projection,
     renderKeyByMessageId,
-    turnFiles,
     isRunning,
     isLoading,
     sendMessage,
@@ -155,10 +155,10 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   // Message Edit (ADR 0015). The transcript is the source of the text, so a
   // failed submit loses nothing: the Message is still there to pick up again.
-  const editedIndex = editingMessageId
-    ? items.findIndex((item) => item.message.id === editingMessageId)
-    : -1;
-  const discardedCount = editedIndex >= 0 ? items.length - editedIndex - 1 : 0;
+  const { discardedMessageCount: discardedCount } = selectAbandonedBranch(
+    projection,
+    editingMessageId,
+  );
 
   const handleEditMessage = (messageId: string) => {
     // Only an idle session can rewind: the composer is locked while a Turn or
@@ -257,7 +257,10 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const orphanedComment = findOrphanedResponseComment(items, pendingComments);
+    const orphanedComment = findOrphanedResponseComment(
+      projection,
+      pendingComments,
+    );
     if (orphanedComment) {
       setAttachmentError(
         `Response ${orphanedComment.turnNumber} is no longer available. Remove its orphaned comment before sending.`,
@@ -405,11 +408,10 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
       className="flex flex-col relative h-full pt-16"
     >
       <AgentConversation
-        items={items}
+        projection={projection}
         renderKeyByMessageId={renderKeyByMessageId}
         isRunning={isRunning}
         status={status}
-        turnFiles={turnFiles}
         steeringPending={steeringPending}
         pendingComments={pendingComments}
         editingMessageId={editingMessageId}

@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type * as React from "react";
+import type { Message } from "@ag-ui/client";
 import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -22,6 +23,9 @@ const { AgentConversation } = await import(
 const { FileBrowserProvider } = await import(
   "@/components/code/file-browser/file-browser-provider"
 );
+const { projectTranscript } = await import(
+  "@/lib/features/code/transcript-projector"
+);
 
 afterEach(cleanup);
 
@@ -30,7 +34,7 @@ const renderConversation = (
 ) =>
   render(
     <AgentConversation
-      items={[]}
+      projection={projectTranscript({ messages: [], isRunning: false })}
       isRunning={false}
       status={{ kind: "idle" } as unknown as AgentStatus}
       {...props}
@@ -60,13 +64,12 @@ describe("AgentConversation steering bubble", () => {
 
   it("renders the bubble below the last item and above the running indicator", () => {
     renderConversation({
-      items: [
-        {
-          kind: "assistant" as const,
-          message: { id: "m1", role: "assistant" as const, content: "hola" },
-          toolGroups: [],
-        },
-      ],
+      projection: projectTranscript({
+        messages: [
+          { id: "m1", role: "assistant", content: "hola" } as Message,
+        ],
+        isRunning: true,
+      }),
       isRunning: true,
       status: { kind: "thinking" } as unknown as AgentStatus,
       steeringPending: "para el test",
@@ -98,20 +101,16 @@ describe("AgentConversation steering bubble", () => {
   });
 });
 describe("AgentConversation Message Edit dimming", () => {
-  const items = [
-    { kind: "user" as const, message: { id: "u1", role: "user" as const, content: "one" } },
-    {
-      kind: "assistant" as const,
-      message: { id: "a1", role: "assistant" as const, content: "answer one" },
-      toolGroups: [],
-    },
-    { kind: "user" as const, message: { id: "u2", role: "user" as const, content: "two" } },
-    {
-      kind: "assistant" as const,
-      message: { id: "a2", role: "assistant" as const, content: "answer two" },
-      toolGroups: [],
-    },
-  ];
+  const projection = projectTranscript({
+    messages: [
+      { id: "u1", role: "user", content: "one" } as Message,
+      { id: "a1", role: "assistant", content: "answer one" } as Message,
+      { id: "u2", role: "user", content: "two" } as Message,
+      { id: "a2", role: "assistant", content: "answer two" } as Message,
+    ],
+    isRunning: false,
+    enableResponseComments: false,
+  });
 
   const abandonedFlags = (container: HTMLElement) =>
     Array.from(container.querySelectorAll("[data-abandoned]")).map((el) =>
@@ -119,7 +118,10 @@ describe("AgentConversation Message Edit dimming", () => {
     );
 
   it("dims everything after the Message being edited", () => {
-    const { container } = renderConversation({ items, editingMessageId: "u2" });
+    const { container } = renderConversation({
+      projection,
+      editingMessageId: "u2",
+    });
 
     // Only the Turn answering u2 is dimmed; the edited Message itself and
     // everything before it stay at full opacity.
@@ -130,35 +132,62 @@ describe("AgentConversation Message Edit dimming", () => {
   });
 
   it("dims nothing when no Message is being edited", () => {
-    const { container } = renderConversation({ items, editingMessageId: null });
+    const { container } = renderConversation({
+      projection,
+      editingMessageId: null,
+    });
     expect(container.querySelectorAll("[data-abandoned]")).toHaveLength(0);
+  });
+
+  it("dims a trailing cycle even when it carries no message block", () => {
+    const withTrailingCycle = projectTranscript({
+      messages: [
+        { id: "u1", role: "user", content: "one" } as Message,
+        { id: "a1", role: "assistant", content: "answer one" } as Message,
+        { id: "u2", role: "user", content: "two" } as Message,
+        {
+          id: "a2-reason",
+          role: "reasoning",
+          content: "only thinking",
+        } as Message,
+      ],
+      isRunning: false,
+      enableResponseComments: false,
+    });
+    const { container } = renderConversation({
+      projection: withTrailingCycle,
+      editingMessageId: "u2",
+    });
+    expect(container.querySelectorAll('[data-abandoned="true"]')).toHaveLength(1);
   });
 });
 
 describe("AgentConversation turnFiles anchoring", () => {
   it("renders TurnFilesChanged under a thinking-only assistant cycle anchored by assistantMessageId", () => {
+    const projection = projectTranscript({
+      messages: [
+        { id: "pk-u1", role: "user", content: "think" } as Message,
+        {
+          id: "pk-a1-reason",
+          role: "reasoning",
+          content: "only thinking",
+        } as Message,
+        { id: "pk-a1", role: "assistant", content: "" } as Message,
+      ],
+      turnFiles: new Map([
+        [
+          "pk-a1",
+          [{ path: "src/thought-only.ts", status: "modified" as const }],
+        ],
+      ]),
+      isRunning: false,
+    });
     const { container } = render(
       <FileBrowserProvider project="demo" sessionId="s1">
         <AgentConversation
-          items={[
-            { kind: "user" as const, message: { id: "pk-u1", role: "user" as const, content: "think" } },
-            {
-              kind: "reasoning" as const,
-              message: { id: "pk-a1-reason", role: "reasoning" as const, content: "only thinking" },
-            },
-            {
-              kind: "assistant" as const,
-              message: { id: "pk-a1", role: "assistant" as const, content: "" },
-              toolGroups: [],
-            },
-          ]}
+          projection={projection}
           isRunning={false}
           status={{ kind: "idle" } as unknown as AgentStatus}
-          turnFiles={
-            new Map([
-              ["pk-a1", [{ path: "src/thought-only.ts", status: "modified" as const }]],
-            ])
-          }
         />
       </FileBrowserProvider>,
     );

@@ -253,7 +253,7 @@ export function createCodingAgentSessionStore(
   const emit = () => listeners.forEach((listener) => listener());
 
   // During reasoning bursts the worker streams ~100 chunks/s, and every one of
-  // them lands here. Notifying React per chunk re-runs groupItems over the
+  // them lands here. Notifying React per chunk re-runs projectTranscript over the
   // whole history and re-renders the conversation, so the cost grows with the
   // session. Coalesce notifications into one per frame instead. The snapshot
   // itself is always updated synchronously, so getSnapshot never lags behind

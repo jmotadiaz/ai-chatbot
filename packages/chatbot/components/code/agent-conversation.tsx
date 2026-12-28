@@ -12,10 +12,10 @@ import {
 import { ChatNavigation } from "@/components/chat/navigation";
 import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
 import { DotsLoadingIcon } from "@/components/ui/icons";
-import type { AgentItem } from "@/lib/features/code/types";
-import { buildConversationBlocks } from "@/lib/features/code/react-cycles";
-import type { TurnFilesMap } from "@/lib/features/code/turn-files";
-import { responseCommentTargets } from "@/lib/features/code/response-comments";
+import {
+  selectAbandonedBranch,
+  type TranscriptProjection,
+} from "@/lib/features/code/transcript-projector";
 import { useAgentConversationScroll } from "@/lib/features/code/hooks/use-agent-conversation-scroll";
 import {
   ConversationBody,
@@ -24,7 +24,7 @@ import {
 import { ProjectOverview } from "@/components/project/overview";
 
 export interface AgentConversationProps {
-  items: AgentItem[];
+  projection: TranscriptProjection;
   /**
    * Ephemeral React key overrides mapping a persisted user `message.id` to the
    * initial `optimistic-...` key it rendered under before `MESSAGES_SNAPSHOT`,
@@ -33,7 +33,6 @@ export interface AgentConversationProps {
   renderKeyByMessageId?: ReadonlyMap<string, string>;
   isRunning: boolean;
   status: AgentStatus;
-  turnFiles?: TurnFilesMap;
   /**
    * Text of an armed Steering still queued in the worker. The bubble is a
    * read-only derivative of that queue state (never a synthetic Message): it
@@ -85,49 +84,19 @@ const SteeringPendingBubble: React.FC<SteeringPendingBubbleProps> = ({ text }) =
 );
 
 export const AgentConversation: React.FC<AgentConversationProps> = ({
-  items,
+  projection,
   renderKeyByMessageId,
   isRunning,
   status,
-  turnFiles,
   steeringPending,
   pendingComments,
   editingMessageId,
   onEditUserMessage,
 }) => {
-  const blocks = React.useMemo(() => buildConversationBlocks(items), [items]);
-  const editedIndex = React.useMemo(
-    () =>
-      editingMessageId
-        ? blocks.findIndex(
-            (block) =>
-              block.kind === "user" && block.message.id === editingMessageId,
-          )
-        : -1,
-    [blocks, editingMessageId],
-  );
-  // Turn files are anchored to the assistant Message that closed the turn: the
-  // LAST block carrying it hosts the card, so a turn that ended on tool calls
-  // still shows it at the bottom of the cycle instead of above its own rows.
-  const filesBlockIds = React.useMemo(() => {
-    const ids = new Set<string>();
-    if (!turnFiles || turnFiles.size === 0) return ids;
-    const seen = new Set<string>();
-    for (let index = blocks.length - 1; index >= 0; index--) {
-      const block = blocks[index];
-      const messageId =
-        block.kind === "cycle" ? block.cycle.originMessageId : block.message.id;
-      if (turnFiles.has(messageId) && !seen.has(messageId)) ids.add(block.id);
-      seen.add(messageId);
-    }
-    return ids;
-  }, [blocks, turnFiles]);
-  const responseTargets = React.useMemo(
-    () =>
-      pendingComments
-        ? responseCommentTargets(items, isRunning)
-        : new Map<string, { turnNumber: number }>(),
-    [items, isRunning, pendingComments],
+  const blocks = projection.blocks;
+  const abandonedBranch = React.useMemo(
+    () => selectAbandonedBranch(projection, editingMessageId),
+    [projection, editingMessageId],
   );
   const responseComments = React.useMemo(
     () => pendingComments?.filter(isResponseComment),
@@ -143,7 +112,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
     scrollToBottom,
     scrollToPrev,
     scrollToNext,
-  } = useAgentConversationScroll({ items });
+  } = useAgentConversationScroll({ blockCount: blocks.length });
   const hasConversationContent = blocks.length;
   const steeringBubble = steeringPending?.trim() ? (
     <SteeringPendingBubble text={steeringPending} />
@@ -166,14 +135,8 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
             {blocks.map((block, index) => {
               const isLast = index === blocks.length - 1;
               const isTailStreaming = isLast && isRunning;
-              const isAbandoned = editedIndex >= 0 && index > editedIndex;
-              const changedFiles = filesBlockIds.has(block.id)
-                ? turnFiles?.get(
-                    block.kind === "cycle"
-                      ? block.cycle.originMessageId
-                      : block.message.id,
-                  )
-                : undefined;
+              const isAbandoned = abandonedBranch.isAbandoned(index);
+              const changedFiles = projection.turnFilesByBlockId.get(block.id);
 
               const blockKey =
                 block.kind === "user"
@@ -199,7 +162,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                       message={block.message}
                       responseTurnNumber={
                         block.kind === "response"
-                          ? responseTargets.get(block.message.id)?.turnNumber
+                          ? block.commentTarget?.turnNumber
                           : undefined
                       }
                       responseComments={
