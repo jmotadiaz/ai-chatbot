@@ -29,14 +29,21 @@ export async function openNewSession(
   await page.locator("[aria-label='Toggle sidebar']").first().click();
   await expect(page.getByTestId("sidebar-container")).toHaveClass(/w-80/);
 
-  await page.getByTestId("agent-project-item").filter({ hasText: project }).click();
-  await page.getByTestId("agent-new-session").first().click();
+  const projectItem = page
+    .getByTestId("agent-project-item")
+    .filter({ hasText: project });
+  await projectItem.click();
+  await projectItem.getByTestId("agent-new-session").click();
 
   // First hit of `/agent/code/[project]/[sessionId]` compiles on demand: with
   // several journeys opening their first session at once, the cold compile of
   // that route alone has been measured at 8 s, so this waits for the route, not
   // for a fixed budget.
-  await page.waitForURL(/\/agent\/code\/ai-chatbot\/.+/, { timeout: 30000 });
+  await page.waitForURL(
+    (url) =>
+      decodeURIComponent(url.pathname).startsWith(`/agent/code/${project}/`),
+    { timeout: 30000 },
+  );
   await expect(page.locator("[data-testid='chat-container']")).toBeVisible();
 
   const sessionId = new URL(page.url()).pathname.split("/").pop() ?? "";

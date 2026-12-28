@@ -2,7 +2,7 @@
 
 **What to build:** cubrir con Playwright en el Test Environment el flujo completo de navegación con URL pura (carpetas, archivos, scopes, Atrás/Adelante, recarga de deep link y supervivencia de comentarios pendientes) y ejecutar la verificación completa del monorepo.
 
-- [ ] Nueva spec Playwright `packages/chatbot/tests/e2e/agent-code/file-browser-navigation.spec.ts`:
+- [x] Nueva spec Playwright `packages/chatbot/tests/e2e/agent-code/file-browser-navigation.spec.ts`:
       - Navegar desde el chat al File Browser (`/files`), entrar en una carpeta, abrir un archivo,
         cambiar de scope y volver atrás internamente verificando `page.url()` en cada paso.
       - Pulsar **Atrás** (`page.goBack()`) y **Adelante** (`page.goForward()`) del navegador y
@@ -12,7 +12,7 @@
       - Crear un comentario pendiente en un archivo, navegar por carpetas/archivos/Atrás/Adelante
         y volver al chat comprobando que el comentario sobrevive sin parpadeo ni pérdida y aparece
         en `PendingCommentsBar`.
-- [ ] Comprobación de invariantes de limpieza en `packages/chatbot`:
+- [x] Comprobación de invariantes de limpieza en `packages/chatbot`:
       - Cero referencias a `FileBrowserProvider`, `createFileBrowserStore`, `useFileBrowser`,
         `useFileBrowserIds`, `applyLocation`, `DeepLinkSync`.
       - Cero `MutationObserver` para anclar líneas de código en el Markdown del Coding Agent.
@@ -24,3 +24,10 @@
 **Blocked by:** 01, 03, 04, 05
 
 **Status:** ready-for-agent
+
+## Comments
+
+- E2E spec authored (`file-browser-navigation.spec.ts` + `openNewSession` helper made
+  project-aware for isolated fixture projects) and invariant checks run clean. The
+  `pnpm verify:full` checkbox stays unchecked on purpose: the orchestrator runs the full
+  serialized verification in the Test Environment after merging.
