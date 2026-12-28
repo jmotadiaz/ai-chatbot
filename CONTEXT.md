@@ -191,7 +191,7 @@ Chatbot code that connects the UI with the Coding Agent Worker. It is made up of
 _Avoid_: bridge or UI (bare), proxy
 
 **Coding Agent UI**:
-Part of the Coding Agent Client that renders and manages the state of Coding Agent Sessions in the Chat: hooks, session store, skill commands. The session store is the framework-free piece that owns the session stream, reconnect cursor, reconnection and pending queues behind a thin React adapter.
+Part of the Coding Agent Client that renders and manages the state of Coding Agent Sessions in the Chat: hooks, session store, skill commands. The session store is the framework-free piece that owns the session stream, reconnect cursor, reconnection and pending queues behind a thin React adapter. Transcripts are presented as conversation blocks projected in one pass by `TranscriptProjector`, pending comment drafts are held per session by `PendingCommentsStore`, and Markdown responses and file previews share the controlled `CommentableMarkdown` renderer.
 _Avoid_: agent components
 
 **Coding Agent Bridge**:
@@ -231,7 +231,7 @@ Promotion of a Pending Message so it is injected into the next request of the ac
 _Avoid_: followUp (earlier phase), interruption, cancellation
 
 **File Browser**:
-View of the Coding Agent UI that lists and previews the files of a Repository: tree, uncommitted changes and per-file diff, with line comments.
+View of the Coding Agent UI that lists and previews the files of a Repository: tree, uncommitted changes and per-file diff, with line comments. Its navigation — scope, folder and open file — is represented by its URL, so browser Back/Forward and shareable links reproduce the same view; pending comments are session-scoped drafts independent of navigation.
 _Avoid_: explorer, file explorer
 
 **File Reference**:

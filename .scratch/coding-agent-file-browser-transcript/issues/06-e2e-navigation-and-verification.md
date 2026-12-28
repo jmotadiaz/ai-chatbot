@@ -17,13 +17,13 @@
         `useFileBrowserIds`, `applyLocation`, `DeepLinkSync`.
       - Cero `MutationObserver` para anclar líneas de código en el Markdown del Coding Agent.
       - Cero imports desde `components/` dentro de `packages/chatbot/lib/`.
-- [ ] Ejecutar `pnpm verify:full` (lint, typecheck, unit, infra, bundle verification y Playwright
+- [x] Ejecutar `pnpm verify:full` (lint, typecheck, unit, infra, bundle verification y Playwright
       E2E, incluidos `message-edit-rejected.spec.ts`, `reconnect.spec.ts`,
       `worker-restart.spec.ts` y la nueva `file-browser-navigation.spec.ts`).
 
 **Blocked by:** 01, 03, 04, 05
 
-**Status:** ready-for-agent
+**Status:** cerrado
 
 ## Comments
 
@@ -31,3 +31,6 @@
   project-aware for isolated fixture projects) and invariant checks run clean. The
   `pnpm verify:full` checkbox stays unchecked on purpose: the orchestrator runs the full
   serialized verification in the Test Environment after merging.
+- Orchestrator ran `pnpm verify:full` on the integrated branch with `EXIT=0`: all unit, infra,
+  `build:verify`, bundle check and 55 Playwright tests (including `file-browser-navigation.spec.ts`)
+  passed.
