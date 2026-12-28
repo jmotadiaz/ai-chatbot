@@ -4,7 +4,7 @@ import * as React from "react";
 import { memo } from "react";
 import type { Message } from "@ag-ui/client";
 import { AgentResponse } from "./agent-response";
-import type { ResponsePendingComment } from "./file-browser/types";
+import type { ResponsePendingComment } from "@/lib/features/code/pending-comments/types";
 import { UserMessage } from "@/components/chat/user-message";
 import { contentToDisplay } from "@/lib/features/code/attachments";
 import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
@@ -12,19 +12,22 @@ import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 export interface AgentMessageProps {
   message: Message;
   responseTurnNumber?: number;
-  responseComments?: ResponsePendingComment[];
+  responseComments?: readonly ResponsePendingComment[];
   /** Message Edit: present only in the editable Coding Agent transcript. */
   onEditUserMessage?: (messageId: string) => void;
 }
 
 function responseCommentsEqual(
-  previous: ResponsePendingComment[] | undefined,
-  next: ResponsePendingComment[] | undefined,
+  previous: readonly ResponsePendingComment[] | undefined,
+  next: readonly ResponsePendingComment[] | undefined,
 ): boolean {
   if (previous === next) return true;
-  if (!previous || !next || previous.length !== next.length) return false;
-  return previous.every((comment, index) => {
-    const other = next[index];
+  const previousLength = previous?.length ?? 0;
+  const nextLength = next?.length ?? 0;
+  if (previousLength !== nextLength) return false;
+  if (previousLength === 0) return true;
+  return previous!.every((comment, index) => {
+    const other = next![index];
     return (
       comment.id === other?.id &&
       comment.messageId === other.messageId &&
@@ -98,7 +101,9 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
           <AgentResponse
             messageId={responseTurnNumber === undefined ? undefined : message.id}
             turnNumber={responseTurnNumber}
-            responseComments={responseComments}
+            responseComments={
+              responseComments as ResponsePendingComment[] | undefined
+            }
           >
             {text}
           </AgentResponse>

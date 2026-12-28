@@ -5,10 +5,7 @@ import { CodeXml } from "lucide-react";
 import { AgentMessage } from "./agent-message";
 import { ReActCycleView } from "./react-cycle";
 import { TurnFilesChanged } from "./turn-files-changed";
-import {
-  isResponseComment,
-  type PendingComment,
-} from "./file-browser/types";
+import type { ResponsePendingComment } from "@/lib/features/code/pending-comments/types";
 import { ChatNavigation } from "@/components/chat/navigation";
 import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
 import { DotsLoadingIcon } from "@/components/ui/icons";
@@ -39,8 +36,14 @@ export interface AgentConversationProps {
    * disappears in the same tick the real user message is delivered.
    */
   steeringPending?: string | null;
-  /** Supplied by the main session composer; subagent views stay read-only. */
-  pendingComments?: readonly PendingComment[];
+  /**
+   * Stable index from `PendingCommentsStore`; supplied by the main session
+   * composer, while subagent views stay read-only and pass nothing.
+   */
+  responseCommentsByMessageId?: ReadonlyMap<
+    string,
+    readonly ResponsePendingComment[]
+  >;
   /**
    * Message Edit (ADR 0015): id of the user Message being rewritten. It stays
    * rendered, and everything after it is dimmed — the Abandoned Branch the
@@ -89,7 +92,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   isRunning,
   status,
   steeringPending,
-  pendingComments,
+  responseCommentsByMessageId,
   editingMessageId,
   onEditUserMessage,
 }) => {
@@ -97,10 +100,6 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   const abandonedBranch = React.useMemo(
     () => selectAbandonedBranch(projection, editingMessageId),
     [projection, editingMessageId],
-  );
-  const responseComments = React.useMemo(
-    () => pendingComments?.filter(isResponseComment),
-    [pendingComments],
   );
   const {
     scrollContainerRef,
@@ -167,9 +166,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                       }
                       responseComments={
                         block.kind === "response"
-                          ? responseComments?.filter(
-                              (comment) => comment.messageId === block.message.id,
-                            )
+                          ? responseCommentsByMessageId?.get(block.message.id)
                           : undefined
                       }
                       onEditUserMessage={onEditUserMessage}

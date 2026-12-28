@@ -2,7 +2,7 @@
 
 import { CodingAgentMarkdownAnchor } from "./coding-agent-markdown-anchor";
 import { CommentableAgentResponse } from "./commentable-agent-response";
-import type { ResponsePendingComment } from "./file-browser/types";
+import type { ResponsePendingComment } from "@/lib/features/code/pending-comments/types";
 import { Response } from "@/components/chat/response";
 
 const COMPONENTS = { a: CodingAgentMarkdownAnchor };
