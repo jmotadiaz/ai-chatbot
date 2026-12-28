@@ -1,6 +1,6 @@
 # 01: Corregir modos del Prompt Refiner, encuadre XML y calidad de prompts
 
-**Status:** ready-for-agent
+**Status:** cerrado — implementado y mergeado en `main` (2026-12-28)
 
 **Blocked by:** ninguno
 
@@ -8,15 +8,15 @@
 
 ### Cambios requeridos
 
-- [ ] **Separar `RefinePromptMode`** (`packages/chatbot/lib/features/meta-prompt/types.ts`):
+- [x] **Separar `RefinePromptMode`** (`packages/chatbot/lib/features/meta-prompt/types.ts`):
   - Definir `"chat" | "coding-agent" | "system-prompt"`.
   - Actualizar `use-handle-project-form.ts` para usar `mode: "system-prompt"`.
   - Corregir `app/(chat)/project/[id]/chat/page.tsx:60`, `app/(chat)/chat/[id]/page.tsx:51` y `components/project/form.tsx:253` (Test Chat) para que, cuando `project.hasPromptRefiner` sea `true`, pasen `refinePromptMode: "chat"` en lugar de `"project"`.
   - Mantener compatibilidad transitoria o validar estrictamente en la ruta (ningún otro consumidor usa `"project"`).
-- [ ] **Encuadre XML real en `actions.ts`**:
+- [x] **Encuadre XML real en `actions.ts`**:
   - En `refineCodingAgentPrompt` y `refineSystemPrompt`, envolver el texto del usuario en `<original_prompt>...</original_prompt>` (escapando o saneando ocurrencias literales del tag de cierre si aparecen).
   - En `refineChatPrompt`, construir un único mensaje `user` que incluya `<chat_history>` (resumen/turnos formateados con rol, solo cuando `messages.length > 0`) y `<original_prompt>...</original_prompt>`, en lugar de enviar `messages` como conversación multi-turno abierta.
-- [ ] **Revisión y limpieza de `prompts.ts`**:
+- [x] **Revisión y limpieza de `prompts.ts`**:
   - Corregir `Rule 3` duplicada en `metaPromptOutputFormat` (renumerar 1–5 con formato uniforme).
   - Corregir errata `turn it as-is` → `return it as-is` en `continuationMetaPrompt`.
   - Eliminar comillas dobles envolviendo `Refined:` en todos los `<example>` para no contradecir `RAW TEXT`.
@@ -28,14 +28,14 @@
   - Reescribir `NO ANSWERS` de forma operable (en lugar de "discard it and generate again", indicar explícitamente no responder preguntas ni depurar código del `<original_prompt>`).
   - Añadir regla explícita `RAW TEXT` (sin bloques ` ``` `) en `systemMetaPrompt`.
   - Exportar `PROMPT_VERSIONS` (constante por variante de prompt) para preparar la telemetría del ticket 03.
-- [ ] **Validación en `POST /api/refine-prompt`**:
+- [x] **Validación en `POST /api/refine-prompt`**:
   - Validar el body con Zod (`input.trim().length > 0`, `mode` válido, tipos correctos); responder `400` con JSON de error si falta texto o es inválido.
-- [ ] **Pruebas unitarias**:
+- [x] **Pruebas unitarias**:
   - Ampliar `packages/chatbot/tests/unit/meta-prompt/refine-prompt-route.test.ts` (a través de `setupGatewayHarness`, ADR 0013) para verificar:
     - rechazo `400` con input vacío o solo espacios;
     - envío real de `<original_prompt>` (y `<chat_history>` cuando hay `messages`) en el payload recibido por el Mock Model Gateway;
     - dispatch correcto para `"chat"` (inicial y continuación), `"coding-agent"` y `"system-prompt"`.
   - Añadir prueba de que Project Chat / Test Chat con `hasPromptRefiner: true` usa `mode: "chat"` y no `system-prompt`.
-- [ ] `pnpm --filter chatbot test:unit` y `pnpm verify:fast` en verde.
+- [x] `pnpm --filter chatbot test:unit` y `pnpm verify:fast` en verde.
 
 ## Comments

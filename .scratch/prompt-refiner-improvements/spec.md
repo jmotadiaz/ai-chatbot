@@ -2,6 +2,8 @@
 
 **Status:** borrador — pendiente de revisión y cierre de decisiones (D1–D3) por el operador (2026-12-16)
 
+**Nota (2026-12-28):** los tickets 01 y 02 están implementados y mergeados en `main` (secuenciados por la decisión D5 de `.scratch/coding-agent-session-store/spec.md`); los tickets 03–05 siguen en `needs-triage`.
+
 Origen: auditoría del feature de Prompt Refiner (`packages/chatbot/lib/features/meta-prompt/`) y revisión de trazas/logs de producción y desarrollo realizada el 2026-12-16.
 
 ## Problem Statement

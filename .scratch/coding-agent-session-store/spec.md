@@ -1,6 +1,6 @@
 # Spec: Store de sesión headless del Coding Agent Client y composer compartido
 
-**Status:** aprobada — lista para implementar (decisiones D1–D5 cerradas el 2026-12-21)
+**Status:** implementada — tickets 01–05 y correcciones de code-review mergeados en `main` (2026-12-28, ADR 0020 aceptado); `pnpm verify:full` verde sobre el árbol integrado
 
 Origen: candidato 1 ("Sólido · Coding Agent UI") del architecture review
 `architecture-review-es` (2026-11-19): extraer un store de sesión headless y un único módulo de
