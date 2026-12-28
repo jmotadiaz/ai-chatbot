@@ -1,59 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowUp, Pencil, X } from "lucide-react";
-import type { Message } from "@ag-ui/client";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
-import { CodingAgentComposer } from "./coding-agent-composer";
-import { ReasoningControl } from "./reasoning-control";
-import { PendingCommentsBar } from "./comments/pending-comments-bar";
+import {
+  AgentCodeChatComposer,
+  type EditMessageRequest,
+} from "./agent-code-chat-composer";
 import { usePendingComments } from "./comments/pending-comments-provider";
-import { serializeComments } from "@/lib/features/code/pending-comments/serialize-comments";
-import { ChatControl } from "@/components/chat/control";
-import { AttachmentsControl } from "@/components/chat/attachments/control";
 import { useCodingAgent } from "@/lib/features/code/hooks/use-coding-agent";
 import type { SessionSnapshot } from "@/lib/features/code/types";
 import {
   IDLE_SESSION_CAPABILITIES,
   type SessionCapabilities,
 } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
-import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
-import type { RefinePromptMessage } from "@/lib/features/meta-prompt/types";
-import { prependSkillCommands, parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
-import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";
-import { selectAbandonedBranch } from "@/lib/features/code/transcript-projector";
-import { handleLocalFileUpload } from "@/lib/features/attachment/utils";
-import type { FilePart } from "@/lib/features/attachment/types";
-import {
-  firstQueueText,
-  midTurnBlockReason,
-  pendingQueuesOf,
-} from "@/lib/features/code/pending-queues";
-import {
-  buildUserContent,
-  CODE_AGENT_SUPPORTED_FILES,
-  contentToDisplay,
-  MAX_IMAGE_BYTES,
-  MAX_TEXT_FILE_BYTES,
-  MAX_TOTAL_ATTACHMENT_BYTES,
-  totalAttachmentBytes,
-} from "@/lib/features/code/attachments";
-
-const MAX_REFINE_HISTORY_MESSAGES = 10;
-
-const toRefineHistory = (messages: Message[]): RefinePromptMessage[] =>
-  messages
-    .filter((message) => message.role === "user" || message.role === "assistant")
-    .map((message) => {
-      const { text } = contentToDisplay(message.content);
-      return {
-        role: message.role,
-        parts: text.trim() ? [{ type: "text", text }] : [],
-      };
-    })
-    .filter((message) => (message.parts ?? []).length > 0)
-    .slice(-MAX_REFINE_HISTORY_MESSAGES);
+import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
+import { contentToDisplay } from "@/lib/features/code/attachments";
+import { firstQueueText, pendingQueuesOf } from "@/lib/features/code/pending-queues";
 
 export interface AgentCodeChatProps {
   project: string;
@@ -84,24 +47,19 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   capabilities = IDLE_SESSION_CAPABILITIES,
   onTurnRunningChange,
 }) => {
-  const [input, setInput] = useState("");
-  const [files, setFiles] = useState<FilePart[]>([]);
-  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   /**
    * Message Edit (ADR 0015): id of the user Message loaded into the composer.
    * The rewind only happens on submit; cancelling restores the parked draft.
+   * The draft itself lives in `AgentCodeChatComposer`; this parent only keeps
+   * the transcript-facing edit state and the one-shot load request.
    */
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  /** Text loaded by the edit, to tell an untouched edit from a retyped one. */
-  const [editBaseline, setEditBaseline] = useState("");
-  const [parkedDraft, setParkedDraft] = useState<{
-    input: string;
-    files: FilePart[];
-    selectedSkills: string[];
-  } | null>(null);
-  const thinking = modelThinking.get(modelId);
-  const { level: thinkingLevel, setLevel: setThinkingLevel } = capabilities;
+  const [editRequest, setEditRequest] = useState<EditMessageRequest | null>(
+    null,
+  );
+  const editRequestNonceRef = useRef(0);
+
+  const { level: thinkingLevel } = capabilities;
   const {
     messages,
     projection,
@@ -146,69 +104,59 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   // turn-scoped config and non-text sources, which only apply next turn.
   const hasPending = steeringPending !== null || waitingMessageText !== null;
 
-  const handleCancel = async () => {
-    const draft = await cancel().catch(() => null);
-    // Abort drains the queue worker-side; the text survives as an editable
-    // draft, never auto-reenqueued and never executed.
-    if (draft) setInput(draft);
-  };
+  const { byMessageId } = usePendingComments();
+
+  const editContextRef = useRef({
+    isRunning,
+    hasPending,
+    isLoading,
+    messages,
+    editingMessageId,
+  });
+  useEffect(() => {
+    editContextRef.current = {
+      isRunning,
+      hasPending,
+      isLoading,
+      messages,
+      editingMessageId,
+    };
+  });
 
   // Message Edit (ADR 0015). The transcript is the source of the text, so a
   // failed submit loses nothing: the Message is still there to pick up again.
-  const { discardedMessageCount: discardedCount } = selectAbandonedBranch(
-    projection,
-    editingMessageId,
-  );
-
-  const handleEditMessage = (messageId: string) => {
+  // Stable across draft keystrokes: it never reads the composer state.
+  const handleEditMessage = useCallback((messageId: string) => {
     // Only an idle session can rewind: the composer is locked while a Turn or
     // a queue is armed, and the worker refuses to branch mid-turn.
-    if (isRunning || hasPending || isLoading) return;
-    const target = messages.find((message) => message.id === messageId);
+    const current = editContextRef.current;
+    if (current.isRunning || current.hasPending || current.isLoading) return;
+    const target = current.messages.find(
+      (message) => message.id === messageId,
+    );
     if (!target) return;
     const { text } = contentToDisplay(target.content);
     const parsed = parseLeadingSkillCommands(text);
-    // The current draft is parked, never discarded: cancelling the edit puts
-    // it back exactly as it was.
-    if (!editingMessageId) {
-      setParkedDraft({ input, files, selectedSkills });
-    }
+    const parkCurrentDraft = current.editingMessageId === null;
     setEditingMessageId(messageId);
-    setInput(parsed.text);
-    setEditBaseline(parsed.text);
-    setSelectedSkills(parsed.skills);
-    // Attachments are not restored: Pi's images were already consumed by the
-    // model, so a Message Edit brings back the text and the skill chips only.
-    setFiles([]);
-    setAttachmentError(null);
-  };
+    setEditRequest({
+      messageId,
+      text: parsed.text,
+      skills: parsed.skills,
+      nonce: ++editRequestNonceRef.current,
+      parkCurrentDraft,
+    });
+  }, []);
 
-  const handleCancelEdit = () => {
+  const handleEditEnd = useCallback(() => {
     setEditingMessageId(null);
-    // Text typed while the edit was open wins: cancelling must never discard
-    // what the user has just written. The parked draft only comes back when
-    // the composer still holds the untouched edited text.
-    const untouched = input === editBaseline;
-    if (untouched && parkedDraft) {
-      setInput(parkedDraft.input);
-      setFiles(parkedDraft.files);
-      setSelectedSkills(parkedDraft.selectedSkills);
-    } else if (untouched) {
-      setInput("");
-      setSelectedSkills([]);
-    }
-    setParkedDraft(null);
-  };
+    setEditRequest(null);
+  }, []);
 
-  // Escape closes the edit the same way the banner button does.
-  useEffect(() => {
-    if (!editingMessageId) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") handleCancelEdit();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  const handleEditRestore = useCallback((messageId: string) => {
+    setEditingMessageId(messageId);
+    setEditRequest(null);
+  }, []);
 
   // The edited Message can vanish from the transcript when a snapshot replaces
   // the list (a rejected rewind re-syncs it from the worker): drop the edit
@@ -216,190 +164,13 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   useEffect(() => {
     if (!editingMessageId) return;
     if (!messages.some((message) => message.id === editingMessageId)) {
-      setEditingMessageId(null);
-      setParkedDraft(null);
+      handleEditEnd();
     }
-  }, [editingMessageId, messages]);
+  }, [editingMessageId, messages, handleEditEnd]);
 
   useEffect(() => {
     onTurnRunningChange?.(isRunning);
   }, [isRunning, onTurnRunningChange]);
-
-  const { comments: pendingComments, clear: clearComments } =
-    usePendingComments();
-
-  const refineHistory = useMemo(() => toRefineHistory(messages), [messages]);
-
-  const { isLoadingRefinedPrompt, refinePrompt, undo, hasPreviousMessage } =
-    usePromptRefiner({
-      input,
-      setInput,
-      messages: refineHistory,
-      mode: "coding-agent",
-      status: isRunning ? "submitted" : undefined,
-    });
-
-  const uploadOptions = {
-    maxImageBytes: MAX_IMAGE_BYTES,
-    maxTextFileBytes: MAX_TEXT_FILE_BYTES,
-    onError: setAttachmentError,
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    void handleLocalFileUpload(setFiles, e.target.files, uploadOptions);
-    e.target.value = "";
-  };
-
-  const onPasteFiles = (fileList: FileList) => {
-    void handleLocalFileUpload(setFiles, fileList, uploadOptions);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const orphanedComment = findOrphanedResponseComment(
-      projection,
-      pendingComments,
-    );
-    if (orphanedComment) {
-      setAttachmentError(
-        `Response ${orphanedComment.turnNumber} is no longer available. Remove its orphaned comment before sending.`,
-      );
-      return;
-    }
-    const message = prependSkillCommands(
-      serializeComments(input, pendingComments),
-      selectedSkills,
-    );
-    if (!message && files.length === 0) return;
-    if (totalAttachmentBytes(files) > MAX_TOTAL_ATTACHMENT_BYTES) {
-      setAttachmentError(
-        `Attachments are too large (max ${Math.round(MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024))}MB total)`,
-      );
-      return;
-    }
-    setAttachmentError(null);
-    // Message Edit (ADR 0015): everything after the edited Message is the
-    // Abandoned Branch — the run's snapshot confirms it, the hook truncates
-    // optimistically first. The composer clears before the await because
-    // `sendMessage` only resolves when the Turn ends.
-    const branchFromMessageId = editingMessageId ?? undefined;
-    // Held to put the composer back if the run never reached the worker: a
-    // refusal before the stream exists is only known after the await.
-    const submitted = {
-      content: buildUserContent(message, files),
-      draft: { input, files, skills: selectedSkills },
-    };
-    if (isRunning) {
-      // Mid-turn sends never open a run, and non-text selections never
-      // travel with queue operations (plain text v1): an armed skill,
-      // file comment or attachment is a precise visible error with the
-      // draft preserved — no worker call that would reject late (US8).
-      // Text-level commands stay in the text and are rejected worker-side
-      // with its own precise message, surfaced verbatim in the banner.
-      const blocked = midTurnBlockReason({
-        skillCount: selectedSkills.length,
-        commentCount: pendingComments.length,
-        fileCount: files.length,
-      });
-      if (blocked) {
-        setAttachmentError(blocked);
-        return;
-      }
-      // The hook routes plain text through the follow-up queue and reports
-      // whether the worker accepted it. Only clear the composer on
-      // acceptance — a worker blip keeps the draft (error in the banner,
-      // text preserved) instead of losing it. The follow-up button
-      // (handleFollowUp) already works this way.
-      const accepted = await sendMessage(submitted.content);
-      if (accepted !== false) {
-        setInput("");
-        setFiles([]);
-        setSelectedSkills([]);
-        clearComments();
-      }
-      return;
-    }
-    setInput("");
-    setFiles([]);
-    setSelectedSkills([]);
-    clearComments();
-    setEditingMessageId(null);
-    setParkedDraft(null);
-    const accepted = await sendMessage(submitted.content, { branchFromMessageId });
-    if (branchFromMessageId && accepted === false) {
-      // The worker refused the rewind before any stream existed (a session it
-      // is still running, ADR 0016 §2). The hook has already put the transcript
-      // back, so the edit returns to the composer exactly as it was submitted —
-      // the banner explains why, and the user retries or cancels instead of
-      // retyping the message that is still on screen.
-      setInput(submitted.draft.input);
-      setSelectedSkills(submitted.draft.skills);
-      setFiles(submitted.draft.files);
-      setEditingMessageId(branchFromMessageId);
-      setParkedDraft(null);
-    }
-  };
-
-  const handleFollowUp = async () => {
-    const text = input.trim();
-    if (!text || !isRunning) return;
-    // Same guard as submit: armed skills/comments/files are a visible
-    // error, never a silent enqueue of the bare text (US8).
-    const blocked = midTurnBlockReason({
-      skillCount: selectedSkills.length,
-      commentCount: pendingComments.length,
-      fileCount: files.length,
-    });
-    if (blocked) {
-      setAttachmentError(blocked);
-      return;
-    }
-    try {
-      await enqueueFollowUp(text);
-      // Only clear on success: a network blip keeps the text as a draft
-      // and the hook surfaces the error in the banner above.
-      setInput("");
-    } catch {
-      // Error already stored in hook state; preserve the draft.
-    }
-  };
-
-  const handleEditPending = async () => {
-    const text = waitingMessageText;
-    if (!text) return;
-    try {
-      // The chip only ever shows the queued follow-up message, and with one
-      // pending message at a time that is the only armed queue.
-      await clearQueue();
-      // Back to the textarea as a draft, never auto-reenqueued: the user
-      // confirms with one more explicit send.
-      setInput(text);
-    } catch {
-      // Error already stored in hook state; the chip stays armed.
-    }
-  };
-
-  const handleDiscardPending = async () => {
-    try {
-      await clearQueue();
-    } catch {
-      // Error already stored in hook state; the chip stays armed.
-    }
-  };
-
-  const handlePromotePending = async () => {
-    const text = waitingMessageText;
-    if (!text) return;
-    try {
-      await promoteToSteering(text);
-    } catch {
-      // Error already stored in hook state; the chip stays armed.
-    }
-  };
-
-  // No model yet means the session's model is still being fetched from the
-  // worker (picker shows a skeleton): sending must wait for it too.
-  const inputIsLoading = isRunning || isLoading || !modelId;
 
   return (
     <div
@@ -412,141 +183,33 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
         isRunning={isRunning}
         status={status}
         steeringPending={steeringPending}
-        pendingComments={pendingComments}
+        responseCommentsByMessageId={byMessageId}
         editingMessageId={editingMessageId}
         onEditUserMessage={
           isRunning || isLoading || hasPending ? undefined : handleEditMessage
         }
       />
-      {(error || attachmentError) && (
-        <div role="alert" className="text-xs text-red-600 px-4 py-1">
-          {error || attachmentError}
-        </div>
-      )}
-      <CodingAgentComposer
+      <AgentCodeChatComposer
         sessionId={sessionId}
-        formClassName="bg-(--background) w-full max-w-5xl mx-auto pb-4 px-4 relative"
-        draft={{
-          input,
-          setInput,
-          selectedSkills,
-          setSelectedSkills,
-          disabled: hasPending,
-          skillsDisabled: isRunning,
-        }}
+        modelId={modelId}
+        modelThinking={modelThinking}
         capabilities={capabilities}
-        refiner={{
-          isLoading: isLoadingRefinedPrompt,
-          hasPreviousMessage,
-          onRefine: refinePrompt,
-          onUndo: undo,
-        }}
-        submit={{
-          onSubmit: handleSubmit,
-          isLoading: inputIsLoading,
-          disabled: hasPending,
-          hasContent: pendingComments.length > 0,
-          onCancel: isRunning ? () => void handleCancel() : undefined,
-        }}
-        attachments={{ files, setFiles, onPasteFiles }}
-        leadingControls={
-          <>
-            <ReasoningControl
-              level={thinkingLevel}
-              levels={thinking?.levels ?? []}
-              onSelect={setThinkingLevel}
-              disabled={isRunning}
-            />
-            <AttachmentsControl
-              handleFileChange={handleFileChange}
-              supportedFiles={CODE_AGENT_SUPPORTED_FILES}
-              disabled={isRunning}
-            />
-          </>
-        }
-        secondaryAction={
-          isRunning ? (
-            <ChatControl
-              Icon={ArrowUp}
-              onClick={handleFollowUp}
-              aria-label="Queue follow-up"
-              disabled={!input.trim() || hasPending}
-            />
-          ) : undefined
-        }
-        header={
-          <>
-            <PendingCommentsBar disabled={isRunning} />
-            {editingMessageId && (
-              <div
-                data-testid="edit-message-banner"
-                className="mb-2 flex w-full min-w-0 items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
-              >
-                <Pencil className="h-3.5 w-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">
-                  {"Editing message · "}
-                  {discardedCount > 0
-                    ? `${discardedCount} later message${discardedCount === 1 ? "" : "s"} will be discarded on send`
-                    : "the session continues from here"}
-                  {" · file changes already applied are not reverted"}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Cancel edit"
-                  title="Cancel edit (keeps your draft)"
-                  onClick={handleCancelEdit}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-            {waitingMessageText && (
-              <div className="mb-2 flex w-full min-w-0 items-center gap-2" data-testid="followup-chip">
-                {/* The chip owns the pending follow-up actions (edit/discard/
-                    promote) and keeps that message editable until it is sent;
-                    an already-sent steering is shown as a bubble in the
-                    conversation instead. */}
-                <span
-                  aria-label="Pending follow-up"
-                  title={waitingMessageText}
-                  className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300"
-                >
-                  <span className="min-w-0 flex-1 truncate">{waitingMessageText}</span>
-                </span>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Edit pending follow-up"
-                    title="Edit (back to textarea)"
-                    onClick={() => void handleEditPending()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Discard pending follow-up"
-                    title="Discard (never executes)"
-                    onClick={() => void handleDiscardPending()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Promote to steering"
-                    title="Send now as steering (next request)"
-                    onClick={() => void handlePromotePending()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        }
+        messages={messages}
+        projection={projection}
+        isRunning={isRunning}
+        isLoading={isLoading}
+        error={error}
+        hasPending={hasPending}
+        waitingMessageText={waitingMessageText}
+        editingMessageId={editingMessageId}
+        editRequest={editRequest}
+        sendMessage={sendMessage}
+        enqueueFollowUp={enqueueFollowUp}
+        clearQueue={clearQueue}
+        promoteToSteering={promoteToSteering}
+        cancel={cancel}
+        onEditEnd={handleEditEnd}
+        onEditRestore={handleEditRestore}
       />
     </div>
   );
