@@ -2,13 +2,13 @@
 
 **What to build:** sustituir las dos implementaciones divergentes de Markdown comentable (`MarkdownPreview` con `marked.lexer` + N `<Response>`, y `CommentableAgentResponse` con `MutationObserver` sobre DOM de Streamdown) por un único módulo presentacional estrictamente controlado `CommentableMarkdown` (D5, D6).
 
-- [ ] Helpers puros de segmentación en `lib/features/code/markdown-comment-blocks.ts`:
+- [x] Helpers puros de segmentación en `lib/features/code/markdown-comment-blocks.ts`:
       - Segmentación 1:1 con `parseMarkdownIntoBlocks` de Streamdown calculando offsets de línea en
         una sola pasada O(n) sobre `content`.
       - `codeRange`, `classifyBlock`, `isHeadingSource` (unificando las copias actuales de
         `markdown-preview.tsx` y `commentable-agent-response.tsx`), respetando fences `mermaid`,
         fences cerrados/sin cerrar y headings ATX/Setext.
-- [ ] Componente presentacional controlado `components/code/commentable-markdown.tsx`:
+- [x] Componente presentacional controlado `components/code/commentable-markdown.tsx`:
       - Interfaz estrecha y agnóstica del dominio de comentarios (sin `PendingCommentsStore`, sin
         `CommentComposer`, sin portales): `content`, `commentedStartLines: ReadonlySet<number>`,
         `selectedLine: number | null`, `onSelectRange(range, anchorEl, align?)`,
@@ -27,7 +27,7 @@
         - cada línea como elemento React con `data-line-number={sourceLine}` y handlers
           declarativos, mostrando u ocultando el gutter numérico según `showCodeLineNumbers`.
         - Cero `MutationObserver` y cero `querySelectorAll` sobre `pre[data-streamdown=...]`.
-- [ ] Integración en las dos superficies y limpieza:
+- [x] Integración en las dos superficies y limpieza:
       - `CodeViewFrame`: mantiene **un único** estado `selectedRange` (`LineRange`) y **un único**
         `<CommentComposer>` para Raw, Diff y Preview; monta `CommentableMarkdown` con
         `showCodeLineNumbers={true}` y preserva `existing.id` al guardar (compatibilidad D6 con
@@ -37,7 +37,7 @@
         a `usePendingComments()` (preservando `existing.id`).
       - Eliminar `commentable-agent-response.tsx`, `line-comments.tsx` y `markdown-preview.tsx`
         (comprobando que `marked` ya no se usa para segmentar bloques comentables).
-- [ ] Tests:
+- [x] Tests:
       - Nuevo `markdown-comment-blocks.test.ts` (node): bloques con líneas en blanco, headings
         ATX/Setext, listas, tablas, fences cerrados/sin cerrar y `mermaid`.
       - Tests de componente de `CommentableMarkdown` (fusionando `markdown-preview-comments.test.tsx`,
@@ -51,4 +51,4 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** cerrado

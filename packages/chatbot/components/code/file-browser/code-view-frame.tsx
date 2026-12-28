@@ -15,9 +15,14 @@ import type { ThemedToken } from "shiki";
 import { MarkdownToSessionModal } from "../markdown-to-session-modal";
 import { CodeViewLine } from "./code-view-line";
 import { FileBrowserEmptyState } from "./empty-states";
-import { MarkdownPreview } from "./markdown-preview";
 import { CommentComposer, type CommentPopupAlign } from "./comment-composer";
-import type { DiffLineKind, FileBrowserScope, PendingComment } from "./types";
+import type {
+  DiffLineKind,
+  FileBrowserScope,
+  LineRange,
+  PendingComment,
+} from "./types";
+import { CommentableMarkdown } from "@/components/code/commentable-markdown";
 import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
 import { cn } from "@/lib/utils/helpers";
 import { Button } from "@/components/ui/button";
@@ -72,11 +77,12 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
 
   const [selectedAnchor, setSelectedAnchor] = useState<{
-    line: number;
+    range: LineRange;
     anchorEl: HTMLElement | null;
     align: CommentPopupAlign;
   } | null>(null);
-  const selectedLine = selectedAnchor?.line ?? null;
+  const selectedRange = selectedAnchor?.range ?? null;
+  const selectedLine = selectedRange?.start ?? null;
   const [viewMode, setViewMode] = useState<ViewMode>(
     isMarkdownPath(path) ? "rendered" : "raw",
   );
@@ -125,46 +131,70 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
     return map;
   }, [load]);
 
+  const commentedStartLines = useMemo(
+    () => new Set(commentsByLine.keys()),
+    [commentsByLine],
+  );
+
   const existingComment =
     selectedLine !== null ? commentsByLine.get(selectedLine) : undefined;
 
   const sourceTextFor = (
-    lineNumber: number,
+    range: LineRange,
     comment?: PendingComment,
   ): string => {
-    if (comment) return comment.lineText;
+    if (
+      comment &&
+      comment.startLine === range.start &&
+      comment.endLine === range.end
+    ) {
+      return comment.lineText;
+    }
     if (load.status !== "ready") return "";
-    return (
-      load.sourceContent?.split("\n")[lineNumber - 1] ??
-      load.lines.find((line) => line.newLineNumber === lineNumber)?.content ??
-      ""
-    );
+    if (load.sourceContent !== undefined) {
+      return load.sourceContent
+        .split("\n")
+        .slice(range.start - 1, range.end)
+        .join("\n");
+    }
+    return load.lines
+      .filter(
+        (line) =>
+          line.newLineNumber !== null &&
+          line.newLineNumber >= range.start &&
+          line.newLineNumber <= range.end,
+      )
+      .map((line) => line.content)
+      .join("\n");
   };
 
   const saveComment = (text: string) => {
-    if (selectedLine === null || load.status !== "ready") return;
+    if (!selectedAnchor || load.status !== "ready") return;
+    const { range } = selectedAnchor;
     upsert({
       id: existingComment?.id ?? crypto.randomUUID(),
       file: path,
-      startLine: selectedLine,
-      endLine: selectedLine,
-      lineText: sourceTextFor(selectedLine, existingComment),
+      startLine: range.start,
+      endLine: range.end,
+      lineText: sourceTextFor(range, existingComment),
       text,
       createdAt: existingComment?.createdAt ?? Date.now(),
     });
     setSelectedAnchor(null);
   };
 
-  const handleSelectLine = useCallback(
+  const handleSelectRange = useCallback(
     (
-      line: number,
-      anchorEl?: HTMLElement | null,
+      range: LineRange,
+      anchorEl: HTMLElement | null,
       align: CommentPopupAlign = "bottom-right",
     ) =>
       setSelectedAnchor((current) =>
-        current?.line === line
+        current &&
+        current.range.start === range.start &&
+        current.range.end === range.end
           ? null
-          : { line, anchorEl: anchorEl ?? null, align },
+          : { range, anchorEl, align },
       ),
     [],
   );
@@ -185,16 +215,18 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
 
   const renderCommentComposer = () => {
     if (!selectedAnchor) return null;
-    const comment = commentsByLine.get(selectedAnchor.line);
+    const { range } = selectedAnchor;
+    const comment = commentsByLine.get(range.start);
     return (
       <CommentComposer
-        key={selectedAnchor.line}
-        lineNumber={selectedAnchor.line}
+        key={`${range.start}-${range.end}`}
+        lineNumber={range.start}
+        endLine={range.end}
         existing={comment}
         contextLabel={
           viewMode === "rendered" ? "Markdown preview" : "Source view"
         }
-        sourceText={sourceTextFor(selectedAnchor.line, comment)}
+        sourceText={sourceTextFor(range, comment)}
         anchorEl={selectedAnchor.anchorEl}
         align={selectedAnchor.align}
         onSave={saveComment}
@@ -368,13 +400,15 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
               className={cn("h-full overflow-auto overscroll-contain py-2")}
             >
               {canRenderMarkdown && viewMode === "rendered" ? (
-                <MarkdownPreview
+                <CommentableMarkdown
                   content={load.sourceContent ?? ""}
-                  commentsByLine={commentsByLine}
+                  commentedStartLines={commentedStartLines}
                   selectedLine={selectedLine}
-                  onSelectLine={handleSelectLine}
+                  onSelectRange={handleSelectRange}
+                  showCodeLineNumbers
+                  noteLinkBasePath={path}
                   tokensByLine={tokensByLine}
-                  containerPath={path}
+                  className="mx-auto w-full max-w-4xl space-y-3 px-6 py-5"
                 />
               ) : (
                 load.lines.map((line) => {
@@ -395,7 +429,11 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                         }
                         isSelected={selectedLine === lineNumber}
                         onSelect={(selected, anchorEl) =>
-                          handleSelectLine(selected, anchorEl, "bottom-right")
+                          handleSelectRange(
+                            { start: selected, end: selected },
+                            anchorEl ?? null,
+                            "bottom-right",
+                          )
                         }
                       />
                     </div>
