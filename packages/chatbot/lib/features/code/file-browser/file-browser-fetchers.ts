@@ -2,7 +2,7 @@ import type {
   ChangesResult,
   FileContentResult,
   FileEntry,
-} from "@/components/code/file-browser/types";
+} from "./types";
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);

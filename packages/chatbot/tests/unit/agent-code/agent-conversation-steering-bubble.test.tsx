@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { beforeEach, describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import type { Message } from "@ag-ui/client";
@@ -20,25 +20,39 @@ vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
 const { AgentConversation } = await import(
   "@/components/code/agent-conversation"
 );
-const { FileBrowserProvider } = await import(
-  "@/components/code/file-browser/file-browser-provider"
+const { PendingCommentsProvider } = await import(
+  "@/components/code/comments/pending-comments-provider"
+);
+const { CodingAgentSessionIdsProvider } = await import(
+  "@/components/code/session-ids-context"
 );
 const { projectTranscript } = await import(
   "@/lib/features/code/transcript-projector"
 );
 
-afterEach(cleanup);
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 const renderConversation = (
   props: Partial<React.ComponentProps<typeof AgentConversation>> = {},
 ) =>
   render(
-    <AgentConversation
-      projection={projectTranscript({ messages: [], isRunning: false })}
-      isRunning={false}
-      status={{ kind: "idle" } as unknown as AgentStatus}
-      {...props}
-    />,
+    <CodingAgentSessionIdsProvider project="demo" sessionId="s1">
+      <PendingCommentsProvider sessionId="s1">
+        <AgentConversation
+          projection={projectTranscript({ messages: [], isRunning: false })}
+          isRunning={false}
+          status={{ kind: "idle" } as unknown as AgentStatus}
+          {...props}
+        />
+      </PendingCommentsProvider>
+    </CodingAgentSessionIdsProvider>,
   );
 
 describe("AgentConversation steering bubble", () => {
@@ -183,13 +197,15 @@ describe("AgentConversation turnFiles anchoring", () => {
       isRunning: false,
     });
     const { container } = render(
-      <FileBrowserProvider project="demo" sessionId="s1">
-        <AgentConversation
-          projection={projection}
-          isRunning={false}
-          status={{ kind: "idle" } as unknown as AgentStatus}
-        />
-      </FileBrowserProvider>,
+      <CodingAgentSessionIdsProvider project="demo" sessionId="s1">
+        <PendingCommentsProvider sessionId="s1">
+          <AgentConversation
+            projection={projection}
+            isRunning={false}
+            status={{ kind: "idle" } as unknown as AgentStatus}
+          />
+        </PendingCommentsProvider>
+      </CodingAgentSessionIdsProvider>,
     );
 
     expect(container.textContent).toContain("src/thought-only.ts");

@@ -1,12 +1,13 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { AgentResponse } from "@/components/code/agent-response";
-import { isResponseComment } from "@/components/code/file-browser/types";
+import { isResponseComment } from "@/lib/features/code/pending-comments/types";
 import {
-  FileBrowserProvider,
-  useFileBrowser,
-} from "@/components/code/file-browser/file-browser-provider";
+  PendingCommentsProvider,
+  usePendingComments,
+} from "@/components/code/comments/pending-comments-provider";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -21,6 +22,10 @@ class InertIntersectionObserver {
   }
 }
 
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
@@ -28,8 +33,8 @@ afterEach(() => {
 });
 
 const ConnectedResponse: React.FC<{ content: string }> = ({ content }) => {
-  const { state } = useFileBrowser();
-  const responseComments = state.pendingComments.filter(isResponseComment);
+  const { comments } = usePendingComments();
+  const responseComments = comments.filter(isResponseComment);
   return (
     <AgentResponse
       messageId="a-1"
@@ -42,10 +47,10 @@ const ConnectedResponse: React.FC<{ content: string }> = ({ content }) => {
 };
 
 const CommentsProbe: React.FC = () => {
-  const { state } = useFileBrowser();
+  const { comments } = usePendingComments();
   return (
     <output data-testid="comments">
-      {JSON.stringify(state.pendingComments)}
+      {JSON.stringify(comments)}
     </output>
   );
 };
@@ -53,10 +58,12 @@ const CommentsProbe: React.FC = () => {
 function renderResponse(content: string) {
   vi.stubGlobal("IntersectionObserver", InertIntersectionObserver);
   return render(
-    <FileBrowserProvider project="proj" sessionId="s1">
-      <ConnectedResponse content={content} />
-      <CommentsProbe />
-    </FileBrowserProvider>,
+    <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
+      <PendingCommentsProvider sessionId="s1">
+        <ConnectedResponse content={content} />
+        <CommentsProbe />
+      </PendingCommentsProvider>
+    </CodingAgentSessionIdsProvider>,
   );
 }
 

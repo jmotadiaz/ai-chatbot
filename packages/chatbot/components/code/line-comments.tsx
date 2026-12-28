@@ -21,7 +21,7 @@ export interface LineComments {
   blockLine: number;
   /** Kind of the surrounding block. */
   blockKind: MarkdownBlockKind;
-  commentsByLine: Map<number, unknown>;
+  commentsByLine: ReadonlyMap<number, unknown>;
   selectedLine: number | null;
   onSelectLine: (line: number, anchorEl?: HTMLElement | null) => void;
   /** Set for response code fences whose rendered lines are commentable. */

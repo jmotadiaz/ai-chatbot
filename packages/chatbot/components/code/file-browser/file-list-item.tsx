@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import type { FC, ComponentProps  } from "react";
 import { ChevronRight, Folder } from "lucide-react";
 import {
@@ -224,8 +225,9 @@ export interface FileListItemProps {
   isDir?: boolean;
   badge?: GitChangeStatus;
   commentCount?: number;
+  /** Target File Browser URL. Ignored when `disabled` is set. */
+  href: string;
   disabled?: boolean;
-  onSelect: () => void;
 }
 
 export const FileListItem: React.FC<FileListItemProps> = ({
@@ -234,30 +236,26 @@ export const FileListItem: React.FC<FileListItemProps> = ({
   isDir = false,
   badge,
   commentCount = 0,
+  href,
   disabled = false,
-  onSelect,
 }) => {
   const FileIcon = useMemo(() => iconForFile(title, isDir), [title, isDir]);
+  const className = cn(
+    "flex w-full min-h-12 items-center gap-3 px-4 py-2 text-left cursor-pointer",
+    "hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors",
+    disabled &&
+      "opacity-50 cursor-not-allowed hover:bg-transparent dark:hover:bg-transparent",
+  );
 
-  return (
-    <li>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onSelect}
-        className={cn(
-          "flex w-full min-h-12 items-center gap-3 px-4 py-2 text-left cursor-pointer",
-          "hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors",
-          disabled && "opacity-50 cursor-not-allowed hover:bg-transparent dark:hover:bg-transparent",
-        )}
-      >
-        {isDir ? (
-          <Folder size={18} className="shrink-0 text-sky-500" />
-        ) : FileIcon ? (
-          <FileIcon width={18} height={18} className="shrink-0" />
-        ) : (
-          <Document width={18} height={18} className="shrink-0" />
-        )}
+  const content = (
+    <>
+      {isDir ? (
+        <Folder size={18} className="shrink-0 text-sky-500" />
+      ) : FileIcon ? (
+        <FileIcon width={18} height={18} className="shrink-0" />
+      ) : (
+        <Document width={18} height={18} className="shrink-0" />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm">{title}</span>
         {subtitle && (
@@ -284,7 +282,20 @@ export const FileListItem: React.FC<FileListItemProps> = ({
       {isDir && (
         <ChevronRight size={16} className="shrink-0 text-zinc-400 dark:text-zinc-500" />
       )}
-    </button>
-  </li>
+    </>
+  );
+
+  return (
+    <li>
+      {disabled ? (
+        <button type="button" disabled className={className}>
+          {content}
+        </button>
+      ) : (
+        <Link href={href} className={className}>
+          {content}
+        </Link>
+      )}
+    </li>
   );
 };

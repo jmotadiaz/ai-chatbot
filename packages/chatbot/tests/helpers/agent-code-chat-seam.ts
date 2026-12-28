@@ -3,7 +3,7 @@ import type { SetupServerApi } from "msw/node";
 import { vi } from "vitest";
 import { setupMswServer } from "./msw-server";
 import type { SessionSnapshot } from "@/lib/features/code/types";
-import type { PendingComment } from "@/components/code/file-browser/types";
+import type { PendingComment } from "@/lib/features/code/pending-comments/types";
 
 type JsonObject = Record<string, unknown>;
 

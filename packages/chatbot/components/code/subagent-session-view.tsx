@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AgentConversation } from "./agent-conversation";
-import { FileBrowserProvider } from "./file-browser/file-browser-provider";
+import { CodingAgentSessionIdsProvider } from "./session-ids-context";
 import { Header } from "@/components/layout/header/header";
 import { Logo } from "@/components/layout/header/logo";
 import { ThemeToggle } from "@/components/layout/header/theme-toggle";
@@ -36,7 +36,7 @@ export const SubagentSessionView: React.FC<SubagentSessionViewProps> = ({
   });
 
   return (
-    <FileBrowserProvider project={project} sessionId={subSessionId}>
+    <CodingAgentSessionIdsProvider project={project} sessionId={subSessionId}>
       <Header.Container>
         <Header.Left>
           <Logo />
@@ -61,6 +61,6 @@ export const SubagentSessionView: React.FC<SubagentSessionViewProps> = ({
           />
         </div>
       </Main>
-    </FileBrowserProvider>
+    </CodingAgentSessionIdsProvider>
   );
 };

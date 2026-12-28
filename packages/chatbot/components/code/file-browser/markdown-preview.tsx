@@ -172,7 +172,7 @@ const MARKDOWN_COMPONENTS = {
 
 export interface MarkdownPreviewProps {
   content: string;
-  commentsByLine: Map<number, unknown>;
+  commentsByLine: ReadonlyMap<number, unknown>;
   selectedLine: number | null;
   onSelectLine: (
     line: number,

@@ -4,12 +4,10 @@ import {
   createContext,
   useContext,
   type ComponentPropsWithoutRef,
-  type MouseEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import { FileText } from "lucide-react";
 import Link from "next/link";
-import { useFileBrowser } from "./file-browser/file-browser-provider";
+import { useCodingAgentSessionIds } from "./session-ids-context";
 import {
   artifactViewHref,
   fileViewHref,
@@ -47,17 +45,16 @@ export type CodingAgentMarkdownAnchorProps = ComponentPropsWithoutRef<"a"> & {
 export const CodingAgentMarkdownAnchor: React.FC<
   CodingAgentMarkdownAnchorProps
 > = ({ href, children, node: _node, ...rest }) => {
-  const { actions, project, sessionId } = useFileBrowser();
-  const router = useRouter();
+  const sessionIds = useCodingAgentSessionIds();
   const containerFile = useContext(NoteLinkOriginContext);
 
   if (href?.startsWith("file:")) {
     const path = parseFileReferenceHref(href);
-    if (!path) return <span>{children}</span>;
+    if (!path || !sessionIds) return <span>{children}</span>;
 
     return (
       <Link
-        href={fileViewHref(project, sessionId, path)}
+        href={fileViewHref(sessionIds.project, sessionIds.sessionId, path)}
         data-testid="agent-file-link"
         className="inline-flex items-baseline gap-1 rounded bg-secondary px-1 font-mono text-[0.9em] font-medium text-primary no-underline hover:underline"
       >
@@ -69,9 +66,14 @@ export const CodingAgentMarkdownAnchor: React.FC<
 
   const artifactName = parseArtifactHref(href);
   if (artifactName) {
+    if (!sessionIds) return <span>{children}</span>;
     return (
       <Link
-        href={artifactViewHref(project, sessionId, artifactName)}
+        href={artifactViewHref(
+          sessionIds.project,
+          sessionIds.sessionId,
+          artifactName,
+        )}
         data-testid="agent-artifact-link"
         className="wrap-anywhere font-medium text-primary underline"
       >
@@ -83,30 +85,16 @@ export const CodingAgentMarkdownAnchor: React.FC<
   if (containerFile) {
     const resolution = resolveNoteLink(href, containerFile);
     if (resolution.kind === "navigate") {
-      const url = fileViewHref(project, sessionId, resolution.path);
-      const openDirectly = (event: MouseEvent) => {
-        // The provider ignores post-mount URL changes, so a same-route Link
-        // alone would leave the view untouched (and repeating the click
-        // would be a no-op URL): plain clicks re-apply the location directly.
-        if (
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
-          return;
-        }
-        event.preventDefault();
-        actions.applyLocation({ scope: "tree", file: resolution.path });
-        router.push(url);
-      };
+      if (!sessionIds) return <span className="wrap-anywhere">{children}</span>;
       return (
         <Link
-          href={url}
+          href={fileViewHref(
+            sessionIds.project,
+            sessionIds.sessionId,
+            resolution.path,
+          )}
           data-testid="agent-note-link"
           className="wrap-anywhere font-medium text-primary underline"
-          onClick={openDirectly}
         >
           {children}
         </Link>

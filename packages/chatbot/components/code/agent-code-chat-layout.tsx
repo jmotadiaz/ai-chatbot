@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Edit } from "lucide-react";
 import { AgentCodeChat } from "./agent-code-chat";
 import { FileBrowserEntryButton } from "./file-browser/file-browser-entry-button";
-import { FileBrowserProvider } from "./file-browser/file-browser-provider";
+import { CodingAgentSessionIdsProvider } from "./session-ids-context";
+import { PendingCommentsProvider } from "./comments/pending-comments-provider";
 import type { ThinkingLevel, chatModelId  } from "@/lib/features/foundation-model/config";
 import { Header } from "@/components/layout/header/header";
 import { Logo } from "@/components/layout/header/logo";
@@ -59,7 +60,8 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
   const [isTurnRunning, setIsTurnRunning] = useState(false);
 
   return (
-    <FileBrowserProvider project={project} sessionId={sessionId}>
+    <CodingAgentSessionIdsProvider project={project} sessionId={sessionId}>
+      <PendingCommentsProvider sessionId={sessionId}>
       <Header.Container>
         <Header.Left>
           <Logo />
@@ -105,6 +107,7 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
           onTurnRunningChange={setIsTurnRunning}
         />
       </Main>
-    </FileBrowserProvider>
+      </PendingCommentsProvider>
+    </CodingAgentSessionIdsProvider>
   );
 };

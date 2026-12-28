@@ -6,11 +6,9 @@ import type { PromptSummary } from "coding-agent/client";
 import { ChatControl } from "@/components/chat/control";
 import { Dropdown } from "@/components/ui/dropdown";
 import { cn } from "@/lib/utils/helpers";
+import type { CodingAgentSkill } from "@/lib/features/code/skills/types";
 
-export interface CodingAgentSkill {
-  name: string;
-  description: string;
-}
+export type { CodingAgentSkill } from "@/lib/features/code/skills/types";
 
 export interface SkillsControlProps {
   skills: CodingAgentSkill[];

@@ -1,14 +1,15 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
   CodeViewFrame,
   type LoadState,
 } from "@/components/code/file-browser/code-view-frame";
 import {
-  FileBrowserProvider,
-  useFileBrowser,
-} from "@/components/code/file-browser/file-browser-provider";
+  PendingCommentsProvider,
+  usePendingComments,
+} from "@/components/code/comments/pending-comments-provider";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -24,6 +25,10 @@ vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
     hasPreviousMessage: false,
   }),
 }));
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
 
 afterEach(() => {
   cleanup();
@@ -65,10 +70,10 @@ function readyLoad(content: string): LoadState {
 }
 
 const CommentsProbe: React.FC = () => {
-  const { state } = useFileBrowser();
+  const { comments } = usePendingComments();
   return (
     <ul data-testid="comments">
-      {state.pendingComments.map((comment) => (
+      {comments.map((comment) => (
         <li key={comment.id}>{`${comment.startLine}|${comment.lineText}|${comment.text}`}</li>
       ))}
     </ul>
@@ -77,16 +82,21 @@ const CommentsProbe: React.FC = () => {
 
 function renderFrame() {
   return render(
-    <FileBrowserProvider project="proj" sessionId="s1">
-      <CodeViewFrame
-        path="docs/guide.md"
-        load={readyLoad(CONTENT)}
-        navigationCount={0}
-        selectorForIndex={() => null}
-        onBack={vi.fn()}
-      />
-      <CommentsProbe />
-    </FileBrowserProvider>,
+    <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
+      <PendingCommentsProvider sessionId="s1">
+        <CodeViewFrame
+          path="docs/guide.md"
+          load={readyLoad(CONTENT)}
+          navigationCount={0}
+          selectorForIndex={() => null}
+          onBack={vi.fn()}
+          project="proj"
+          sessionId="s1"
+          scope="tree"
+        />
+        <CommentsProbe />
+      </PendingCommentsProvider>
+    </CodingAgentSessionIdsProvider>,
   );
 }
 

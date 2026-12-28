@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, FolderOpen, GitBranch, ListX } from "lucide-react";
 import { Breadcrumbs } from "./breadcrumbs";
 import { DiffCodeView } from "./diff-code-view";
@@ -8,13 +9,29 @@ import { FileBrowserEmptyState } from "./empty-states";
 import { FileCodeView } from "./file-code-view";
 import { FileList } from "./file-list";
 import { FileListItem } from "./file-list-item";
-import { useFileBrowser } from "./file-browser-provider";
 import { ScopeTabs } from "./scope-tabs";
-import type { ChangedFileMeta, ChangesResult, FileEntry } from "./types";
+import type {
+  ChangedFileMeta,
+  ChangesResult,
+  FileBrowserScope,
+  FileEntry,
+} from "./types";
 import {
   fetchChanges,
   fetchDir,
 } from "@/lib/features/code/file-browser/file-browser-fetchers";
+import {
+  breadcrumbsForLocation,
+  dirViewHref,
+  diffViewHref,
+  fileBrowserLocationHref,
+  fileBrowserLocationSearch,
+  fileViewHref,
+  parseFileBrowserLocation,
+  type FileBrowserLocation,
+} from "@/lib/features/code/file-browser/file-links";
+import { useCodingAgentSessionIds } from "@/components/code/session-ids-context";
+import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
 
 function basename(path: string): string {
   return path.split("/").pop() ?? path;
@@ -27,14 +44,16 @@ function dirname(path: string): string {
 
 interface ChangedFileListProps {
   files: ChangedFileMeta[];
-  commentCounts: Map<string, number>;
-  onOpen: (path: string) => void;
+  commentCounts: ReadonlyMap<string, number>;
+  project: string;
+  sessionId: string;
 }
 
 const ChangedFileList: React.FC<ChangedFileListProps> = ({
   files,
   commentCounts,
-  onOpen,
+  project,
+  sessionId,
 }) => (
   <FileList>
     {files.map((file) => (
@@ -45,21 +64,55 @@ const ChangedFileList: React.FC<ChangedFileListProps> = ({
         badge={file.status}
         commentCount={commentCounts.get(file.path) ?? 0}
         disabled={file.status === "deleted" && file.diff === null}
-        onSelect={() => onOpen(file.path)}
+        href={diffViewHref(project, sessionId, file.path)}
       />
     ))}
   </FileList>
 );
 
-export const FileBrowserView: React.FC = () => {
-  const { state, actions, project } = useFileBrowser();
+export interface FileBrowserViewProps {
+  /** Normalized location the server render derived from `searchParams`. */
+  initialLocation?: FileBrowserLocation;
+}
+
+export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
+  initialLocation,
+}) => {
+  const sessionIds = useCodingAgentSessionIds();
+  const project = sessionIds?.project ?? null;
+  const sessionId = sessionIds?.sessionId ?? null;
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { countByFile } = usePendingComments();
+
+  const location = useMemo(() => {
+    if (typeof window === "undefined" && initialLocation) {
+      return initialLocation;
+    }
+    return parseFileBrowserLocation(searchParams);
+  }, [initialLocation, searchParams]);
+  const scope = location.scope;
+  const dirPath = location.dir;
+  const activeFile = location.file;
 
   const [changes, setChanges] = useState<ChangesResult | null>(null);
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
+  // Canonicalize invalid or redundant query params without pushing a history
+  // entry. A bare `/files` is the same view as `?scope=uncommitted`.
+  useEffect(() => {
+    if (!project || !sessionId) return;
+    const current = searchParams.toString();
+    const canonical = fileBrowserLocationSearch(location);
+    if (current === canonical) return;
+    if (current === "" && canonical === "scope=uncommitted") return;
+    router.replace(fileBrowserLocationHref(project, sessionId, location));
+  }, [location, project, router, searchParams, sessionId]);
+
   // Fresh git state on every mount.
   useEffect(() => {
+    if (!project) return;
     let cancelled = false;
     setChanges(null);
     fetchChanges(project)
@@ -74,9 +127,8 @@ export const FileBrowserView: React.FC = () => {
     };
   }, [project]);
 
-  const dirPath = state.pathStack.join("/");
   useEffect(() => {
-    if (state.scope !== "tree") return;
+    if (!project || scope !== "tree") return;
     let cancelled = false;
     setEntries(null);
     setListError(null);
@@ -90,7 +142,7 @@ export const FileBrowserView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [state.scope, dirPath, project]);
+  }, [scope, dirPath, project]);
 
   const changesByPath = useMemo(
     () => new Map((changes?.files ?? []).map((f) => [f.path, f])),
@@ -110,25 +162,38 @@ export const FileBrowserView: React.FC = () => {
     return dirs;
   }, [changes]);
 
-  const commentCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const comment of state.pendingComments) {
-      if (comment.kind === "response") continue;
-      counts.set(comment.file, (counts.get(comment.file) ?? 0) + 1);
-    }
-    return counts;
-  }, [state.pendingComments]);
+  if (!project || !sessionId) return null;
 
   const isGitRepo = changes?.isGitRepo ?? true;
-  const activeRanges = state.activeFile
-    ? (changesByPath.get(state.activeFile)?.changedRanges ?? [])
+  const activeRanges = activeFile
+    ? (changesByPath.get(activeFile)?.changedRanges ?? [])
     : [];
-  const activeDiff = state.activeFile
-    ? (changesByPath.get(state.activeFile)?.diff ?? null)
+  const activeDiff = activeFile
+    ? (changesByPath.get(activeFile)?.diff ?? null)
     : null;
 
+  const closeFile = () => {
+    if (scope === "uncommitted") {
+      router.push(
+        fileBrowserLocationHref(project, sessionId, {
+          scope: "uncommitted",
+          dir: "",
+          file: null,
+        }),
+      );
+      return;
+    }
+    router.push(
+      dirViewHref(
+        project,
+        sessionId,
+        activeFile ? dirname(activeFile) : dirPath,
+      ),
+    );
+  };
+
   const renderList = () => {
-    if (state.scope === "tree") {
+    if (scope === "tree") {
       if (listError) {
         return (
           <FileBrowserEmptyState
@@ -161,11 +226,11 @@ export const FileBrowserView: React.FC = () => {
                   ? "untracked"
                   : undefined)
               }
-              commentCount={commentCounts.get(entry.path) ?? 0}
-              onSelect={() =>
+              commentCount={countByFile.get(entry.path) ?? 0}
+              href={
                 entry.kind === "dir"
-                  ? actions.pushPath(entry.name)
-                  : actions.openFile(entry.path)
+                  ? dirViewHref(project, sessionId, entry.path)
+                  : fileViewHref(project, sessionId, entry.path)
               }
             />
           ))}
@@ -200,8 +265,9 @@ export const FileBrowserView: React.FC = () => {
     return (
       <ChangedFileList
         files={changes.files}
-        commentCounts={commentCounts}
-        onOpen={actions.openFile}
+        commentCounts={countByFile}
+        project={project}
+        sessionId={sessionId}
       />
     );
   };
@@ -213,41 +279,51 @@ export const FileBrowserView: React.FC = () => {
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 p-2">
         <ScopeTabs
-          scope={state.scope}
-          onScopeChange={actions.setScope}
+          scope={scope}
+          hrefForScope={(next: FileBrowserScope) =>
+            fileBrowserLocationHref(project, sessionId, {
+              scope: next,
+              dir: "",
+              file: null,
+            })
+          }
           disabledScopes={isGitRepo ? [] : ["uncommitted"]}
           disabledReason="This project is not a git repository"
         />
       </div>
 
-      {state.scope === "tree" && (
+      {scope === "tree" && (
         <Breadcrumbs
-          rootLabel={project}
-          pathStack={state.pathStack}
-          activeFileName={state.activeFile ? basename(state.activeFile) : null}
-          onNavigate={actions.truncatePath}
+          crumbs={breadcrumbsForLocation(project, sessionId, location)}
+          activeFileName={activeFile ? basename(activeFile) : null}
         />
       )}
 
       <div className="relative flex-1 overflow-hidden">
         <div className="h-full overflow-y-auto">{renderList()}</div>
-        {state.activeFile &&
-          (state.scope === "uncommitted" && activeDiff ? (
+        {activeFile &&
+          (scope === "uncommitted" && activeDiff ? (
             <div className="absolute inset-0 z-10 bg-(--background)">
               <DiffCodeView
-                key={state.activeFile}
-                path={state.activeFile}
+                key={activeFile}
+                path={activeFile}
                 diff={activeDiff}
-                onBack={actions.closeFile}
+                project={project}
+                sessionId={sessionId}
+                scope={scope}
+                onBack={closeFile}
               />
             </div>
           ) : (
             <div className="absolute inset-0 z-10 bg-(--background)">
               <FileCodeView
-                key={state.activeFile}
-                path={state.activeFile}
+                key={activeFile}
+                path={activeFile}
                 changedRanges={activeRanges}
-                onBack={actions.closeFile}
+                project={project}
+                sessionId={sessionId}
+                scope={scope}
+                onBack={closeFile}
               />
             </div>
           ))}

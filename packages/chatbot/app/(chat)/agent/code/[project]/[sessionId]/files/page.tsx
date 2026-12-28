@@ -8,8 +8,7 @@ import {
 import { loadCodingAgentSessionCapabilities } from "@/lib/features/code/bridge";
 import { Sidebar } from "@/components/layout/sidebar/sidebar";
 import { ClientErrorWrapper } from "@/components/code/client-error-wrapper";
-import { initialLocationFrom } from "@/lib/features/code/file-browser/file-links";
-import type { FileBrowserInitialLocation } from "@/lib/features/code/file-browser/file-links";
+import { parseFileBrowserLocation } from "@/lib/features/code/file-browser/file-links";
 
 async function CodingAgentFilesPage({
   params,
@@ -19,14 +18,13 @@ async function CodingAgentFilesPage({
   params: Promise<{ project: string; sessionId: string }>;
   searchParams: Promise<{
     scope?: string | string[];
+    dir?: string | string[];
     file?: string | string[];
   }>;
 } & Authenticated) {
   if (!config.codingAgentEnabled()) return notFound();
   const { project, sessionId } = await params;
-  const initialLocation: FileBrowserInitialLocation = initialLocationFrom(
-    await searchParams,
-  );
+  const initialLocation = parseFileBrowserLocation(await searchParams);
   // The session's metadata profile travels with the page (same bridge readers
   // the chat page's render uses), so the Markdown-to-session modal never
   // re-asks for skills or prompts. A worker that is down degrades to nulls —

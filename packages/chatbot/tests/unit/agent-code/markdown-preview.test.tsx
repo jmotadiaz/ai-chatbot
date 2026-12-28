@@ -1,11 +1,7 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  FileBrowserProvider,
-  useFileBrowser,
-} from "@/components/code/file-browser/file-browser-provider";
-import type { FileBrowserState } from "@/components/code/file-browser/types";
+import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 import {
   MarkdownPreview,
   markdownBlocks,
@@ -309,14 +305,14 @@ describe("markdownBlocks", () => {
   it("does not select a line when a link inside an item is clicked", async () => {
     const onSelectLine = vi.fn();
     const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
         <MarkdownPreview
           content={"- [docs](https://example.com)\n"}
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={onSelectLine}
         />
-      </FileBrowserProvider>,
+      </CodingAgentSessionIdsProvider>,
     );
 
     fireEvent.doubleClick(
@@ -348,14 +344,14 @@ describe("markdownBlocks", () => {
 
   it("routes file references through the file browser", async () => {
     const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
         <MarkdownPreview
           content="[Open file](file:src/app.ts)"
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
         />
-      </FileBrowserProvider>,
+      </CodingAgentSessionIdsProvider>,
     );
 
     await waitFor(() => {
@@ -367,7 +363,7 @@ describe("markdownBlocks", () => {
 
   it("routes note links through the file browser when a file is previewed", async () => {
     const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
         <MarkdownPreview
           content="[Chus](<../../personas/Chus.md>)"
           commentsByLine={new Map()}
@@ -375,7 +371,7 @@ describe("markdownBlocks", () => {
           onSelectLine={vi.fn()}
           containerPath="proyectos/Foo/Foo.md"
         />
-      </FileBrowserProvider>,
+      </CodingAgentSessionIdsProvider>,
     );
 
     const link = await waitFor(() => view.getByTestId("agent-note-link"));
@@ -384,37 +380,9 @@ describe("markdownBlocks", () => {
     );
   });
 
-  it("applies the note link's location to the store on click", async () => {
-    const snapshots: FileBrowserState[] = [];
-    const Probe: React.FC = () => {
-      const { state } = useFileBrowser();
-      snapshots.push(state);
-      return null;
-    };
-    const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
-        <Probe />
-        <MarkdownPreview
-          content="[Chus](<../../personas/Chus.md>)"
-          commentsByLine={new Map()}
-          selectedLine={null}
-          onSelectLine={vi.fn()}
-          containerPath="proyectos/Foo/Foo.md"
-        />
-      </FileBrowserProvider>,
-    );
-
-    fireEvent.click(await waitFor(() => view.getByTestId("agent-note-link")));
-
-    const after = snapshots[snapshots.length - 1];
-    expect(after?.scope).toBe("tree");
-    expect(after?.activeFile).toBe("personas/Chus.md");
-    expect(after?.pathStack).toEqual(["personas"]);
-  });
-
   it("renders unsafe note links as text", async () => {
     const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
         <MarkdownPreview
           content="[Escape](<../../../outside.md>)"
           commentsByLine={new Map()}
@@ -422,7 +390,7 @@ describe("markdownBlocks", () => {
           onSelectLine={vi.fn()}
           containerPath="proyectos/Foo/Foo.md"
         />
-      </FileBrowserProvider>,
+      </CodingAgentSessionIdsProvider>,
     );
 
     await waitFor(() => view.getByText("Escape"));
@@ -432,14 +400,14 @@ describe("markdownBlocks", () => {
 
   it("keeps note links external outside the file browser preview", async () => {
     const view = render(
-      <FileBrowserProvider project="proj" sessionId="s1">
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
         <MarkdownPreview
           content="[Chus](<../../../personas/Chus.md>)"
           commentsByLine={new Map()}
           selectedLine={null}
           onSelectLine={vi.fn()}
         />
-      </FileBrowserProvider>,
+      </CodingAgentSessionIdsProvider>,
     );
 
     const link = await waitFor(() => view.getByRole("link", { name: "Chus" }));

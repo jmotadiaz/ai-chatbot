@@ -4,7 +4,7 @@ import type {
   FileDiff,
   GitChangeStatus,
   LineRange,
-} from "@/components/code/file-browser/types";
+} from "./types";
 
 /**
  * Unquotes a path as printed by git (quoted when it contains special chars).

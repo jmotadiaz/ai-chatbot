@@ -26,7 +26,7 @@ import {
   CommentComposer,
   type CommentPopupAlign,
 } from "./file-browser/comment-composer";
-import { useFileBrowser } from "./file-browser/file-browser-provider";
+import { usePendingComments } from "./comments/pending-comments-provider";
 import {
   COMMENTED_CODE_LINE_CLASSES,
   SELECTED_CODE_LINE_CLASSES,
@@ -271,7 +271,7 @@ export interface CommentableAgentResponseProps {
 export const CommentableAgentResponse: React.FC<
   CommentableAgentResponseProps
 > = ({ children, messageId, turnNumber, comments }) => {
-  const { actions } = useFileBrowser();
+  const { upsert, remove } = usePendingComments();
   const rootRef = useRef<HTMLDivElement>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedAnchor | null>(
     null,
@@ -369,7 +369,7 @@ export const CommentableAgentResponse: React.FC<
 
   const saveComment = (text: string) => {
     if (!selectedAnchor) return;
-    actions.upsertComment({
+    upsert({
       id: existingComment?.id ?? crypto.randomUUID(),
       kind: "response",
       messageId,
@@ -405,7 +405,7 @@ export const CommentableAgentResponse: React.FC<
         align={selectedAnchor.align}
         onSave={saveComment}
         onRemove={() => {
-          if (comment) actions.removeComment(comment.id);
+          if (comment) remove(comment.id);
           setSelectedAnchor(null);
         }}
         onCancel={() => setSelectedAnchor(null)}
