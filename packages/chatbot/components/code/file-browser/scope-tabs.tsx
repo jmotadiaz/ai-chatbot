@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FileBrowserScope } from "./types";
+import type { FileBrowserScope } from "@/lib/features/code/file-browser/types";
 import { cn } from "@/lib/utils/helpers";
 
 const TABS: { id: FileBrowserScope; label: string }[] = [

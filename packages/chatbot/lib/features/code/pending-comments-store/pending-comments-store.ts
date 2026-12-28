@@ -186,8 +186,7 @@ export function createPendingCommentsStore(
 ): PendingCommentsStore {
   const storage =
     "storage" in deps ? (deps.storage ?? null) : defaultStorage();
-  const key =
-    deps.storageKey ?? deps.key ?? pendingCommentsStorageKey(sessionId);
+  const key = deps.storageKey ?? pendingCommentsStorageKey(sessionId);
   const listeners = new Set<() => void>();
 
   // Read synchronously so the first client snapshot is already populated:
@@ -213,16 +212,20 @@ export function createPendingCommentsStore(
     upsert(comment) {
       const matches = (candidate: PendingComment) =>
         candidate.id === comment.id || sameAnchor(candidate, comment);
-      const existing = snapshot.comments.some(matches);
-      commit(
-        existing
-          ? snapshot.comments.map((candidate) =>
-              matches(candidate) ? comment : candidate,
-            )
-          : [...snapshot.comments, comment],
-      );
+      const firstMatch = snapshot.comments.findIndex(matches);
+      const next =
+        firstMatch === -1
+          ? [...snapshot.comments, comment]
+          : snapshot.comments.flatMap((candidate, index) => {
+              if (index === firstMatch) return [comment];
+              return matches(candidate) ? [] : [candidate];
+            });
+      // An identical upsert must not churn snapshot references or re-persist.
+      if (sameArray(snapshot.comments, next)) return;
+      commit(next);
     },
     remove(id) {
+      if (!snapshot.comments.some((comment) => comment.id === id)) return;
       commit(snapshot.comments.filter((comment) => comment.id !== id));
     },
     clear() {

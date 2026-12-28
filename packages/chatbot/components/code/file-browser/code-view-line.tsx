@@ -7,7 +7,7 @@ import {
   COMMENTED_CODE_LINE_CLASSES,
   SELECTED_CODE_LINE_CLASSES,
 } from "../comment-styles";
-import type { DiffLineKind } from "./types";
+import type { DiffLineKind } from "@/lib/features/code/file-browser/types";
 import { cn } from "@/lib/utils/helpers";
 
 export interface CodeViewLineProps {

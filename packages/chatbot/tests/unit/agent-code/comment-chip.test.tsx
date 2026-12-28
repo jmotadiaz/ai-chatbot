@@ -5,7 +5,7 @@ import { CommentChip } from "@/components/code/file-browser/comment-chip";
 import type {
   FilePendingComment,
   ResponsePendingComment,
-} from "@/components/code/file-browser/types";
+} from "@/lib/features/code/pending-comments/types";
 
 afterEach(cleanup);
 

@@ -101,9 +101,7 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
           <AgentResponse
             messageId={responseTurnNumber === undefined ? undefined : message.id}
             turnNumber={responseTurnNumber}
-            responseComments={
-              responseComments as ResponsePendingComment[] | undefined
-            }
+            responseComments={responseComments}
           >
             {text}
           </AgentResponse>

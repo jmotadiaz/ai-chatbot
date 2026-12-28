@@ -64,7 +64,7 @@ import {
   Zip,
   GoMod,
 } from "@react-symbols/icons";
-import type { GitChangeStatus } from "./types";
+import type { GitChangeStatus } from "@/lib/features/code/file-browser/types";
 import { CSS3Icon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils/helpers";
 

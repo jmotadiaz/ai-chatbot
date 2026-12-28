@@ -9,7 +9,7 @@ import {
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
 import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
 import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
-import type { PendingComment } from "@/components/code/file-browser/types";
+import type { PendingComment } from "@/lib/features/code/pending-comments/types";
 
 // AgentConversation renders the real transcript, whose shells expect the app
 // environment providers.

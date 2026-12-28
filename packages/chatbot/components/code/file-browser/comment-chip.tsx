@@ -1,7 +1,10 @@
 "use client";
 
 import { MessageSquare, X } from "lucide-react";
-import { isResponseComment, type PendingComment } from "./types";
+import {
+  isResponseComment,
+  type PendingComment,
+} from "@/lib/features/code/pending-comments/types";
 
 function basename(path: string): string {
   return path.split("/").pop() ?? path;

@@ -14,8 +14,6 @@ export interface PendingCommentsStoreDeps {
   storage?: PendingCommentsStorage | null;
   /** Overrides the storage key; defaults to `coding-agent:comments:<sessionId>`. */
   storageKey?: string;
-  /** Alias for `storageKey`. */
-  key?: string;
 }
 
 export interface PendingCommentsSnapshot {

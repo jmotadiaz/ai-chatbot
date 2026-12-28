@@ -3,8 +3,8 @@ import type {
   DiffHunk,
   FileDiff,
   GitChangeStatus,
-  LineRange,
 } from "./types";
+import type { LineRange } from "@/lib/features/code/pending-comments/types";
 
 /**
  * Unquotes a path as printed by git (quoted when it contains special chars).

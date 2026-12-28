@@ -4,8 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { FileDiff } from "lucide-react";
 import { useCodingAgentSessionIds } from "./session-ids-context";
-import type { GitChangeStatus } from "./file-browser/types";
-import { diffViewHref } from "@/lib/features/code/file-browser/file-links";
+import type { GitChangeStatus } from "@/lib/features/code/file-browser/types";
+import {
+  diffViewHref,
+  dirname,
+} from "@/lib/features/code/file-browser/file-links";
 import type { TurnChangedFile } from "@/lib/features/code/turn-files";
 
 const STATUS_CLASSES: Record<GitChangeStatus, string> = {
@@ -18,11 +21,6 @@ const STATUS_CLASSES: Record<GitChangeStatus, string> = {
 
 function basename(path: string): string {
   return path.split("/").pop() ?? path;
-}
-
-function dirname(path: string): string {
-  const idx = path.lastIndexOf("/");
-  return idx === -1 ? "" : path.slice(0, idx);
 }
 
 export interface TurnFilesChangedProps {

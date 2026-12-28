@@ -4,7 +4,7 @@ import { cleanup, render } from "@testing-library/react";
 import type { Message } from "@ag-ui/client";
 import { PendingCommentsProvider } from "@/components/code/comments/pending-comments-provider";
 import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
-import type { ResponsePendingComment } from "@/components/code/file-browser/types";
+import type { ResponsePendingComment } from "@/lib/features/code/pending-comments/types";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),

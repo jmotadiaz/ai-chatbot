@@ -15,7 +15,7 @@ import type {
 import { Response } from "@/components/chat/response";
 
 const COMPONENTS = { a: CodingAgentMarkdownAnchor };
-const NO_COMMENTS: ResponsePendingComment[] = [];
+const NO_COMMENTS: readonly ResponsePendingComment[] = [];
 
 interface SelectedResponseAnchor extends LineRange {
   anchorEl: HTMLElement | null;
@@ -26,7 +26,7 @@ interface CommentableResponseProps {
   children: string;
   messageId: string;
   turnNumber: number;
-  responseComments?: ResponsePendingComment[];
+  responseComments?: readonly ResponsePendingComment[];
 }
 
 const CommentableResponse: React.FC<CommentableResponseProps> = ({
@@ -134,7 +134,7 @@ export interface AgentResponseProps {
   children: string;
   messageId?: string;
   turnNumber?: number;
-  responseComments?: ResponsePendingComment[];
+  responseComments?: readonly ResponsePendingComment[];
 }
 
 export const AgentResponse: React.FC<AgentResponseProps> = ({

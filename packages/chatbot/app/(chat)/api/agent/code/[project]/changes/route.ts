@@ -9,7 +9,7 @@ import {
   parsePorcelainStatus,
   parseUnifiedDiff,
 } from "@/lib/features/code/file-browser/git-diff-parse";
-import type { ChangesResult } from "@/components/code/file-browser/types";
+import type { ChangesResult } from "@/lib/features/code/file-browser/types";
 
 const execFileAsync = promisify(execFile);
 const GIT_OUTPUT_MAX_BUFFER = 10 * 1024 * 1024;

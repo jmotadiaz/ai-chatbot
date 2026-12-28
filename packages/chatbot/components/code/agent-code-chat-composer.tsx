@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowUp, Pencil, X } from "lucide-react";
 import type { Message } from "@ag-ui/client";
 import type { ModelThinking } from "./agent-code-chat-layout";
@@ -126,25 +126,19 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     selectedSkills: string[];
   } | null>(null);
 
-  const draftRef = useRef({ input, files, selectedSkills });
-  useEffect(() => {
-    draftRef.current = { input, files, selectedSkills };
-  });
+  const [appliedEditNonce, setAppliedEditNonce] = useState<number | null>(null);
+  const [previousEditingMessageId, setPreviousEditingMessageId] = useState<
+    string | null
+  >(editingMessageId);
 
-  const appliedEditNonceRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!editRequest || appliedEditNonceRef.current === editRequest.nonce) {
-      return;
-    }
-    appliedEditNonceRef.current = editRequest.nonce;
+  // Render-time state adjustments: a one-shot edit request loads the edited
+  // Message into the composer, and ending an edit releases any parked draft.
+  if (editRequest && appliedEditNonce !== editRequest.nonce) {
+    setAppliedEditNonce(editRequest.nonce);
     // The current draft is parked, never discarded: cancelling the edit puts
     // it back exactly as it was.
     if (editRequest.parkCurrentDraft) {
-      setParkedDraft({
-        input: draftRef.current.input,
-        files: draftRef.current.files,
-        selectedSkills: draftRef.current.selectedSkills,
-      });
+      setParkedDraft({ input, files, selectedSkills });
     }
     setInput(editRequest.text);
     setEditBaseline(editRequest.text);
@@ -153,20 +147,16 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     // model, so a Message Edit brings back the text and the skill chips only.
     setFiles([]);
     setAttachmentError(null);
-  }, [editRequest]);
+  }
 
-  const previousEditingMessageIdRef = useRef<string | null>(editingMessageId);
-  useEffect(() => {
-    if (
-      previousEditingMessageIdRef.current !== null &&
-      editingMessageId === null
-    ) {
+  if (previousEditingMessageId !== editingMessageId) {
+    setPreviousEditingMessageId(editingMessageId);
+    if (previousEditingMessageId !== null && editingMessageId === null) {
       // The parent ended the edit because the edited Message vanished from a
       // replaced snapshot; release the parked draft like the old parent state.
       setParkedDraft(null);
     }
-    previousEditingMessageIdRef.current = editingMessageId;
-  }, [editingMessageId]);
+  }
 
   const { discardedMessageCount: discardedCount } = useMemo(
     () => selectAbandonedBranch(projection, editingMessageId),

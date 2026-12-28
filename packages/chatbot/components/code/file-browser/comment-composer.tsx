@@ -10,7 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { MessageSquare, Trash2, X } from "lucide-react";
-import type { PendingComment } from "./types";
+import type { PendingComment } from "@/lib/features/code/pending-comments/types";
 import { Button } from "@/components/ui/button";
 import { useKeyboardInset } from "@/components/ui/dropdown";
 import { Textarea as TextareaUI } from "@/components/ui/textarea";

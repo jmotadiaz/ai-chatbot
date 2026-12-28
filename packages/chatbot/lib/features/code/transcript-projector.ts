@@ -148,7 +148,7 @@ export function projectTranscript(
     if (message.role === "assistant") {
       const toolGroups: ToolCallGroup[] = (message.toolCalls ?? []).map(
         (tc) => {
-          const { raw, parsed } = extractArgs(tc as never);
+          const { raw, parsed } = extractArgs(tc);
           const timing = toolTimings?.get(tc.id);
           const startedAt = timing?.startedAt;
           const finishedAt = timing?.finishedAt;

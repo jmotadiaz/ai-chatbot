@@ -6,7 +6,7 @@ import { assertWithinProject } from "@/lib/features/code/project-resolver";
 import type {
   FileContentResult,
   FileEntry,
-} from "@/components/code/file-browser/types";
+} from "@/lib/features/code/file-browser/types";
 
 const MAX_FILE_SIZE = 1024 * 1024; // 1 MB
 const BINARY_SNIFF_BYTES = 8000;

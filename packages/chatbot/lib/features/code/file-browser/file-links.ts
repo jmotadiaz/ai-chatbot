@@ -60,7 +60,7 @@ export function isSafeRelativePath(path: string): boolean {
   return segments.every((s) => s.length > 0 && s !== "." && s !== "..");
 }
 
-function dirname(path: string): string {
+export function dirname(path: string): string {
   const idx = path.lastIndexOf("/");
   return idx === -1 ? "" : path.slice(0, idx);
 }
@@ -123,6 +123,56 @@ export function fileBrowserLocationSearch(
     params.set("file", file);
   }
   return params.toString();
+}
+
+function sortedQueryEntries(
+  input: FileBrowserLocationInput,
+): Array<[string, string]> {
+  const entries: Array<[string, string]> = [];
+  const withEntries = input as {
+    entries?: () => Iterable<[string, string]>;
+  };
+  if (typeof withEntries.entries === "function") {
+    for (const [key, value] of withEntries.entries()) entries.push([key, value]);
+  } else {
+    const object = input as FileBrowserSearchParams;
+    for (const key of ["scope", "dir", "file"] as const) {
+      const value = object[key];
+      if (typeof value === "string") {
+        entries.push([key, value]);
+      } else if (Array.isArray(value)) {
+        for (const item of value) entries.push([key, String(item)]);
+      }
+    }
+  }
+  return entries.sort(([aKey, aValue], [bKey, bValue]) => {
+    if (aKey !== bKey) return aKey < bKey ? -1 : 1;
+    if (aValue !== bValue) return aValue < bValue ? -1 : 1;
+    return 0;
+  });
+}
+
+/**
+ * True only when the query string carries invalid, redundant or contradictory
+ * params that canonicalization must clean up. Valid params in a different
+ * order (and a bare `/files` defaulting to `scope=uncommitted`) need no history
+ * replace; their parsed location is already canonical.
+ */
+export function fileBrowserSearchNeedsCanonicalization(
+  searchParams: FileBrowserLocationInput,
+): boolean {
+  const location = parseFileBrowserLocation(searchParams);
+  const rawEntries = sortedQueryEntries(searchParams);
+  if (rawEntries.length === 0) return false;
+  const canonicalEntries = sortedQueryEntries(
+    new URLSearchParams(fileBrowserLocationSearch(location)),
+  );
+  if (rawEntries.length !== canonicalEntries.length) return true;
+  return rawEntries.some(
+    ([key, value], index) =>
+      key !== canonicalEntries[index]![0] ||
+      value !== canonicalEntries[index]![1],
+  );
 }
 
 /** Single canonical builder for every File Browser URL. */

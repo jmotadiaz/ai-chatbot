@@ -113,6 +113,56 @@ describe("createPendingCommentsStore", () => {
     ]);
   });
 
+  it("replaces one entry and removes divergent id/anchor matches without duplicate ids", () => {
+    const { storage } = memoryStorage();
+    const store = createPendingCommentsStore("s1", { storage });
+    const sameIdOtherAnchor = fileComment({
+      id: "dup",
+      file: "src/a.ts",
+      startLine: 3,
+      endLine: 3,
+      text: "same id",
+    });
+    const otherIdSameAnchor = fileComment({
+      id: "other",
+      file: "src/a.ts",
+      startLine: 10,
+      endLine: 10,
+      text: "same anchor",
+    });
+    const untouched = fileComment({
+      id: "keep",
+      file: "src/b.ts",
+      startLine: 1,
+      endLine: 1,
+      text: "keep",
+    });
+    store.upsert(sameIdOtherAnchor);
+    store.upsert(otherIdSameAnchor);
+    store.upsert(untouched);
+
+    const incoming = fileComment({
+      id: "dup",
+      file: "src/a.ts",
+      startLine: 10,
+      endLine: 10,
+      text: "incoming",
+    });
+    store.upsert(incoming);
+
+    const comments = store.getSnapshot().comments;
+    expect(comments).toEqual([incoming, untouched]);
+    expect(comments.map((c) => c.id)).toEqual(["dup", "keep"]);
+    expect(new Set(comments.map((c) => c.id)).size).toBe(comments.length);
+    expect(store.getSnapshot().byFile.get("src/a.ts")).toEqual([incoming]);
+    expect(store.getSnapshot().byFileAndStartLine.get("src/a.ts")?.has(3)).toBe(
+      false,
+    );
+    expect(
+      store.getSnapshot().byFileAndStartLine.get("src/a.ts")?.get(10),
+    ).toEqual(incoming);
+  });
+
   it("replaces a legacy single-line comment edited into a range when id is preserved", () => {
     const { storage } = memoryStorage();
     const store = createPendingCommentsStore("s1", { storage });
@@ -154,6 +204,34 @@ describe("createPendingCommentsStore", () => {
     store.clear();
     expect(store.getSnapshot().comments).toEqual([]);
     expect(values.has("coding-agent:comments:s1")).toBe(false);
+  });
+
+  it("removes a missing id as a true no-op", () => {
+    const { storage, values } = memoryStorage();
+    const setItem = vi.fn(storage.setItem);
+    const removeItem = vi.fn(storage.removeItem);
+    const tracked: PendingCommentsStorage = {
+      getItem: storage.getItem,
+      setItem,
+      removeItem,
+    };
+    const store = createPendingCommentsStore("s1", { storage: tracked });
+    const existing = fileComment();
+    store.upsert(existing);
+    const snapshot = store.getSnapshot();
+    const persisted = values.get("coding-agent:comments:s1");
+    const listener = vi.fn();
+    store.subscribe(listener);
+    setItem.mockClear();
+    removeItem.mockClear();
+
+    store.remove("nonexistent");
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toBe(snapshot);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(removeItem).not.toHaveBeenCalled();
+    expect(values.get("coding-agent:comments:s1")).toBe(persisted);
   });
 
   it("precomputes indexes and keeps references stable when an index is unchanged", () => {

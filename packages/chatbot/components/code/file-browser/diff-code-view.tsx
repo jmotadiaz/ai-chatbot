@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTheme } from "next-themes";
 import { CodeViewFrame, type LoadState } from "./code-view-frame";
-import type { DiffLineKind, FileBrowserScope, FileDiff } from "./types";
+import type {
+  DiffLineKind,
+  FileBrowserScope,
+  FileDiff,
+} from "@/lib/features/code/file-browser/types";
 import { fetchFile } from "@/lib/features/code/file-browser/file-browser-fetchers";
 import {
   DARK_THEME,

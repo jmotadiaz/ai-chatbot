@@ -6,7 +6,7 @@ import {
   type ProjectTranscriptArgs,
 } from "@/lib/features/code/transcript-projector";
 import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";
-import type { ResponsePendingComment } from "@/components/code/file-browser/types";
+import type { ResponsePendingComment } from "@/lib/features/code/pending-comments/types";
 
 function userMsg(id: string, content = "hi"): Message {
   return { id, role: "user", content } as Message;

@@ -19,9 +19,11 @@ import { CommentComposer, type CommentPopupAlign } from "./comment-composer";
 import type {
   DiffLineKind,
   FileBrowserScope,
+} from "@/lib/features/code/file-browser/types";
+import type {
   LineRange,
   PendingComment,
-} from "./types";
+} from "@/lib/features/code/pending-comments/types";
 import { CommentableMarkdown } from "@/components/code/commentable-markdown";
 import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
 import { cn } from "@/lib/utils/helpers";

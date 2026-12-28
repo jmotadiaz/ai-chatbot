@@ -15,7 +15,7 @@ import type {
   ChangesResult,
   FileBrowserScope,
   FileEntry,
-} from "./types";
+} from "@/lib/features/code/file-browser/types";
 import {
   fetchChanges,
   fetchDir,
@@ -23,9 +23,10 @@ import {
 import {
   breadcrumbsForLocation,
   dirViewHref,
+  dirname,
   diffViewHref,
   fileBrowserLocationHref,
-  fileBrowserLocationSearch,
+  fileBrowserSearchNeedsCanonicalization,
   fileViewHref,
   parseFileBrowserLocation,
   type FileBrowserLocation,
@@ -35,11 +36,6 @@ import { usePendingComments } from "@/components/code/comments/pending-comments-
 
 function basename(path: string): string {
   return path.split("/").pop() ?? path;
-}
-
-function dirname(path: string): string {
-  const idx = path.lastIndexOf("/");
-  return idx === -1 ? "" : path.slice(0, idx);
 }
 
 interface ChangedFileListProps {
@@ -86,7 +82,10 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
   const { countByFile } = usePendingComments();
 
   const location = useMemo(() => {
-    if (typeof window === "undefined" && initialLocation) {
+    // The RSC-parsed location is only a consistent SSR fallback while
+    // `useSearchParams()` has no entries; once params arrive both renders use
+    // the same parser and cannot diverge.
+    if (Array.from(searchParams.keys()).length === 0 && initialLocation) {
       return initialLocation;
     }
     return parseFileBrowserLocation(searchParams);
@@ -100,13 +99,10 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
   const [listError, setListError] = useState<string | null>(null);
 
   // Canonicalize invalid or redundant query params without pushing a history
-  // entry. A bare `/files` is the same view as `?scope=uncommitted`.
+  // entry. Valid params in a different order and bare `/files` need no replace.
   useEffect(() => {
     if (!project || !sessionId) return;
-    const current = searchParams.toString();
-    const canonical = fileBrowserLocationSearch(location);
-    if (current === canonical) return;
-    if (current === "" && canonical === "scope=uncommitted") return;
+    if (!fileBrowserSearchNeedsCanonicalization(searchParams)) return;
     router.replace(fileBrowserLocationHref(project, sessionId, location));
   }, [location, project, router, searchParams, sessionId]);
 

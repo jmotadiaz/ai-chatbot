@@ -6,6 +6,7 @@ import {
   dirViewHref,
   fileBrowserLocationHref,
   fileBrowserLocationSearch,
+  fileBrowserSearchNeedsCanonicalization,
   fileViewHref,
   parseFileBrowserLocation,
 } from "@/lib/features/code/file-browser/file-links";
@@ -75,6 +76,31 @@ describe("parseFileBrowserLocation (URL is the source of truth)", () => {
         file: "../../secret",
       }),
     ).toEqual({ scope: "tree", dir: "", file: null });
+  });
+});
+
+describe("fileBrowserSearchNeedsCanonicalization", () => {
+  const needs = (search: string) =>
+    fileBrowserSearchNeedsCanonicalization(new URLSearchParams(search));
+
+  it("ignores valid params in a different order and the bare default", () => {
+    expect(needs("")).toBe(false);
+    expect(needs("scope=uncommitted")).toBe(false);
+    expect(needs("file=a.md&scope=tree")).toBe(false);
+    expect(needs("dir=src/lib&scope=tree")).toBe(false);
+    expect(needs("scope=tree&file=docs/guide/intro.md")).toBe(false);
+    expect(needs("scope=tree&file=docs%2Fguide%2Fintro.md")).toBe(false);
+  });
+
+  it("detects invalid, redundant, contradictory and unknown params", () => {
+    expect(needs("scope=bogus")).toBe(true);
+    expect(needs("scope=tree&file=../secret")).toBe(true);
+    expect(needs("scope=tree&dir=../secret")).toBe(true);
+    expect(needs("scope=uncommitted&dir=src")).toBe(true);
+    expect(needs("scope=tree&dir=other&file=a.md")).toBe(true);
+    expect(needs("scope=tree&dir=src&file=src/a.md")).toBe(true);
+    expect(needs("scope=tree&scope=uncommitted")).toBe(true);
+    expect(needs("scope=tree&unknown=1")).toBe(true);
   });
 });
 

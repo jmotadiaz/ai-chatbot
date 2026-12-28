@@ -1,7 +1,5 @@
 import type { LineRange } from "@/lib/features/code/pending-comments/types";
 
-export type { LineRange } from "@/lib/features/code/pending-comments/types";
-
 export type FileBrowserScope = "uncommitted" | "tree";
 
 export type GitChangeStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
