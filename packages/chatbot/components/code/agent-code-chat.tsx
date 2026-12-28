@@ -1,18 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowUp, Pencil, Undo, WandSparkles, X } from "lucide-react";
-import type { PromptSummary } from "coding-agent/client";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowUp, Pencil, X } from "lucide-react";
+import type { Message } from "@ag-ui/client";
 import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
-import { SkillChip } from "./skill-chip";
-import { SkillsControl } from "./skills-control";
+import { CodingAgentComposer } from "./coding-agent-composer";
 import { ReasoningControl } from "./reasoning-control";
 import { useFileBrowser } from "./file-browser/file-browser-provider";
 import { PendingCommentsBar } from "./file-browser/pending-comments-bar";
 import { serializeComments } from "./file-browser/serialize-comments";
-import { PromptFormModal } from "./prompt-form-modal";
-import { Textarea } from "@/components/chat/textarea";
 import { ChatControl } from "@/components/chat/control";
 import { AttachmentsControl } from "@/components/chat/attachments/control";
 import { useCodingAgent } from "@/lib/features/code/hooks/use-coding-agent";
@@ -22,6 +19,7 @@ import {
   type SessionCapabilities,
 } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
+import type { RefinePromptMessage } from "@/lib/features/meta-prompt/types";
 import { prependSkillCommands, parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { findOrphanedResponseComment } from "@/lib/features/code/response-comments";
 import { handleLocalFileUpload } from "@/lib/features/attachment/utils";
@@ -40,6 +38,21 @@ import {
   MAX_TOTAL_ATTACHMENT_BYTES,
   totalAttachmentBytes,
 } from "@/lib/features/code/attachments";
+
+const MAX_REFINE_HISTORY_MESSAGES = 10;
+
+const toRefineHistory = (messages: Message[]): RefinePromptMessage[] =>
+  messages
+    .filter((message) => message.role === "user" || message.role === "assistant")
+    .map((message) => {
+      const { text } = contentToDisplay(message.content);
+      return {
+        role: message.role,
+        parts: text.trim() ? [{ type: "text", text }] : [],
+      };
+    })
+    .filter((message) => (message.parts ?? []).length > 0)
+    .slice(-MAX_REFINE_HISTORY_MESSAGES);
 
 export interface AgentCodeChatProps {
   project: string;
@@ -87,17 +100,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     selectedSkills: string[];
   } | null>(null);
   const thinking = modelThinking.get(modelId);
-  const {
-    level: thinkingLevel,
-    setLevel: setThinkingLevel,
-    skills,
-    isLoadingSkills,
-    skillsError,
-    prompts,
-    sessions,
-    isLoadingPrompts,
-    promptsError,
-  } = capabilities;
+  const { level: thinkingLevel, setLevel: setThinkingLevel } = capabilities;
   const {
     messages,
     items,
@@ -123,8 +126,8 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   // Exclusive dispatch. The worker keeps one pending message at a time
   // (promote is clear-then-enqueue), so each queue owns a different surface
-  // and they never coexist: `followUp` is the armed-but-unsent Mensaje en
-  // Espera, editable/discardable/promotable from the chip above the
+  // and they never coexist: `followUp` is the armed-but-unsent Pending
+  // Message, editable/discardable/promotable from the chip above the
   // textarea; `steering` is already sent, so it lives read-only in the
   // transcript as a bubble until the model receives it. Both are derived
   // from the same raw queues — the worker's queues are the only source of
@@ -226,15 +229,13 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     useFileBrowser();
   const pendingComments = fileBrowserState.pendingComments;
 
-  const [promptModal, setPromptModal] = useState<PromptSummary | null>(null);
-  // Opening of the skills/prompts dropdown, governed by the parent so the
-  // modal flow can close it when inserting the text (not on cancel).
-  const [promptDropdownOpen, setPromptDropdownOpen] = useState(false);
+  const refineHistory = useMemo(() => toRefineHistory(messages), [messages]);
 
   const { isLoadingRefinedPrompt, refinePrompt, undo, hasPreviousMessage } =
     usePromptRefiner({
       input,
       setInput,
+      messages: refineHistory,
       mode: "coding-agent",
       status: isRunning ? "submitted" : undefined,
     });
@@ -252,19 +253,6 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   const onPasteFiles = (fileList: FileList) => {
     void handleLocalFileUpload(setFiles, fileList, uploadOptions);
-  };
-
-  const handlePromptSelect = (promptName: string) => {
-    const prompt = prompts.find((p) => p.name === promptName);
-    if (prompt) setPromptModal(prompt);
-  };
-
-  const handlePromptInsert = (text: string) => {
-    setInput((prev) => (prev ? `${prev}\n\n${text}` : text));
-    setPromptModal(null);
-    // Inserting replaces the selector: the dropdown closes. On cancel the
-    // modal stays open so another prompt can be picked.
-    setPromptDropdownOpen(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -410,13 +398,6 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   // No model yet means the session's model is still being fetched from the
   // worker (picker shows a skeleton): sending must wait for it too.
   const inputIsLoading = isRunning || isLoading || !modelId;
-  const toggleSkill = (name: string) => {
-    setSelectedSkills((current) =>
-      current.includes(name)
-        ? current.filter((skill) => skill !== name)
-        : [...current, name],
-    );
-  };
 
   return (
     <div
@@ -441,108 +422,34 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
           {error || attachmentError}
         </div>
       )}
-      <form
-        onSubmit={handleSubmit}
-        className="bg-(--background) w-full max-w-5xl mx-auto pb-4 px-4 relative"
-      >
-        <PendingCommentsBar disabled={isRunning} />
-        {editingMessageId && (
-          <div
-            data-testid="edit-message-banner"
-            className="mb-2 flex w-full min-w-0 items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
-          >
-            <Pencil className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">
-              {"Editing message · "}
-              {discardedCount > 0
-                ? `${discardedCount} later message${discardedCount === 1 ? "" : "s"} will be discarded on send`
-                : "the session continues from here"}
-              {" · file changes already applied are not reverted"}
-            </span>
-            <button
-              type="button"
-              aria-label="Cancel edit"
-              title="Cancel edit (keeps your draft)"
-              onClick={handleCancelEdit}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-        {waitingMessageText && (
-          <div className="mb-2 flex w-full min-w-0 items-center gap-2" data-testid="followup-chip">
-            {/* The chip owns the pending follow-up actions (edit/discard/
-                promote) and keeps that message editable until it is sent;
-                an already-sent steering is shown as a bubble in the
-                conversation instead. */}
-            <span
-              aria-label="Pending follow-up"
-              title={waitingMessageText}
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300"
-            >
-              <span className="min-w-0 flex-1 truncate">{waitingMessageText}</span>
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                aria-label="Edit pending follow-up"
-                title="Edit (back to textarea)"
-                onClick={() => void handleEditPending()}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Discard pending follow-up"
-                title="Discard (never executes)"
-                onClick={() => void handleDiscardPending()}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Promote to steering"
-                title="Send now as steering (next request)"
-                onClick={() => void handlePromotePending()}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="relative w-full">
-          <Textarea
-            onChangeInput={setInput}
-            input={input}
-            isLoading={inputIsLoading}
-            isLoadingRefinedPrompt={isLoadingRefinedPrompt}
-            placeholder="Ask the coding agent..."
-            onPasteFiles={onPasteFiles}
-            files={files}
-            setFiles={setFiles}
-            disabled={hasPending}
-            leadingContent={
-              selectedSkills.length > 0 ? (
-                <div
-                  className="flex flex-wrap gap-2 px-4 pt-3"
-                  aria-label="Selected skills"
-                >
-                  {selectedSkills.map((skill) => (
-                    <SkillChip
-                      key={skill}
-                      name={skill}
-                      onRemove={isRunning ? undefined : () => toggleSkill(skill)}
-                    />
-                  ))}
-                </div>
-              ) : undefined
-            }
-          />
-          <div className="absolute left-3 bottom-2 flex items-center space-x-2">
+      <CodingAgentComposer
+        sessionId={sessionId}
+        formClassName="bg-(--background) w-full max-w-5xl mx-auto pb-4 px-4 relative"
+        draft={{
+          input,
+          setInput,
+          selectedSkills,
+          setSelectedSkills,
+          disabled: hasPending,
+          skillsDisabled: isRunning,
+        }}
+        capabilities={capabilities}
+        refiner={{
+          isLoading: isLoadingRefinedPrompt,
+          hasPreviousMessage,
+          onRefine: refinePrompt,
+          onUndo: undo,
+        }}
+        submit={{
+          onSubmit: handleSubmit,
+          isLoading: inputIsLoading,
+          disabled: hasPending,
+          hasContent: pendingComments.length > 0,
+          onCancel: isRunning ? () => void handleCancel() : undefined,
+        }}
+        attachments={{ files, setFiles, onPasteFiles }}
+        leadingControls={
+          <>
             <ReasoningControl
               level={thinkingLevel}
               levels={thinking?.levels ?? []}
@@ -554,80 +461,92 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
               supportedFiles={CODE_AGENT_SUPPORTED_FILES}
               disabled={isRunning}
             />
-            <SkillsControl
-              skills={skills}
-              selectedSkills={selectedSkills}
-              onToggle={toggleSkill}
-              isLoading={isLoadingSkills}
-              error={skillsError}
-              prompts={prompts}
-              isLoadingPrompts={isLoadingPrompts}
-              promptsError={promptsError}
-              onPromptSelect={handlePromptSelect}
-              open={promptDropdownOpen}
-              onOpenChange={setPromptDropdownOpen}
-              disabled={isRunning}
-            />
-          </div>
-          <div className="absolute right-3 bottom-2 flex items-center space-x-2">
-            {hasPreviousMessage && (
-              <ChatControl
-                Icon={Undo}
-                onClick={undo}
-                aria-label="Undo refined prompt"
-                disabled={hasPending}
-              />
-            )}
-            <ChatControl
-              Icon={WandSparkles}
-              onClick={refinePrompt}
-              disabled={!input.length || hasPending}
-              isLoading={isLoadingRefinedPrompt}
-              aria-label="Refine prompt"
-            />
-            {isRunning && (
-              <ChatControl
-                Icon={ArrowUp}
-                onClick={handleFollowUp}
-                aria-label="Queue follow-up"
-                disabled={!input.trim() || hasPending}
-              />
-            )}
+          </>
+        }
+        secondaryAction={
+          isRunning ? (
             <ChatControl
               Icon={ArrowUp}
-              type="submit"
-              aria-label="Send message"
-              disabled={
-                (!input.trim() &&
-                  pendingComments.length === 0 &&
-                  files.length === 0 &&
-                  selectedSkills.length === 0) ||
-                inputIsLoading ||
-                hasPending
-              }
-              isLoading={inputIsLoading}
-              // Only a running turn can be cancelled; while the session or
-              // model is still loading the spinner stays inert. With a
-              // queue armed (chip or steering bubble) the spinner is the
-              // surviving cancel: ChatControl
-              // ignores `disabled` in loading mode, so abort stays alive
-              // while the rest of the composer locks. Abort drains the
-              // queue worker-side and the text returns as a draft.
-              onLoadingClick={isRunning ? () => void handleCancel() : undefined}
+              onClick={handleFollowUp}
+              aria-label="Queue follow-up"
+              disabled={!input.trim() || hasPending}
             />
-          </div>
-        </div>
-      </form>
-      {promptModal && (
-        <PromptFormModal
-          prompt={promptModal}
-          sessionId={sessionId}
-          sessions={sessions}
-          open={!!promptModal}
-          onClose={() => setPromptModal(null)}
-          onInsert={handlePromptInsert}
-        />
-      )}
+          ) : undefined
+        }
+        header={
+          <>
+            <PendingCommentsBar disabled={isRunning} />
+            {editingMessageId && (
+              <div
+                data-testid="edit-message-banner"
+                className="mb-2 flex w-full min-w-0 items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
+              >
+                <Pencil className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  {"Editing message · "}
+                  {discardedCount > 0
+                    ? `${discardedCount} later message${discardedCount === 1 ? "" : "s"} will be discarded on send`
+                    : "the session continues from here"}
+                  {" · file changes already applied are not reverted"}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Cancel edit"
+                  title="Cancel edit (keeps your draft)"
+                  onClick={handleCancelEdit}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+            {waitingMessageText && (
+              <div className="mb-2 flex w-full min-w-0 items-center gap-2" data-testid="followup-chip">
+                {/* The chip owns the pending follow-up actions (edit/discard/
+                    promote) and keeps that message editable until it is sent;
+                    an already-sent steering is shown as a bubble in the
+                    conversation instead. */}
+                <span
+                  aria-label="Pending follow-up"
+                  title={waitingMessageText}
+                  className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300"
+                >
+                  <span className="min-w-0 flex-1 truncate">{waitingMessageText}</span>
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Edit pending follow-up"
+                    title="Edit (back to textarea)"
+                    onClick={() => void handleEditPending()}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Discard pending follow-up"
+                    title="Discard (never executes)"
+                    onClick={() => void handleDiscardPending()}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Promote to steering"
+                    title="Send now as steering (next request)"
+                    onClick={() => void handlePromotePending()}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        }
+      />
     </div>
   );
 };

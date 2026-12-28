@@ -66,6 +66,9 @@ export const ChatHub: React.FC<ChatHubProps> = ({ className }) => {
     usePromptRefiner({
       input: hub.input,
       setInput: hub.setInput,
+      messages: hub.messages,
+      mode: "chat",
+      status: hub.isSubmitting ? "submitted" : undefined,
     });
 
   return (
@@ -214,7 +217,7 @@ export const ChatHub: React.FC<ChatHubProps> = ({ className }) => {
             <ChatControl
               Icon={WandSparkles}
               onClick={refinePrompt}
-              disabled={!hub.input.length}
+              disabled={!hub.input.trim()}
               isLoading={isLoadingRefinedPrompt}
               aria-label="Refine prompt"
             />

@@ -15,7 +15,6 @@ import {
   listSessions,
   updateSessionLabel,
 } from "./session-store";
-import { authorizeCodingAgentSession } from "./bridge/session-auth";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { getDefaultThinkingLevel } from "@/lib/features/foundation-model/config";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
@@ -187,34 +186,6 @@ async function startInitialRun(args: {
     await updateSessionLabel({ userId, sessionId, label });
   }
   log.info("initial_run_started", { sessionId, modelRef: piModelId, runId });
-}
-
-export async function getSubagentSessionAction(input: {
-  parentSessionId: string;
-  toolCallId: string;
-}): Promise<{ subSessionId: string } | { error: string }> {
-  return withActionTrace("getSubagentSession", async (log) => {
-    try {
-      assertEnabled();
-      const userId = await getUserId();
-      // The Subagent is reachable only through a parent the caller owns: the
-      // same authorization decision the /snapshot and /connect routes make.
-      const access = await authorizeCodingAgentSession({
-        userId,
-        sessionId: input.parentSessionId,
-      });
-      if (access.outcome !== "owner") {
-        return { error: "Session not found" };
-      }
-      const client = openWorkerClient();
-      const result = await client.getSubagentSession(input);
-      log.info("action.result", { subSessionId: result.subSessionId });
-      return result;
-    } catch (err) {
-      log.warn("action.error", { message: String(err) });
-      return { error: err instanceof Error ? err.message : String(err) };
-    }
-  });
 }
 
 export interface CodingAgentModel {

@@ -2,12 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { v4 } from "uuid";
-import type {
-  ChatHub,
-  HubInstance,
-  SubmitHandler,
-  SubmitMessage,
-} from "../types";
+import type { ChatHub, HubInstance, SubmitHandler } from "../types";
 import {
   chatModelKeys,
   type chatModelId,
@@ -32,11 +27,12 @@ const buildHubUserMessage = ({
 }: {
   input: string;
   files: FilePart[];
-}): SubmitMessage => {
+}): ChatbotMessage => {
   const textFiles = files.filter((f) => f.textContent);
   const otherFiles = files.filter((f) => !f.textContent);
 
   return {
+    id: v4(),
     role: "user",
     parts: [
       { type: "text", text: input },
@@ -81,6 +77,7 @@ export const useChatHub = ({
 
   const { input, setInput, handleInputChange } = useChatInputState("");
   const [files, setFiles] = useState<FilePart[]>([]);
+  const [messages, setMessages] = useState<ChatbotMessage[]>([]);
 
   const sendEnabled =
     useChatSendEnabled({ input, files }) && instances.length > 0;
@@ -193,6 +190,7 @@ export const useChatHub = ({
       setFiles([]);
 
       const message = buildHubUserMessage({ input, files });
+      setMessages((prev) => [...prev, message]);
 
       // Collect all handler promises and wait for all to settle
       const promises = Array.from(submitHandlersRef.current).map((handler) =>
@@ -256,6 +254,8 @@ export const useChatHub = ({
     updateInstanceChatMode,
     updateInstanceConfig,
     persistChat,
+
+    messages,
 
     input,
     setInput,

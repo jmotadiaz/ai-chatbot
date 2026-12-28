@@ -191,7 +191,7 @@ Chatbot code that connects the UI with the Coding Agent Worker. It is made up of
 _Avoid_: bridge or UI (bare), proxy
 
 **Coding Agent UI**:
-Part of the Coding Agent Client that renders and manages the state of Coding Agent Sessions in the Chat: hooks, session store, skill commands.
+Part of the Coding Agent Client that renders and manages the state of Coding Agent Sessions in the Chat: hooks, session store, skill commands. The session store is the framework-free piece that owns the session stream, reconnect cursor, reconnection and pending queues behind a thin React adapter.
 _Avoid_: agent components
 
 **Coding Agent Bridge**:

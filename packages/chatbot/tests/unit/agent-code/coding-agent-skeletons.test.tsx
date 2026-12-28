@@ -12,11 +12,6 @@ vi.mock("@/app/providers", () => ({
   }),
 }));
 vi.mock("@/app/actions/theme", () => ({ updateTheme: vi.fn() }));
-// The nested SubagentToolLink imports the "use server" actions module, which
-// pulls server-only deps (DB, tracing sinks) into the jsdom environment.
-vi.mock("@/lib/features/code/actions", () => ({
-  getSubagentSessionAction: vi.fn(),
-}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 // jsdom in this setup does not expose the CSS global the Textarea autosize
 // effect probes.

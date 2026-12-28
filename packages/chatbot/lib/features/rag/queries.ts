@@ -533,6 +533,20 @@ export const deleteResourceById =
     }
   };
 
+export async function projectHasResources(projectId: string): Promise<boolean> {
+  try {
+    const [row] = await getDb()
+      .select({ id: projectResource.id })
+      .from(projectResource)
+      .where(eq(projectResource.projectId, projectId))
+      .limit(1);
+    return row !== undefined;
+  } catch (error) {
+    console.error("Failed to check project resources", error);
+    return false;
+  }
+}
+
 export async function getProjectResourcesPaginated({
   projectId,
   limit,

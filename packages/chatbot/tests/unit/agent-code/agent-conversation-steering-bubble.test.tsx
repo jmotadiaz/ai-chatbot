@@ -5,11 +5,6 @@ import type * as React from "react";
 import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-// ToolCallDetail reaches SubagentToolLink, which imports the "use server"
-// actions module (DB, auth) and breaks in jsdom.
-vi.mock("@/lib/features/code/actions", () => ({
-  getSubagentSessionAction: vi.fn(),
-}));
 // The header/footer building blocks pulled in by the conversation frame pull
 // app-level providers (next-auth) and server actions (DB) into jsdom.
 vi.mock("@/app/providers", () => ({

@@ -123,7 +123,7 @@ const Chat: React.FC<ChatProps> = ({ className }) => {
               <ChatControl
                 Icon={WandSparkles}
                 onClick={refinePrompt}
-                disabled={!input.length}
+                disabled={!input.trim()}
                 isLoading={isLoadingRefinedPrompt}
                 aria-label="Refine prompt"
               />

@@ -29,10 +29,9 @@ export const SubagentSessionView: React.FC<SubagentSessionViewProps> = ({
   subSessionId,
 }) => {
   const { items, isRunning, status, turnFiles } = useCodingAgent({
+    mode: "readonly",
     project,
     sessionId: subSessionId,
-    // The view never sends messages, so no model is needed.
-    modelId: "",
     parentSessionId,
   });
 

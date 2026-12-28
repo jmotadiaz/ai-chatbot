@@ -1,132 +1,113 @@
 /** @vitest-environment jsdom */
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import {
+  setupAgentCodeChatSeam,
+  stubCssSupport,
+} from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
-import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
+import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
 
-const mocks = vi.hoisted(() => ({
-  cancel: vi.fn(() => Promise.resolve()),
-  sendMessage: vi.fn(() => Promise.resolve(true)),
-  enqueueFollowUp: vi.fn(() => Promise.resolve()),
-  hookResult: {
-    messages: [],
-    items: [],
-    toolErrors: new Map(),
-    turnFiles: new Map(),
-    isRunning: false,
-    isLoading: false,
-    sendMessage: undefined as unknown as () => Promise<boolean>,
-    pendingQueues: { steering: [] as string[], followUp: [] as string[] },
-    enqueueFollowUp: undefined as unknown as (text: string) => Promise<void>,
-    status: { kind: "idle" } as AgentStatus,
-    error: null as string | null,
-    cancel: undefined as unknown as () => Promise<void>,
-  },
-}));
-mocks.hookResult.sendMessage = mocks.sendMessage;
-mocks.hookResult.enqueueFollowUp = mocks.enqueueFollowUp;
-mocks.hookResult.cancel = mocks.cancel;
+// AgentConversation renders the real transcript, whose shells expect the app
+// environment providers.
+vi.mock("next/navigation", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockNextNavigation(),
+);
+vi.mock("@/app/providers", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppProviders(),
+);
+vi.mock("@/app/actions/theme", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppThemeActions(),
+);
 
-vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: () => mocks.hookResult,
-}));
-vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
-  usePromptRefiner: () => ({
-    isLoadingRefinedPrompt: false,
-    refinePrompt: vi.fn(),
-    undo: vi.fn(),
-    hasPreviousMessage: false,
-  }),
-}));
-vi.mock("@/components/code/agent-conversation", () => ({
-  AgentConversation: () => null,
-}));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  useFileBrowser: () => ({
-    state: { pendingComments: [] },
-    actions: { clearComments: vi.fn() },
-  }),
-}));
-vi.mock("@/components/code/file-browser/pending-comments-bar", () => ({
-  PendingCommentsBar: () => null,
-}));
+const seam = setupAgentCodeChatSeam();
 
-// jsdom in this setup does not expose the CSS global the Textarea autosize
-// effect probes.
-vi.stubGlobal("CSS", { supports: () => true });
+stubCssSupport();
+
+beforeEach(() => {
+  seam.reset();
+  window.localStorage.clear();
+});
 
 afterEach(() => {
   cleanup();
-  mocks.enqueueFollowUp.mockClear();
-  mocks.sendMessage.mockClear();
-  mocks.enqueueFollowUp.mockImplementation(() => Promise.resolve());
-  mocks.hookResult.isRunning = false;
-  mocks.hookResult.isLoading = false;
-  mocks.hookResult.pendingQueues = { steering: [], followUp: [] };
 });
 
 const renderChat = () =>
-  render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />);
+  render(
+    <FileBrowserProvider project="p" sessionId="s">
+      <AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} />
+    </FileBrowserProvider>,
+  );
 
 describe("AgentCodeChat follow-up", () => {
-  it("hides the follow-up button while no turn is running", () => {
-    mocks.hookResult.isRunning = false;
+  it("hides the follow-up button while no turn is running", async () => {
     renderChat();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Send message").getAttribute("type")).toBe("submit"),
+    );
     expect(screen.queryByLabelText("Queue follow-up")).toBeNull();
   });
 
-  it("shows the follow-up button during an active turn", () => {
-    mocks.hookResult.isRunning = true;
+  it("shows the follow-up button during an active turn", async () => {
+    seam.snapshot = { messages: [], cursor: null, running: true };
     renderChat();
-    expect(screen.getByLabelText("Queue follow-up")).toBeDefined();
+    expect(await screen.findByLabelText("Queue follow-up")).toBeDefined();
   });
 
   it("enqueues the typed text and clears the textarea on success", async () => {
-    mocks.hookResult.isRunning = true;
+    seam.snapshot = { messages: [], cursor: null, running: true };
     renderChat();
+    await screen.findByLabelText("Queue follow-up");
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "also fix the typo" },
     });
     fireEvent.click(screen.getByLabelText("Queue follow-up"));
 
-    await vi.waitFor(() => {
-      expect(mocks.enqueueFollowUp).toHaveBeenCalledWith("also fix the typo");
+    await waitFor(() => expect(seam.requests.followUp).toHaveLength(1));
+    expect(seam.requests.followUp[0]).toEqual({
+      sessionId: "s",
+      text: "also fix the typo",
     });
-    await vi.waitFor(() => {
+    await waitFor(() => {
       // No jest-dom in this repo; read the native property.
       expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).value).toBe("");
     });
   });
 
   it("keeps the typed text when enqueueing fails", async () => {
-    mocks.hookResult.isRunning = true;
-    mocks.enqueueFollowUp.mockImplementation(() => Promise.reject(new Error("offline")));
+    seam.snapshot = { messages: [], cursor: null, running: true };
+    seam.followUpResponse = () => HttpResponse.error();
     renderChat();
+    await screen.findByLabelText("Queue follow-up");
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "also fix the typo" },
     });
     fireEvent.click(screen.getByLabelText("Queue follow-up"));
 
-    await vi.waitFor(() => {
-      expect(mocks.enqueueFollowUp).toHaveBeenCalledTimes(1);
-    });
+    await waitFor(() => expect(seam.requests.followUp).toHaveLength(1));
     expect((screen.getByTestId("chat-input") as HTMLTextAreaElement).value).toBe(
       "also fix the typo",
     );
   });
 
-  it("shows the pending chip above the textarea", () => {
-    mocks.hookResult.isRunning = true;
-    mocks.hookResult.pendingQueues = { steering: [], followUp: ["also fix the typo"] };
+  it("shows the pending chip above the textarea", async () => {
+    seam.snapshot = {
+      messages: [],
+      cursor: null,
+      running: true,
+      pending: { steering: [], followUp: ["also fix the typo"] },
+    };
     renderChat();
-    const chip = screen.getByTestId("followup-chip");
+    const chip = await screen.findByTestId("followup-chip");
     expect(chip.textContent).toContain("also fix the typo");
   });
 
-  it("hides the chip when nothing is pending", () => {
-    mocks.hookResult.isRunning = true;
-    mocks.hookResult.pendingQueues = { steering: [], followUp: [] };
+  it("hides the chip when nothing is pending", async () => {
+    seam.snapshot = { messages: [], cursor: null, running: true };
     renderChat();
+    await screen.findByLabelText("Queue follow-up");
     expect(screen.queryByTestId("followup-chip")).toBeNull();
   });
 });

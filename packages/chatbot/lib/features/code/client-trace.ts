@@ -8,16 +8,19 @@ interface ClientTraceInput {
   payload?: unknown;
 }
 
-export function writeClientTrace({
-  runId,
-  sessionId,
-  eventName,
-  level = "info",
-  payload,
-}: ClientTraceInput): void {
+export function writeClientTrace(
+  {
+    runId,
+    sessionId,
+    eventName,
+    level = "info",
+    payload,
+  }: ClientTraceInput,
+  fetchImpl: typeof fetch = (input, init) => fetch(input, init),
+): void {
   if (typeof window === "undefined") return;
 
-  void fetch("/api/agent/code/trace", {
+  void fetchImpl("/api/agent/code/trace", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     keepalive: true,

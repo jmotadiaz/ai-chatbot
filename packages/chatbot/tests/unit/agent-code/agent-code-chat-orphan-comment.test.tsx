@@ -1,89 +1,73 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  seedPendingComments,
+  setupAgentCodeChatSeam,
+  stubCssSupport,
+} from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
-import type { AgentStatus } from "@/lib/features/code/hooks/use-coding-agent";
+import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
 import type { PendingComment } from "@/components/code/file-browser/types";
 
-const mocks = vi.hoisted(() => ({
-  sendMessage: vi.fn(() => Promise.resolve(true)),
-  clearComments: vi.fn(),
-  pendingComments: [] as PendingComment[],
-  hookResult: {
-    messages: [],
-    items: [],
-    toolErrors: new Map(),
-    turnFiles: new Map(),
-    isRunning: false,
-    isLoading: false,
-    sendMessage: undefined as unknown as () => Promise<boolean>,
-    pendingQueues: { steering: [] as string[], followUp: [] as string[] },
-    enqueueFollowUp: vi.fn(),
-    status: { kind: "idle" } as AgentStatus,
-    error: null as string | null,
-    cancel: vi.fn(),
-  },
-}));
-mocks.hookResult.sendMessage = mocks.sendMessage;
+// AgentConversation renders the real transcript, whose shells expect the app
+// environment providers.
+vi.mock("next/navigation", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockNextNavigation(),
+);
+vi.mock("@/app/providers", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppProviders(),
+);
+vi.mock("@/app/actions/theme", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppThemeActions(),
+);
 
-vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: () => mocks.hookResult,
-}));
-vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
-  usePromptRefiner: () => ({
-    isLoadingRefinedPrompt: false,
-    refinePrompt: vi.fn(),
-    undo: vi.fn(),
-    hasPreviousMessage: false,
-  }),
-}));
-vi.mock("@/components/code/agent-conversation", () => ({
-  AgentConversation: () => null,
-}));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  useFileBrowser: () => ({
-    state: { pendingComments: mocks.pendingComments },
-    actions: { clearComments: mocks.clearComments },
-  }),
-}));
+const seam = setupAgentCodeChatSeam();
 
-vi.stubGlobal("CSS", { supports: () => true });
-
-afterEach(() => {
-  cleanup();
-  mocks.sendMessage.mockClear();
-  mocks.clearComments.mockClear();
-  mocks.pendingComments = [];
-});
+stubCssSupport();
 
 const modelThinking = new Map([
   ["m", { levels: ["low"] as ("low")[], defaultLevel: "low" as const }],
 ]);
 
+const orphanedComment: PendingComment = {
+  id: "rc-orphan",
+  kind: "response",
+  messageId: "a-missing-id",
+  turnNumber: 3,
+  startLine: 1,
+  endLine: 1,
+  lineText: "some answer",
+  text: "este comentario quedó huérfano",
+  createdAt: 1,
+};
+
+beforeEach(() => {
+  seam.reset();
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
 describe("AgentCodeChat orphaned comment guard", () => {
   it("blocks submission and shows error if a response comment points to a missing message", async () => {
-    mocks.pendingComments = [
-      {
-        id: "rc-orphan",
-        kind: "response",
-        messageId: "a-missing-id",
-        turnNumber: 3,
-        startLine: 1,
-        endLine: 1,
-        lineText: "some answer",
-        text: "este comentario quedó huérfano",
-        createdAt: 1,
-      },
-    ];
-
+    seedPendingComments("s", [orphanedComment]);
     render(
-      <AgentCodeChat
-        project="p"
-        sessionId="s"
-        modelId="m"
-        modelThinking={modelThinking}
-      />,
+      <FileBrowserProvider project="p" sessionId="s">
+        <AgentCodeChat
+          project="p"
+          sessionId="s"
+          modelId="m"
+          modelThinking={modelThinking}
+        />
+      </FileBrowserProvider>,
     );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Send message").getAttribute("type")).toBe("submit"),
+    );
+    await screen.findByLabelText("Remove comment on Response 3 line 1");
 
     const textarea = screen.getByTestId("chat-input");
     fireEvent.change(textarea, { target: { value: "hola agente" } });
@@ -91,11 +75,13 @@ describe("AgentCodeChat orphaned comment guard", () => {
     const submitBtn = screen.getByRole("button", { name: "Send message" });
     fireEvent.click(submitBtn);
 
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(
-        "Response 3 is no longer available. Remove its orphaned comment before sending.",
-      ),
-    ).toBeDefined();
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Response 3 is no longer available. Remove its orphaned comment before sending.",
+        ),
+      ).toBeDefined(),
+    );
+    expect(seam.requests.run).toHaveLength(0);
   });
 });

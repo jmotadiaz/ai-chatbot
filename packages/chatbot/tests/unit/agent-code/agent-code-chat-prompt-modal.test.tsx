@@ -1,85 +1,78 @@
 /** @vitest-environment jsdom */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, waitForElementToBeRemoved } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+} from "@testing-library/react";
+import {
+  setupAgentCodeChatSeam,
+  stubCssSupport,
+} from "../../helpers/agent-code-chat-seam";
 import { AgentCodeChat } from "@/components/code/agent-code-chat";
+import { FileBrowserProvider } from "@/components/code/file-browser/file-browser-provider";
 import {
   IDLE_SESSION_CAPABILITIES,
 } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 
-const mocks = vi.hoisted(() => ({
-  promptsResult: {
-    prompts: [
-      {
-        name: "review",
-        description: "Review a session",
-        inputs: [
-          { name: "target_session", kind: "session", description: "Session", required: true },
-        ],
-      },
-    ],
-    sessions: [{ sessionId: "s1", label: "Session A" }],
-    isLoading: false,
-    error: null as string | null,
-  },
-}));
+// AgentConversation renders the real transcript, whose shells expect the app
+// environment providers.
+vi.mock("next/navigation", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockNextNavigation(),
+);
+vi.mock("@/app/providers", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppProviders(),
+);
+vi.mock("@/app/actions/theme", async () =>
+  (await import("../../helpers/agent-code-chat-seam")).mockAppThemeActions(),
+);
 
-vi.mock("@/lib/features/code/hooks/use-coding-agent", () => ({
-  useCodingAgent: () => ({
-    messages: [],
-    items: [],
-    toolErrors: new Map(),
-    turnFiles: new Map(),
-    isRunning: false,
-    isLoading: false,
-    sendMessage: vi.fn(() => Promise.resolve(true)),
-    pendingQueues: { steering: [], followUp: [] },
-    status: { kind: "idle" },
-    error: null,
-    cancel: undefined as unknown as () => Promise<void>,
-  }),
-}));
+const seam = setupAgentCodeChatSeam();
+
 const capabilities = {
   ...IDLE_SESSION_CAPABILITIES,
-  prompts: mocks.promptsResult.prompts,
-  sessions: mocks.promptsResult.sessions,
+  prompts: [
+    {
+      name: "review",
+      description: "Review a session",
+      inputs: [
+        { name: "target_session", kind: "session" as const, description: "Session", required: true },
+      ],
+    },
+  ],
+  sessions: [{ sessionId: "s1", label: "Session A" }],
 };
 
-vi.mock("@/lib/features/meta-prompt/hooks/use-prompt-refiner", () => ({
-  usePromptRefiner: () => ({
-    isLoadingRefinedPrompt: false,
-    refinePrompt: vi.fn(),
-    undo: vi.fn(),
-    hasPreviousMessage: false,
-  }),
-}));
-vi.mock("@/components/code/agent-conversation", () => ({
-  AgentConversation: () => null,
-}));
-vi.mock("@/components/code/file-browser/file-browser-provider", () => ({
-  useFileBrowser: () => ({
-    state: { pendingComments: [] },
-    actions: { clearComments: vi.fn() },
-  }),
-}));
-vi.mock("@/components/code/file-browser/pending-comments-bar", () => ({
-  PendingCommentsBar: () => null,
-}));
+stubCssSupport();
 
-// jsdom in this setup does not expose the CSS global the Textarea autosize
-// effect probes. Re-stubbed in beforeEach because afterEach unstubs globals
-// (the fetch mock of the prompt-resolve flow).
 beforeEach(() => {
-  vi.stubGlobal("CSS", { supports: () => true });
+  seam.reset();
+  window.localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
 });
+
+const renderChat = () =>
+  render(
+    <FileBrowserProvider project="p" sessionId="s">
+      <AgentCodeChat
+        project="p"
+        sessionId="s"
+        modelId="m"
+        modelThinking={new Map()}
+        capabilities={capabilities}
+      />
+    </FileBrowserProvider>,
+  );
 
 describe("AgentCodeChat prompt modal", () => {
   it("passes the labeled sessions into the session select of the prompt form", async () => {
-    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
+    renderChat();
 
     // The dropdown popup opens via startTransition: use async queries
     // (findBy*) instead of getBy* to wait for the flush.
@@ -95,7 +88,7 @@ describe("AgentCodeChat prompt modal", () => {
   });
 
   it("keeps the dropdown open when the prompt modal is cancelled", async () => {
-    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
+    renderChat();
 
     fireEvent.click(screen.getByLabelText("Select skills"));
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
@@ -112,14 +105,7 @@ describe("AgentCodeChat prompt modal", () => {
   });
 
   it("closes the dropdown when the prompt is inserted", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => ({ text: "resolved text" }),
-      })),
-    );
-    render(<AgentCodeChat project="p" sessionId="s" modelId="m" modelThinking={new Map()} capabilities={capabilities} />);
+    renderChat();
 
     fireEvent.click(screen.getByLabelText("Select skills"));
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
@@ -129,6 +115,11 @@ describe("AgentCodeChat prompt modal", () => {
     fireEvent.change(select, { target: { value: "s1" } });
     fireEvent.click(screen.getByRole("button", { name: "Insert" }));
 
+    await waitFor(() => expect(seam.requests.promptResolve).toHaveLength(1));
+    expect(seam.requests.promptResolve[0]).toEqual({
+      sessionId: "s",
+      body: { promptName: "review", values: { target_session: "s1" } },
+    });
     await waitForElementToBeRemoved(() =>
       screen.queryByRole("tab", { name: "Prompts" }),
     );
