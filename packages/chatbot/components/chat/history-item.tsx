@@ -49,7 +49,7 @@ export const ChatHistoryItem: React.FC<ChatHistoryItemProps> = memo(
               disabled={isPinning}
               aria-label={chat.pinned ? "Unpin chat" : "Pin chat"}
             >
-              <Pin className={cn("w-4 h-4", chat.pinned && "fill-primary")} />
+              <Pin className={cn("size-4", chat.pinned && "fill-primary")} />
             </Button>
             <div className="w-px h-4 bg-muted-foreground" />
             <Button
@@ -60,7 +60,7 @@ export const ChatHistoryItem: React.FC<ChatHistoryItemProps> = memo(
               disabled={isDeleting}
               aria-label={`Delete chat ${chat.title}`}
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="size-4" />
             </Button>
           </div>
         </li>

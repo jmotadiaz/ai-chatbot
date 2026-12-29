@@ -427,6 +427,7 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
           isRunning ? (
             <ChatControl
               Icon={ArrowUp}
+              variant="solid"
               onClick={handleFollowUp}
               aria-label="Queue follow-up"
               disabled={!input.trim() || hasPending}

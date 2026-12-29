@@ -140,7 +140,11 @@ test.describe("Chat Navigation", () => {
 
       // Real user input releases the initial scroll anchor.
       await chatPage.chat.navigation.releaseInitialAnchorLock();
-      await chatPage.chat.navigation.scrollToMessage(userMessageText(6));
+      // Aligned to the top, so message 5 is above the viewport whatever the
+      // text metrics are.
+      await chatPage.chat.navigation.scrollToMessage(userMessageText(6), {
+        block: "start",
+      });
 
       // Verify message 6 is visible
       await chatPage.chat.navigation.assertUserMessageInViewport(

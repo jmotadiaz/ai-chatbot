@@ -66,7 +66,7 @@ export const Textarea = ({
   return (
     <div
       className={cn(
-        "bg-input w-full rounded-2xl border-2 border-transparent has-[:focus]:border-ring shadow-xs overflow-hidden",
+        "bg-card w-full rounded-2xl border border-border has-[:focus]:border-ring transition-colors overflow-hidden",
         containerClassName
       )}
     >

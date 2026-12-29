@@ -58,7 +58,7 @@ export const ProjectListItem: React.FC<ProjectListItemProps> = ({
               label="New chat"
               className={buttonVariants({ variant: "outline", size: "icon" })}
             >
-              <MessageCircle className="h-4 w-4" />
+              <MessageCircle className="size-4" />
             </NewChatLink>
             <NewChatLink
               projectId={id}
@@ -66,7 +66,7 @@ export const ProjectListItem: React.FC<ProjectListItemProps> = ({
               label="New temporary chat"
               className={buttonVariants({ variant: "outline", size: "icon" })}
             >
-              <MessageCircleDashed className="h-4 w-4" />
+              <MessageCircleDashed className="size-4" />
             </NewChatLink>
             <ChatLink href={`/project/${id}/edit`}>
               <Button variant="outline" aria-label="Edit project">

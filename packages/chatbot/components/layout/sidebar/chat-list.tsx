@@ -79,7 +79,7 @@ export const ChatsSection: React.FC<ChatsSectionProps> = ({
             label="New temporary chat"
             className={buttonVariants({ variant: "icon", size: "icon" })}
           >
-            <MessageCircleDashed className="h-4 w-4" />
+            <MessageCircleDashed className="size-4" />
           </NewChatLink>
         </div>
       </div>

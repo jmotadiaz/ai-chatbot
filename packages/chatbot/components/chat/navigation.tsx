@@ -79,7 +79,7 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
                 onClick={scrollToTop}
                 ariaLabel="Scroll to top"
               >
-                <ChevronsUp className="h-4 w-4" />
+                <ChevronsUp className="size-4" />
               </ChatNavigationButton>
             )}
           </div>
@@ -90,7 +90,7 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
                 onClick={scrollToPrev}
                 ariaLabel="Previous message"
               >
-                <ChevronUp className="h-4 w-4" />
+                <ChevronUp className="size-4" />
               </ChatNavigationButton>
             )}
           </div>
@@ -101,7 +101,7 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
                 onClick={scrollToNext}
                 ariaLabel="Next message"
               >
-                <ChevronDown className="h-4 w-4" />
+                <ChevronDown className="size-4" />
               </ChatNavigationButton>
             )}
           </div>
@@ -112,7 +112,7 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
                 onClick={scrollToBottom}
                 ariaLabel="Scroll to bottom"
               >
-                <ChevronsDown className="h-4 w-4" />
+                <ChevronsDown className="size-4" />
               </ChatNavigationButton>
             )}
           </div>
