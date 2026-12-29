@@ -15,16 +15,17 @@ export const Item: React.FC<ItemProps> = ({
 }) => {
   return (
     <div
+      data-active={active ? "true" : undefined}
       className={cn(
-        "px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-zinc-700 rounded-lg transition-colors select-none",
-        { "dark:bg-zinc-700 bg-gray-200 animate-pulse duration-600": loading },
-        { "dark:bg-zinc-700 bg-gray-200": active },
+        "group/item px-3 py-2 text-sm text-foreground hover:bg-secondary-accent has-focus-visible:bg-secondary-accent rounded-lg transition-colors select-none",
+        { "bg-secondary-accent animate-pulse duration-600": loading },
+        { "bg-secondary-accent": active },
         className
       )}
       {...props}
     >
       <div
-        className={cn("flex items-center gap-3", {
+        className={cn("flex items-center gap-2.5", {
           "opacity-0": loading,
         })}
         role="listitem"

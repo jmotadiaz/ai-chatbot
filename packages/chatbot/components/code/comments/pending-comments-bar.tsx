@@ -15,7 +15,7 @@ export const PendingCommentsBar: React.FC<PendingCommentsBarProps> = ({
   return (
     <div
       data-testid="pending-comments-bar"
-      className="flex max-w-full items-center gap-2 overflow-x-auto scrollbar-none pb-2"
+      className="flex max-w-full items-center gap-1.5 overflow-x-auto px-3 pt-3 scrollbar-none"
     >
       {comments.map((comment) => (
         <CommentChip

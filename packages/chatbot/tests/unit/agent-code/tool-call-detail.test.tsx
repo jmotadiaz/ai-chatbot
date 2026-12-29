@@ -114,14 +114,6 @@ describe("ToolCallDetail", () => {
     expect(queryByText("Show less")).toBeNull();
   });
 
-  it("has left border container class", async () => {
-    const { container } = render(<ToolCallDetail group={base} />);
-    await new Promise((r) => setTimeout(r, 0));
-    const borderEl = container.querySelector(".border-l-2");
-    expect(borderEl).not.toBeNull();
-    expect(borderEl?.className).toContain("border-zinc-300");
-  });
-
   it("shows placeholder when args empty", async () => {
     const { findByText } = render(<ToolCallDetail group={{ ...base, args: "" }} />);
     expect(await findByText("(no parameters)")).toBeDefined();

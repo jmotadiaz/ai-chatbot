@@ -1,8 +1,12 @@
 import { ChevronUp, ChevronDown, ChevronsDown, ChevronsUp } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/helpers";
 
+/**
+ * All four controls always render: a `show*` flag that is false disables
+ * its control instead of removing it, so the group keeps one stable shape
+ * and position while scrolling.
+ */
 interface ChatNavigationProps {
   showPrev: boolean;
   showNext: boolean;
@@ -15,41 +19,24 @@ interface ChatNavigationProps {
   className?: string;
 }
 
-const buttonVariants = {
-  initial: { opacity: 0, scale: 0.8 },
-  animate: { opacity: 1, scale: 1 },
-  exit: { opacity: 0, scale: 0.8 },
-};
-
-const buttonTransition = {
-  duration: 0.25,
-  ease: "easeInOut" as const,
-};
-
 const ChatNavigationButton: React.FC<{
   onClick: () => void;
   ariaLabel: string;
+  disabled: boolean;
   children: React.ReactNode;
-}> = ({ onClick, ariaLabel, children }) => (
-  <motion.div
-    key="prev"
-    variants={buttonVariants}
-    initial="initial"
-    animate="animate"
-    exit="exit"
-    transition={buttonTransition}
-    className="pointer-events-auto"
+}> = ({ onClick, ariaLabel, disabled, children }) => (
+  <Button
+    variant="icon"
+    size="icon"
+    type="button"
+    className="size-8"
+    onClick={onClick}
+    aria-label={ariaLabel}
+    title={ariaLabel}
+    disabled={disabled}
   >
-    <Button
-      variant="secondary"
-      size="icon"
-      className="rounded-full shadow-md h-8 w-8 bg-secondary border border-border opacity-90"
-      onClick={onClick}
-      aria-label={ariaLabel}
-    >
-      {children}
-    </Button>
-  </motion.div>
+    {children}
+  </Button>
 );
 
 export const ChatNavigation: React.FC<ChatNavigationProps> = ({
@@ -64,60 +51,43 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
   className,
 }) => {
   return (
-    <AnimatePresence>
-      <div
-        className={cn(
-          "absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none",
-          className
-        )}
-        data-testid="chat-navigation-wrapper"
+    <div
+      className={cn(
+        // Next to the text column where there is room for it, over its bottom
+        // right corner where there is not.
+        "absolute right-3 bottom-2 z-10 flex rounded-lg border border-border bg-background p-0.5 lg:right-[max(1rem,calc(50%-29.5rem))] lg:bottom-3 lg:flex-col",
+        className
+      )}
+      data-testid="chat-navigation-wrapper"
+    >
+      <ChatNavigationButton
+        onClick={scrollToTop}
+        ariaLabel="Scroll to top"
+        disabled={!showTop}
       >
-        <div className="grid grid-cols-4 gap-3 w-[164px]">
-          <div className="flex justify-center items-center w-8">
-            {showTop && (
-              <ChatNavigationButton
-                onClick={scrollToTop}
-                ariaLabel="Scroll to top"
-              >
-                <ChevronsUp className="h-4 w-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-
-          <div className="flex justify-center items-center w-8">
-            {showPrev && (
-              <ChatNavigationButton
-                onClick={scrollToPrev}
-                ariaLabel="Previous message"
-              >
-                <ChevronUp className="h-4 w-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-
-          <div className="flex justify-center items-center w-8">
-            {showNext && (
-              <ChatNavigationButton
-                onClick={scrollToNext}
-                ariaLabel="Next message"
-              >
-                <ChevronDown className="h-4 w-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-
-          <div className="flex justify-center items-center w-8">
-            {showBottom && (
-              <ChatNavigationButton
-                onClick={scrollToBottom}
-                ariaLabel="Scroll to bottom"
-              >
-                <ChevronsDown className="h-4 w-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-        </div>
-      </div>
-    </AnimatePresence>
+        <ChevronsUp className="size-4" />
+      </ChatNavigationButton>
+      <ChatNavigationButton
+        onClick={scrollToPrev}
+        ariaLabel="Previous message"
+        disabled={!showPrev}
+      >
+        <ChevronUp className="size-4" />
+      </ChatNavigationButton>
+      <ChatNavigationButton
+        onClick={scrollToNext}
+        ariaLabel="Next message"
+        disabled={!showNext}
+      >
+        <ChevronDown className="size-4" />
+      </ChatNavigationButton>
+      <ChatNavigationButton
+        onClick={scrollToBottom}
+        ariaLabel="Scroll to bottom"
+        disabled={!showBottom}
+      >
+        <ChevronsDown className="size-4" />
+      </ChatNavigationButton>
+    </div>
   );
 };

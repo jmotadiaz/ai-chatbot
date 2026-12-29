@@ -155,7 +155,7 @@ test.describe("Chat resume", () => {
     // The mount probe answers 204 via ?after, and resumeGate serialises the
     // send behind it so the probe cannot race the new turn.
     await chatPage.goto(chat.id);
-    await chatPage.header.modelPicker.selectModel("slowStream");
+    await chatPage.chat.modelPicker.selectModel("slowStream");
     await chatPage.chat.sendMessage(SLOW_PROMPT);
 
     // The fetch died mid-body: part of the text is on screen and the client
@@ -200,7 +200,7 @@ test.describe("Chat resume", () => {
 
     const chatPage = new ChatPage(page);
     await chatPage.goto(chat.id);
-    await chatPage.header.modelPicker.selectModel("slowStream");
+    await chatPage.chat.modelPicker.selectModel("slowStream");
     await chatPage.chat.sendMessage(SLOW_PROMPT);
 
     const slowAssistant = slowAssistantOf(chatPage);
@@ -238,7 +238,7 @@ test.describe("Chat resume", () => {
     // decisive evidence of the `?after` match — with an empty registry any
     // probe would answer `204` anyway.
     await chatPage.goto(chat.id);
-    await chatPage.header.modelPicker.selectModel("slowStream");
+    await chatPage.chat.modelPicker.selectModel("slowStream");
     await chatPage.chat.sendMessage(SLOW_PROMPT);
     await expect(
       chatPage.chat.assistantMessages.filter({ hasText: "SLOW chunk" }),
@@ -286,7 +286,7 @@ test.describe("Chat resume", () => {
     const chatPage = new ChatPage(page);
 
     await chatPage.goto(chat.id);
-    await chatPage.header.modelPicker.selectModel("slowStream");
+    await chatPage.chat.modelPicker.selectModel("slowStream");
 
     // Regenerate the seeded answer (A1): the SDK truncates it client-side
     // and streams a replacement. The reload button renders only while the
@@ -327,7 +327,7 @@ test.describe("Chat resume", () => {
     // The turn's config persisted at turn start: the reopened picker shows
     // the model the in-flight turn is actually using (not the chat's stale
     // default — `onFinish` had not run yet).
-    await expect(chatPage.header.modelPicker.modelPicker).toContainText(
+    await expect(chatPage.chat.modelPicker.modelPicker).toContainText(
       "slowStream",
     );
 
@@ -343,7 +343,7 @@ test.describe("Chat resume", () => {
     await expect(chatPage.chat.userMessages.filter({ hasText: SEED_QUESTION })).toHaveCount(
       1,
     );
-    await expect(chatPage.header.modelPicker.modelPicker).toContainText(
+    await expect(chatPage.chat.modelPicker.modelPicker).toContainText(
       "slowStream",
     );
   });
@@ -356,7 +356,7 @@ test.describe("Chat resume", () => {
     const chatPage = new ChatPage(page);
 
     await chatPage.goto(chat.id);
-    await chatPage.header.modelPicker.selectModel("slowStream");
+    await chatPage.chat.modelPicker.selectModel("slowStream");
 
     // Regenerate the seeded answer (A1): the SDK truncates it client-side
     // and streams a replacement. The reload button renders only while the

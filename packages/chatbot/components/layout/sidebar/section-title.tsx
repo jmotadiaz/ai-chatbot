@@ -1,18 +1,27 @@
 import { cn } from "@/lib/utils/helpers";
 
-export const SidebarSectionTitle: React.FC<{
+export interface SidebarSectionTitleProps
+  extends React.ComponentProps<"div"> {
   children: React.ReactNode;
-  className?: string;
-}> = ({ children, className }) => {
+  /** Icon actions of the section, aligned with the row actions below. */
+  actions?: React.ReactNode;
+}
+
+export const SidebarSectionTitle: React.FC<SidebarSectionTitleProps> = ({
+  children,
+  actions,
+  className,
+  ...props
+}) => {
   return (
-    <h3
-      className={cn(
-        "text-sm uppercase flex items-center font-medium text-zinc-500 dark:text-zinc-300 mb-4 tracking-widest",
-        className,
-      )}
+    <div
+      className={cn("flex h-8 items-center gap-1 pr-1 pl-3", className)}
+      {...props}
     >
-      {children}
-    </h3>
+      <h2 className="flex-1 truncate text-[13px] font-medium text-muted-foreground">
+        {children}
+      </h2>
+      {actions}
+    </div>
   );
 };
-

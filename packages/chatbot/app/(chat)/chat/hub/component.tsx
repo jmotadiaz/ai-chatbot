@@ -15,7 +15,7 @@ export const ChatHubComponent: React.FC = () => {
           <ThemeToggle />
         </Header.Right>
       </Header.Container>
-      <ChatHub className="pt-16" />
+      <ChatHub className="pt-14" />
     </div>
   );
 };

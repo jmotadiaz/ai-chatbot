@@ -17,7 +17,7 @@ test.describe("Chat functionality", () => {
   test("user sends a message and assistant responds correctly", async () => {
     const userQuery = "What is the capital of France?";
 
-    await chatPage.header.modelPicker.selectModel("basicChat");
+    await chatPage.chat.modelPicker.selectModel("basicChat");
 
     await chatPage.chat.sendMessage(userQuery);
 

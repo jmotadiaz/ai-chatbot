@@ -81,23 +81,23 @@ export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
   const isError = group.status === "error";
 
   return (
-    <div className="ml-2 pl-4 my-2 border-l-2 border-zinc-300 dark:border-zinc-600 flex flex-col gap-4">
+    <div className="mt-0.5 mb-2 ml-2 divide-y divide-border overflow-hidden rounded-lg border border-border sm:ml-8">
       <div>
-        <div className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase mb-1.5">
+        <div className="px-3 pt-2 text-xs font-medium text-muted-foreground">
           Parameters
         </div>
-        <div className="rounded-lg border border-border bg-muted/20 overflow-hidden">
+        <div>
           {argsInfo.content === "(no parameters)" ? (
-            <pre className="p-3 text-xs font-mono text-muted-foreground">(no parameters)</pre>
+            <pre className="px-3 pt-1 pb-2.5 text-xs font-mono text-muted-foreground">(no parameters)</pre>
           ) : (
-            <HighlightedCode content={argsInfo.content} language={argsInfo.language} />
+            <HighlightedCode className="px-3 pt-1 pb-2.5" content={argsInfo.content} language={argsInfo.language} />
           )}
           {argsInfo.isLong && (
             <button
               type="button"
               aria-expanded={argsExpanded}
               onClick={() => setArgsExpanded((v) => !v)}
-              className="flex w-full items-center justify-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 border-t border-border cursor-pointer"
+              className="flex w-full items-center justify-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground border-t border-border cursor-pointer"
             >
               {argsExpanded ? "Show less" : "Show more"}
               <ChevronDown
@@ -118,23 +118,23 @@ export const ToolCallDetail: React.FC<ToolCallDetailProps> = ({ group }) => {
 
       {resultInfo && (
         <div>
-          <div className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase mb-1.5">
+          <div className="px-3 pt-2 text-xs font-medium text-muted-foreground">
             Result
           </div>
-          <div className="rounded-lg border border-border bg-muted/20 overflow-hidden">
+          <div>
             {isError ? (
-              <pre className="p-3 text-xs font-mono whitespace-pre-wrap overflow-x-auto text-red-600 dark:text-red-400">
+              <pre className="px-3 pt-1 pb-2.5 text-xs font-mono whitespace-pre-wrap overflow-x-auto text-red-600 dark:text-red-400">
                 {resultInfo.content}
               </pre>
             ) : (
-              <HighlightedCode content={resultInfo.content} language={resultInfo.language} />
+              <HighlightedCode className="px-3 pt-1 pb-2.5" content={resultInfo.content} language={resultInfo.language} />
             )}
             {resultInfo.isLong && (
               <button
                 type="button"
                 aria-expanded={resultExpanded}
                 onClick={() => setResultExpanded((v) => !v)}
-                className="flex w-full items-center justify-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 border-t border-border cursor-pointer"
+                className="flex w-full items-center justify-center gap-1 px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground border-t border-border cursor-pointer"
               >
                 {resultExpanded ? "Show less" : "Show more"}
                 <ChevronDown

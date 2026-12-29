@@ -3,17 +3,19 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCollapse } from "react-collapsed";
-import { ChevronDown, CodeXml, Plus, ArrowRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import type { ClassNameValue } from "tailwind-merge";
+import { useSidebarContext } from "@/app/providers";
 import { cn } from "@/lib/utils/helpers";
 import { Item } from "@/components/ui/item";
 import ChatLink from "@/components/chat/link";
 import { SidebarSectionTitle } from "@/components/layout/sidebar/section-title";
-import {
-  createCodingAgentSession,
-  getCodingAgentSessions,
-} from "@/lib/features/code/actions";
+import { SidebarRowsLoading } from "@/components/layout/sidebar/rows-loading";
+import { createCodingAgentSession } from "@/lib/features/code/actions";
+import { fetchRecentSessions } from "@/lib/features/code/session-fetchers";
 import type { CodingAgentSessionListing } from "@/lib/features/code/types";
+import { sessionTitle } from "@/lib/features/code/session-title";
+import { formatAge } from "@/lib/utils/format-relative-date";
 
 /** Sessions shown under an expanded Project; Session History has the rest. */
 export const SESSIONS_LIMIT = 10;
@@ -37,24 +39,30 @@ export const AgentCodeSection: React.FC<AgentCodeSectionProps> = ({
 }) => {
   const pathname = usePathname() ?? "";
   const router = useRouter();
-  const [openProject, setOpenProject] = useState<string | null>(null);
+  const { readMemory, updateMemory, sessionsVersion } = useSidebarContext();
+  const current = parseAgentRoute(pathname);
+  const [openProject, setOpenProject] = useState<string | null>(
+    current?.project ?? null,
+  );
+  // Seeded from the previous page's sidebar, then refreshed in the background.
   const [sessionsMap, setSessionsMap] = useState<
     Record<string, CodingAgentSessionListing[]>
-  >({});
+  >(() => readMemory().sessions);
   const [loadingProject, setLoadingProject] = useState<string | null>(null);
   const [errorProject, setErrorProject] = useState<string | null>(null);
-
-  const current = parseAgentRoute(pathname);
 
   const loadSessions = async (project: string) => {
     setLoadingProject(project);
     setErrorProject(null);
     try {
-      const { sessions } = await getCodingAgentSessions({
+      const sessions = await fetchRecentSessions({
         project,
         limit: SESSIONS_LIMIT,
       });
       setSessionsMap((prev) => ({ ...prev, [project]: sessions }));
+      updateMemory({
+        sessions: { ...readMemory().sessions, [project]: sessions },
+      });
     } catch {
       setErrorProject(project);
     } finally {
@@ -63,15 +71,14 @@ export const AgentCodeSection: React.FC<AgentCodeSectionProps> = ({
   };
 
   // The route wins: mounting or navigating to a session opens its project and
-  // loads its sessions (deep link / navigation between projects).
+  // loads its sessions (deep link / navigation between projects). A turn bumps
+  // `sessionsVersion`, which is when a new session gets its name.
   useEffect(() => {
     if (!current) return;
     setOpenProject(current.project);
-    if (!sessionsMap[current.project] && loadingProject !== current.project) {
-      void loadSessions(current.project);
-    }
+    void loadSessions(current.project);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.project]);
+  }, [current?.project, sessionsVersion]);
 
   const handleToggle = (project: string) => {
     if (openProject === project) {
@@ -94,11 +101,9 @@ export const AgentCodeSection: React.FC<AgentCodeSectionProps> = ({
   };
 
   return (
-    <div className="my-4">
-      <SidebarSectionTitle>
-        <CodeXml size={14} className="mr-1" /> Coding Agent
-      </SidebarSectionTitle>
-      <div role="list" className="space-y-1">
+    <div className="mt-5">
+      <SidebarSectionTitle>Coding Agent</SidebarSectionTitle>
+      <div role="list">
         {projects.map((project) => (
           <ProjectRow
             key={project}
@@ -148,20 +153,32 @@ const ProjectRow: React.FC<ProjectRowProps> = ({
   });
 
   return (
-    <div className="flex flex-col gap-2">
+    <div>
       <Item
-        className="cursor-pointer"
+        className="h-9 cursor-pointer py-0 pr-1"
         aria-label={project}
         data-testid="agent-project-item"
-        active={active}
+        data-current={active ? "true" : undefined}
         {...getToggleProps({ onClick: onToggle })}
       >
-        <span className="flex-1 truncate">{project}</span>
+        <ChevronRight
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+            isOpen && "rotate-90",
+          )}
+        />
+        <span className="flex h-9 min-w-0 flex-1 items-center">
+          <span className="truncate">{project}</span>
+        </span>
         <button
           type="button"
           aria-label={`New session in ${project}`}
+          title={`New session in ${project}`}
           data-testid="agent-new-session"
-          className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-600 cursor-pointer"
+          className={cn(
+            "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-opacity hover:bg-border hover:text-foreground focus-visible:opacity-100 group-hover/item:opacity-100 pointer-coarse:opacity-100",
+            isOpen ? "opacity-100" : "opacity-0",
+          )}
           onClick={(e) => {
             e.stopPropagation();
             onNewSession();
@@ -169,26 +186,20 @@ const ProjectRow: React.FC<ProjectRowProps> = ({
         >
           <Plus size={16} />
         </button>
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 transition-transform duration-300",
-            isOpen && "rotate-180",
-          )}
-        />
       </Item>
       <div {...getCollapseProps()}>
-        <div className="flex flex-col ml-2 pl-4 my-2 border-l-2 border-zinc-300 dark:border-zinc-600">
-          {loading ? (
-            <div className="text-xs text-muted-foreground py-1">
+        <div className="flex flex-col pb-1">
+          {loading && !sessions ? (
+            <div className="py-2 pl-9 text-sm text-muted-foreground">
               Loading sessions...
             </div>
           ) : error ? (
-            <div className="text-xs text-red-500 py-1">
+            <div className="py-2 pl-9 text-sm text-red-600 dark:text-red-400">
               Could not load the sessions.
             </div>
           ) : sessions ? (
             sessions.length === 0 ? (
-              <div className="text-xs text-muted-foreground py-1">
+              <div className="py-2 pl-9 text-sm text-muted-foreground">
                 No sessions yet
               </div>
             ) : (
@@ -196,27 +207,35 @@ const ProjectRow: React.FC<ProjectRowProps> = ({
                 {sessions.map((session) => (
                   <Item
                     key={session.id}
-                    className="py-0"
+                    className="h-9 py-0 pr-3 pl-9 text-muted-foreground hover:text-foreground data-active:text-foreground"
                     active={session.sessionId === currentSessionId}
                   >
                     <ChatLink
                       href={`/agent/code/${encodeURIComponent(project)}/${encodeURIComponent(session.sessionId)}`}
                       data-testid="agent-session-link"
-                      className="flex-1 py-2 overflow-hidden"
+                      title={session.label ?? undefined}
+                      className="flex h-9 min-w-0 flex-1 items-center"
                     >
-                      <span className="whitespace-nowrap overflow-hidden text-ellipsis">
-                        {session.label ?? session.sessionId}
+                      <span className="truncate">
+                        {session.label
+                          ? sessionTitle(session.label)
+                          : session.sessionId}
                       </span>
                     </ChatLink>
+                    <time
+                      dateTime={session.updatedAt.toISOString()}
+                      className="shrink-0 text-xs text-muted-foreground"
+                    >
+                      {formatAge(session.updatedAt)}
+                    </time>
                   </Item>
                 ))}
                 <ChatLink
                   href={`/agent/code/${encodeURIComponent(project)}/history`}
                   data-testid="agent-sessions-see-all"
-                  className="flex items-center gap-1 pt-2 ml-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  className="flex h-9 items-center rounded-lg pl-9 text-sm text-muted-foreground transition-colors hover:bg-secondary-accent hover:text-foreground"
                 >
                   See all
-                  <ArrowRight className="w-3 h-3" />
                 </ChatLink>
               </>
             )
@@ -231,18 +250,9 @@ export const AgentCodeSectionLoading: React.FC<{
   className?: ClassNameValue;
 }> = ({ className }) => {
   return (
-    <div className={cn("my-4", className)}>
-      <div className="text-base flex items-center font-semibold text-zinc-500 dark:text-zinc-300 mb-4">
-        <CodeXml size={18} className="mr-2" /> Coding Agent
-      </div>
-      <div className="space-y-1">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <div key={index} className="flex">
-            <div className="h-5 bg-zinc-300 dark:bg-zinc-600 rounded animate-pulse flex-1 mr-3" />
-            <div className="h-4 w-4 bg-zinc-300 dark:bg-zinc-600 rounded animate-pulse" />
-          </div>
-        ))}
-      </div>
+    <div className={cn("mt-5", className)}>
+      <SidebarSectionTitle>Coding Agent</SidebarSectionTitle>
+      <SidebarRowsLoading />
     </div>
   );
 };

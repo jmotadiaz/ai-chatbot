@@ -71,8 +71,7 @@ describe("ChatsSection", () => {
   it("renders the global new-chat actions even when there are no chats", () => {
     render(<ChatsSection chats={[]} />);
 
-    // The solid action is the section label itself.
-    expect(screen.getByRole("link", { name: "Chats" })).toBeTruthy();
+    expect(screen.getByLabelText("New chat")).toBeTruthy();
     expect(screen.getByLabelText("New temporary chat")).toBeTruthy();
     expect(screen.getByText("No chats yet")).toBeTruthy();
   });
@@ -89,7 +88,6 @@ describe("ChatsSection", () => {
     const seeAll = screen.getByText("See all").closest("a");
     expect(seeAll?.getAttribute("href")).toBe("/chat/history");
     expect(screen.queryByLabelText("Open chat history")).toBeNull();
-    expect(screen.queryByLabelText("New chat")).toBeNull();
     expect(screen.queryByText("No chats yet")).toBeNull();
   });
 
@@ -108,7 +106,7 @@ describe("ChatList (project-nested)", () => {
 
     expect(screen.getByRole("list", { name: "Chat history" })).toBeTruthy();
     expect(screen.queryByText("Chats")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Chats" })).toBeNull();
+    expect(screen.queryByLabelText("New chat")).toBeNull();
     expect(screen.queryByLabelText("New temporary chat")).toBeNull();
     expect(screen.queryByText("See all")).toBeNull();
   });

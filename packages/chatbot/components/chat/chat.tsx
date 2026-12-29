@@ -3,12 +3,11 @@
 import { ArrowUp, WandSparkles, Undo } from "lucide-react";
 import { Textarea } from "@/components/chat/textarea";
 import { ChatControl } from "@/components/chat/control";
-import { ChatModeSelector } from "@/components/chat/controls/chat-mode-selector";
-import { SettingsControl } from "@/components/chat/controls/settings-control";
+import { ModelPicker } from "@/components/chat/model-picker";
+import { ChatComposerMenu } from "@/components/chat/composer-menu";
 import { cn } from "@/lib/utils/helpers";
 import { useChatContext } from "@/components/chat/provider";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
-import { AttachmentsControl } from "@/components/chat/attachments/control";
 
 import { handleFileUpload } from "@/lib/features/attachment/utils";
 import { getChatConfigurationByModelId } from "@/lib/features/foundation-model/config";
@@ -91,51 +90,62 @@ const Chat: React.FC<ChatProps> = ({ className }) => {
             files={files}
             setFiles={setFiles}
           />
-          <div className="absolute left-3 bottom-2 flex items-center space-x-2">
-            <AttachmentsControl
-              handleFileChange={handleFileChange}
-              supportedFiles={modelConfig.supportedFiles}
-            />
-            {!projectId && (
-              <ChatModeSelector value={chatMode} onValueChange={setChatMode} />
-            )}
-          </div>
+          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-0.5">
+              <ChatComposerMenu
+                attachments={{
+                  handleFileChange,
+                  supportedFiles: modelConfig.supportedFiles,
+                }}
+                chatMode={
+                  projectId
+                    ? undefined
+                    : { value: chatMode, onValueChange: setChatMode }
+                }
+                settings={{
+                  temperature,
+                  topP,
+                  topK,
+                  webSearchNumResults,
+                  ragMaxResources,
+                  minRagResourcesScore,
+                  chatMode,
+                  setConfig,
+                }}
+              />
+              <span
+                aria-hidden="true"
+                className="mx-1 hidden h-4.5 w-px shrink-0 bg-border sm:block"
+              />
+              <ModelPicker id="chat-model-picker" />
+            </div>
 
-          <div className="absolute right-3 bottom-2 flex items-center space-x-2">
-            <SettingsControl
-              temperature={temperature}
-              topP={topP}
-              topK={topK}
-              webSearchNumResults={webSearchNumResults}
-              ragMaxResources={ragMaxResources}
-              minRagResourcesScore={minRagResourcesScore}
-              chatMode={chatMode}
-              setConfig={setConfig}
-            />
-            {hasPreviousMessage && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              {hasPreviousMessage && (
+                <ChatControl
+                  Icon={Undo}
+                  onClick={undo}
+                  aria-label="Undo refined prompt"
+                />
+              )}
+              {refinePromptMode && (
+                <ChatControl
+                  Icon={WandSparkles}
+                  onClick={refinePrompt}
+                  disabled={!input.trim()}
+                  isLoading={isLoadingRefinedPrompt}
+                  aria-label="Refine prompt"
+                />
+              )}
               <ChatControl
-                Icon={Undo}
-                onClick={undo}
-                aria-label="Undo refined prompt"
+                Icon={ArrowUp}
+                type="submit"
+                aria-label="Send message"
+                disabled={!sendEnabled || isLoadingRefinedPrompt}
+                isLoading={isLoading}
+                onLoadingClick={stop}
               />
-            )}
-            {refinePromptMode && (
-              <ChatControl
-                Icon={WandSparkles}
-                onClick={refinePrompt}
-                disabled={!input.trim()}
-                isLoading={isLoadingRefinedPrompt}
-                aria-label="Refine prompt"
-              />
-            )}
-            <ChatControl
-              Icon={ArrowUp}
-              type="submit"
-              aria-label="Send message"
-              disabled={!sendEnabled || isLoadingRefinedPrompt}
-              isLoading={isLoading}
-              onLoadingClick={stop}
-            />
+            </div>
           </div>
         </div>
       </form>

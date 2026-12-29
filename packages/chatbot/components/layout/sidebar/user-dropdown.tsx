@@ -13,15 +13,15 @@ export const UserDropdown = ({ email }: UserDropdownProps) => {
   return (
     <Dropdown.Container>
       <button
-        className="w-full flex items-center justify-between gap-3 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 border-2 border-gray-300 hover:bg-gray-200 dark:border-zinc-700 dark:hover:bg-zinc-600 rounded-lg transition-colors select-none cursor-pointer"
+        className="flex h-9 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 text-sm text-foreground transition-colors select-none hover:bg-secondary-accent"
         {...getDropdownTriggerProps()}
       >
         <span className="truncate">{email}</span>
         <ChevronUp
           size={16}
           className={cn(
-            "transition-transform duration-300",
-            isShown ? "rotate-0" : "rotate-180",
+            "shrink-0 text-muted-foreground transition-transform duration-300",
+            isShown ? "rotate-180" : "rotate-0",
           )}
         />
       </button>
@@ -29,12 +29,12 @@ export const UserDropdown = ({ email }: UserDropdownProps) => {
         <div className="flex flex-col">
           <a
             href="/api-keys"
-            className="w-full text-left px-4 py-2 text-sm hover:bg-gray-200 dark:hover:bg-zinc-600 cursor-pointer border-b border-gray-200 dark:border-zinc-800"
+            className="w-full text-left px-4 py-2 text-sm hover:bg-secondary-accent cursor-pointer border-b border-border"
           >
             API Keys
           </a>
           <button
-            className="w-full text-left px-4 py-2 text-sm hover:bg-gray-200 dark:hover:bg-zinc-600 cursor-pointer"
+            className="w-full text-left px-4 py-2 text-sm hover:bg-secondary-accent cursor-pointer"
             onClick={() => signOut()}
           >
             Sign out

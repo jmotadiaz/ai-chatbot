@@ -24,34 +24,29 @@ export const ChatHistoryItem: React.FC<ChatHistoryItemProps> = memo(
       <>
         <li
           className={cn(
-            "flex items-center justify-between p-3 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors"
+            "flex items-center pr-1.5 transition-colors hover:bg-secondary"
           )}
         >
-          <div className="flex items-center flex-1 mr-4 truncate">
-            <Link
-              href={`/chat/${chat.id}`}
-              className={cn("truncate text-sm font-medium", "hover:underline")}
-            >
-              {chat.title}
-            </Link>
-          </div>
-          <div className="flex items-center space-x-2">
+          <Link
+            href={`/chat/${chat.id}`}
+            className="flex h-11 min-w-0 flex-1 items-center px-3.5 text-sm"
+          >
+            <span className="truncate">{chat.title}</span>
+          </Link>
+          <div className="flex items-center">
             <Button
               variant="ghost"
               size="icon"
               className={cn(
                 "h-8 w-8 transition-colors",
-                chat.pinned
-                  ? "text-primary hover:bg-primary/10"
-                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                chat.pinned ? "text-foreground" : "text-muted-foreground"
               )}
               onClick={() => onTogglePin(chat.id)}
               disabled={isPinning}
               aria-label={chat.pinned ? "Unpin chat" : "Pin chat"}
             >
-              <Pin className={cn("w-4 h-4", chat.pinned && "fill-primary")} />
+              <Pin className={cn("size-4", chat.pinned && "fill-primary")} />
             </Button>
-            <div className="w-px h-4 bg-muted-foreground" />
             <Button
               variant="ghost"
               size="icon"
@@ -60,7 +55,7 @@ export const ChatHistoryItem: React.FC<ChatHistoryItemProps> = memo(
               disabled={isDeleting}
               aria-label={`Delete chat ${chat.title}`}
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="size-4" />
             </Button>
           </div>
         </li>

@@ -198,14 +198,14 @@ export const ChatHub: React.FC<ChatHubProps> = ({ className }) => {
             placeholder="Compare models..."
           />
 
-          <div className="absolute left-3 bottom-2 flex items-center space-x-2">
+          <div className="absolute left-2 bottom-2 flex min-w-0 items-center gap-0.5">
             <AttachmentsControl
               handleFileChange={hub.handleFileChange}
               supportedFiles={hub.supportedFilesForPicker}
             />
           </div>
 
-          <div className="absolute right-3 bottom-2 flex items-center space-x-2">
+          <div className="absolute right-2 bottom-2 flex items-center gap-0.5">
             {/* Removed Global SettingsControl per user feedback */}
             {hasPreviousMessage && (
               <ChatControl

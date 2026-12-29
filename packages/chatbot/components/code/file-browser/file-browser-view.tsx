@@ -28,9 +28,9 @@ import {
   fileBrowserLocationHref,
   fileBrowserSearchNeedsCanonicalization,
   fileViewHref,
-  parseFileBrowserLocation,
   type FileBrowserLocation,
 } from "@/lib/features/code/file-browser/file-links";
+import { useFileBrowserLocation } from "@/lib/features/code/hooks/use-file-browser-location";
 import { useCodingAgentSessionIds } from "@/components/code/session-ids-context";
 import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
 
@@ -81,15 +81,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
   const searchParams = useSearchParams();
   const { countByFile } = usePendingComments();
 
-  const location = useMemo(() => {
-    // The RSC-parsed location is only a consistent SSR fallback while
-    // `useSearchParams()` has no entries; once params arrive both renders use
-    // the same parser and cannot diverge.
-    if (Array.from(searchParams.keys()).length === 0 && initialLocation) {
-      return initialLocation;
-    }
-    return parseFileBrowserLocation(searchParams);
-  }, [initialLocation, searchParams]);
+  const location = useFileBrowserLocation(initialLocation);
   const scope = location.scope;
   const dirPath = location.dir;
   const activeFile = location.file;
@@ -168,26 +160,6 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
     ? (changesByPath.get(activeFile)?.diff ?? null)
     : null;
 
-  const closeFile = () => {
-    if (scope === "uncommitted") {
-      router.push(
-        fileBrowserLocationHref(project, sessionId, {
-          scope: "uncommitted",
-          dir: "",
-          file: null,
-        }),
-      );
-      return;
-    }
-    router.push(
-      dirViewHref(
-        project,
-        sessionId,
-        activeFile ? dirname(activeFile) : dirPath,
-      ),
-    );
-  };
-
   const renderList = () => {
     if (scope === "tree") {
       if (listError) {
@@ -201,7 +173,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
       }
       if (entries === null) {
         return (
-          <div className="py-16 text-center text-sm text-zinc-400">
+          <div className="py-16 text-center text-sm text-muted-foreground">
             Loading…
           </div>
         );
@@ -237,7 +209,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
     // uncommitted
     if (changes === null) {
       return (
-        <div className="py-16 text-center text-sm text-zinc-400">Loading…</div>
+        <div className="py-16 text-center text-sm text-muted-foreground">Loading…</div>
       );
     }
     if (!changes.isGitRepo) {
@@ -268,61 +240,56 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
     );
   };
 
+  if (activeFile) {
+    return (
+      <div data-testid="file-browser-view" className="h-full">
+        {scope === "uncommitted" && activeDiff ? (
+          <DiffCodeView
+            key={activeFile}
+            path={activeFile}
+            diff={activeDiff}
+            project={project}
+            sessionId={sessionId}
+          />
+        ) : (
+          <FileCodeView
+            key={activeFile}
+            path={activeFile}
+            changedRanges={activeRanges}
+            project={project}
+            sessionId={sessionId}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="file-browser-view"
-      className="flex h-full flex-col bg-(--background)"
+      className="h-full overflow-y-auto scrollbar-custom"
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 p-2">
-        <ScopeTabs
-          scope={scope}
-          hrefForScope={(next: FileBrowserScope) =>
-            fileBrowserLocationHref(project, sessionId, {
-              scope: next,
-              dir: "",
-              file: null,
-            })
-          }
-          disabledScopes={isGitRepo ? [] : ["uncommitted"]}
-          disabledReason="This project is not a git repository"
-        />
-      </div>
-
-      {scope === "tree" && (
-        <Breadcrumbs
-          crumbs={breadcrumbsForLocation(project, sessionId, location)}
-          activeFileName={activeFile ? basename(activeFile) : null}
-        />
-      )}
-
-      <div className="relative flex-1 overflow-hidden">
-        <div className="h-full overflow-y-auto">{renderList()}</div>
-        {activeFile &&
-          (scope === "uncommitted" && activeDiff ? (
-            <div className="absolute inset-0 z-10 bg-(--background)">
-              <DiffCodeView
-                key={activeFile}
-                path={activeFile}
-                diff={activeDiff}
-                project={project}
-                sessionId={sessionId}
-                scope={scope}
-                onBack={closeFile}
-              />
-            </div>
-          ) : (
-            <div className="absolute inset-0 z-10 bg-(--background)">
-              <FileCodeView
-                key={activeFile}
-                path={activeFile}
-                changedRanges={activeRanges}
-                project={project}
-                sessionId={sessionId}
-                scope={scope}
-                onBack={closeFile}
-              />
-            </div>
-          ))}
+      <div className="mx-auto w-full max-w-212 px-4 pt-2 pb-10 sm:px-6">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ScopeTabs
+            scope={scope}
+            hrefForScope={(next: FileBrowserScope) =>
+              fileBrowserLocationHref(project, sessionId, {
+                scope: next,
+                dir: "",
+                file: null,
+              })
+            }
+            disabledScopes={isGitRepo ? [] : ["uncommitted"]}
+            disabledReason="This project is not a git repository"
+          />
+          {scope === "tree" && dirPath && (
+            <Breadcrumbs
+              crumbs={breadcrumbsForLocation(project, sessionId, location)}
+            />
+          )}
+        </div>
+        {renderList()}
       </div>
     </div>
   );

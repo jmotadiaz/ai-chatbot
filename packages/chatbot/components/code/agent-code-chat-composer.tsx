@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUp, Pencil, X } from "lucide-react";
+import { ArrowUp, Pencil, X, type LucideIcon } from "lucide-react";
 import type { Message } from "@ag-ui/client";
 import type { ModelThinking } from "./agent-code-chat-layout";
-import { CodingAgentComposer } from "./coding-agent-composer";
-import { ReasoningControl } from "./reasoning-control";
+import {
+  CodingAgentComposer,
+  type CodingAgentComposerModel,
+} from "./coding-agent-composer";
 import { PendingCommentsBar } from "./comments/pending-comments-bar";
 import { usePendingComments } from "./comments/pending-comments-provider";
 import { serializeComments } from "@/lib/features/code/pending-comments/serialize-comments";
 import { ChatControl } from "@/components/chat/control";
-import { AttachmentsControl } from "@/components/chat/attachments/control";
+import { Button } from "@/components/ui/button";
 import type { UseCodingAgentResult } from "@/lib/features/code/hooks/use-coding-agent";
 import type { SessionCapabilities } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
@@ -68,6 +70,7 @@ export interface AgentCodeChatComposerProps {
   modelId: string;
   modelThinking: ReadonlyMap<string, ModelThinking>;
   capabilities: SessionCapabilities;
+  model?: CodingAgentComposerModel;
   messages: Message[];
   projection: TranscriptProjection;
   isRunning: boolean;
@@ -97,6 +100,7 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
   modelId,
   modelThinking,
   capabilities,
+  model,
   messages,
   projection,
   isRunning,
@@ -378,13 +382,14 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
   return (
     <>
       {(error || attachmentError) && (
-        <div role="alert" className="text-xs text-red-600 px-4 py-1">
+        <div role="alert" className="mx-auto w-full max-w-212 px-4 py-1 text-sm text-red-600 sm:px-6 dark:text-red-400">
           {error || attachmentError}
         </div>
       )}
       <CodingAgentComposer
         sessionId={sessionId}
-        formClassName="bg-(--background) w-full max-w-5xl mx-auto pb-4 px-4 relative"
+        formClassName="bg-(--background) w-full max-w-212 mx-auto px-3 pt-2 pb-3 sm:px-6 sm:pb-4 relative"
+        model={model && { ...model, disabled: isRunning }}
         draft={{
           input,
           setInput,
@@ -407,26 +412,23 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
           hasContent: pendingComments.length > 0,
           onCancel: isRunning ? () => void handleCancel() : undefined,
         }}
-        attachments={{ files, setFiles, onPasteFiles }}
-        leadingControls={
-          <>
-            <ReasoningControl
-              level={thinkingLevel}
-              levels={thinking?.levels ?? []}
-              onSelect={setThinkingLevel}
-              disabled={isRunning}
-            />
-            <AttachmentsControl
-              handleFileChange={handleFileChange}
-              supportedFiles={CODE_AGENT_SUPPORTED_FILES}
-              disabled={isRunning}
-            />
-          </>
-        }
+        attachments={{
+          files,
+          setFiles,
+          onPasteFiles,
+          supportedFiles: CODE_AGENT_SUPPORTED_FILES,
+          onFileChange: handleFileChange,
+        }}
+        reasoning={{
+          level: thinkingLevel,
+          levels: thinking?.levels ?? [],
+          onSelect: setThinkingLevel,
+        }}
         secondaryAction={
           isRunning ? (
             <ChatControl
               Icon={ArrowUp}
+              variant="solid"
               onClick={handleFollowUp}
               aria-label="Queue follow-up"
               disabled={!input.trim() || hasPending}
@@ -435,78 +437,99 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
         }
         header={
           <>
-            <PendingCommentsBar disabled={isRunning} />
             {editingMessageId && (
               <div
                 data-testid="edit-message-banner"
-                className="mb-2 flex w-full min-w-0 items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
+                className="flex min-w-0 items-center gap-2 border-b border-border py-1 pr-2 pl-4 text-sm"
               >
-                <Pencil className="h-3.5 w-3.5 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">
-                  {"Editing message · "}
+                <span className="shrink-0 font-medium text-amber-700 dark:text-amber-300">
+                  Editing message
+                </span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
                   {discardedCount > 0
                     ? `${discardedCount} later message${discardedCount === 1 ? "" : "s"} will be discarded on send`
                     : "the session continues from here"}
                   {" · file changes already applied are not reverted"}
                 </span>
-                <button
-                  type="button"
-                  aria-label="Cancel edit"
+                <CardAction
+                  label="Cancel edit"
                   title="Cancel edit (keeps your draft)"
                   onClick={handleCancelEdit}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+                  Icon={X}
+                />
               </div>
             )}
             {waitingMessageText && (
-              <div className="mb-2 flex w-full min-w-0 items-center gap-2" data-testid="followup-chip">
-                {/* The chip owns the pending follow-up actions (edit/discard/
-                    promote) and keeps that message editable until it is sent;
-                    an already-sent steering is shown as a bubble in the
-                    conversation instead. */}
+              // The chip owns the pending follow-up actions (edit/discard/
+              // promote) and keeps that message editable until it is sent; an
+              // already-sent steering is shown as a bubble in the conversation
+              // instead.
+              <div
+                data-testid="followup-chip"
+                className="flex min-w-0 items-center gap-2 border-b border-border py-1 pr-2 pl-4 text-sm"
+              >
+                <span className="shrink-0 font-medium text-blue-700 dark:text-blue-300">
+                  Queued
+                </span>
                 <span
                   aria-label="Pending follow-up"
                   title={waitingMessageText}
-                  className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300"
+                  className="min-w-0 flex-1 truncate"
                 >
-                  <span className="min-w-0 flex-1 truncate">{waitingMessageText}</span>
+                  {waitingMessageText}
                 </span>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Edit pending follow-up"
+                <div className="flex shrink-0 items-center">
+                  <CardAction
+                    label="Edit pending follow-up"
                     title="Edit (back to textarea)"
                     onClick={() => void handleEditPending()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Discard pending follow-up"
+                    Icon={Pencil}
+                  />
+                  <CardAction
+                    label="Discard pending follow-up"
                     title="Discard (never executes)"
                     onClick={() => void handleDiscardPending()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Promote to steering"
+                    Icon={X}
+                  />
+                  <CardAction
+                    label="Promote to steering"
                     title="Send now as steering (next request)"
                     onClick={() => void handlePromotePending()}
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-full text-blue-700 transition-colors hover:bg-blue-500/20 dark:text-blue-300"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
+                    Icon={ArrowUp}
+                  />
                 </div>
               </div>
             )}
+            <PendingCommentsBar disabled={isRunning} />
           </>
         }
       />
     </>
   );
 };
+
+interface CardActionProps {
+  label: string;
+  title: string;
+  onClick: () => void;
+  Icon: LucideIcon;
+}
+
+const CardAction: React.FC<CardActionProps> = ({
+  label,
+  title,
+  onClick,
+  Icon,
+}) => (
+  <Button
+    variant="icon"
+    size="icon"
+    type="button"
+    aria-label={label}
+    title={title}
+    onClick={onClick}
+    className="size-8"
+  >
+    <Icon className="size-4" />
+  </Button>
+);

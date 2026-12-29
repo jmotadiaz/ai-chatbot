@@ -167,54 +167,62 @@ export class NavigationComponent {
     });
   }
 
-  async assertPrevButtonVisible() {
+  // The four navigation controls are always visible; an inapplicable one
+  // is disabled rather than hidden.
+  async assertPrevButtonEnabled() {
     await expect(async () => {
       await expect(this.prevButton).toBeVisible();
+      await expect(this.prevButton).toBeEnabled();
     }).toPass({
       intervals: [200, 500, 1000],
       timeout: 10_000,
     });
   }
 
-  async assertPrevButtonHidden() {
+  async assertPrevButtonDisabled() {
     await expect(async () => {
-      await expect(this.prevButton).not.toBeVisible();
+      await expect(this.prevButton).toBeVisible();
+      await expect(this.prevButton).toBeDisabled();
     }).toPass({
       intervals: [200, 500, 1000],
       timeout: 10_000,
     });
   }
 
-  async assertNextButtonVisible() {
+  async assertNextButtonEnabled() {
     await expect(async () => {
       await expect(this.nextButton).toBeVisible();
+      await expect(this.nextButton).toBeEnabled();
     }).toPass({
       intervals: [200, 500, 1000],
       timeout: 10_000,
     });
   }
 
-  async assertNextButtonHidden() {
+  async assertNextButtonDisabled() {
     await expect(async () => {
-      await expect(this.nextButton).not.toBeVisible();
+      await expect(this.nextButton).toBeVisible();
+      await expect(this.nextButton).toBeDisabled();
     }).toPass({
       intervals: [200, 500, 1000],
       timeout: 10_000,
     });
   }
 
-  async assertBottomButtonVisible() {
+  async assertBottomButtonEnabled() {
     await expect(async () => {
       await expect(this.bottomButton).toBeVisible();
+      await expect(this.bottomButton).toBeEnabled();
     }).toPass({
       intervals: [200, 500, 1000],
       timeout: 10_000,
     });
   }
 
-  async assertBottomButtonHidden() {
+  async assertBottomButtonDisabled() {
     await expect(async () => {
-      await expect(this.bottomButton).not.toBeVisible();
+      await expect(this.bottomButton).toBeVisible();
+      await expect(this.bottomButton).toBeDisabled();
     }).toPass({
       intervals: [200, 500, 1000],
       timeout: 10_000,

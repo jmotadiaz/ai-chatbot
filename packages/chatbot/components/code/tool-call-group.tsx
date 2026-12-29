@@ -25,27 +25,27 @@ export const ToolCallGroup = React.memo<ToolCallGroupProps>(
       : "text-muted-foreground";
 
     return (
-      <div data-testid="tool-call-group" data-tool={group.name} data-status={group.status} className="w-fit max-w-full">
+      <div data-testid="tool-call-group" data-tool={group.name} data-status={group.status} className="max-w-full">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={`tool-detail-${group.id}`}
           onClick={toggle}
           className={cn(
-            "flex items-center gap-2 py-1.5 px-2 text-sm w-fit max-w-full text-left hover:bg-muted/40 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
             rowColor
           )}
         >
           <Icon className={cn("size-4 shrink-0", rowColor)} />
           {isRunning ? (
             <Shimmer as="span" className="inline-flex items-center gap-1.5 min-w-0" textLength={displayName.length + group.summary.length}>
-              <span className="font-medium shrink-0">{displayName}</span>
-              <span title={group.summaryTitle ?? group.summary} className="truncate min-w-0">{group.summary}</span>
+              <span className="shrink-0">{displayName}</span>
+              <span title={group.summaryTitle ?? group.summary} className="truncate min-w-0 font-mono text-[13px]">{group.summary}</span>
             </Shimmer>
           ) : (
             <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span className="font-medium shrink-0">{displayName}</span>
-              <span title={group.summaryTitle ?? group.summary} className="truncate min-w-0">{group.summary}</span>
+              <span className="shrink-0">{displayName}</span>
+              <span title={group.summaryTitle ?? group.summary} className="truncate min-w-0 font-mono text-[13px]">{group.summary}</span>
             </span>
           )}
         </button>

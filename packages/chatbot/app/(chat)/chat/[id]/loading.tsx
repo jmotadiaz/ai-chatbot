@@ -3,7 +3,6 @@ import { Header } from "@/components/layout/header/header";
 import { Logo } from "@/components/layout/header/logo";
 import { ThemeToggle } from "@/components/layout/header/theme-toggle";
 import { NewChatHeader } from "@/components/chat/new";
-import { ModelPickerLoading } from "@/components/chat/model-picker";
 import { SidebarContainer } from "@/components/layout/sidebar/container";
 
 const Loading: React.FC = () => {
@@ -13,10 +12,9 @@ const Loading: React.FC = () => {
       <Header.Container>
         <Header.Left>
           <Logo />
-          <NewChatHeader />
-          <ModelPickerLoading />
         </Header.Left>
         <Header.Right>
+          <NewChatHeader />
           <ThemeToggle />
         </Header.Right>
       </Header.Container>

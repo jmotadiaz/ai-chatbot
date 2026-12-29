@@ -45,7 +45,7 @@ async function CodingAgentArtifactPage({
         </Header.Right>
       </Header.Container>
       <Main>
-        <div className="h-full pt-16">
+        <div className="h-full pt-14">
           <iframe
             src={`/api/agent/code/${encodeURIComponent(project)}/artifacts/${encodeURIComponent(artifact)}`}
             sandbox="allow-scripts allow-downloads allow-popups"

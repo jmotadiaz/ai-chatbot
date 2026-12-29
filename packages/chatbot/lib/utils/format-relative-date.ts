@@ -20,3 +20,9 @@ export function formatRelativeDate(date: Date, now: Date = new Date()): string {
     month: "short",
   });
 }
+
+/** The same rule without the "ago", for the narrow rows of the sidebar. */
+export function formatAge(date: Date, now?: Date): string {
+  const relative = formatRelativeDate(date, now);
+  return relative === "just now" ? "now" : relative.replace(/ ago$/, "");
+}

@@ -42,7 +42,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ id }) => {
     <ModelPickerSelector
       id={id}
       {...{ selectedModel, setSelectedModel, models: availableModels }}
-      dropdownVariant="responsive-bottom-right"
+      triggerVariant="compact"
+      dropdownVariant="responsive-top-right"
     />
   );
 };
@@ -56,7 +57,7 @@ export const ModelPickerLoading: React.FC<ModelPickerLoadingProps> = ({
 }) => {
   return (
     <div
-      className={cn("w-42 h-[20px] bg-gray-200 dark:bg-zinc-700 rounded-md", {
+      className={cn("mx-2 h-4 w-32 rounded-md bg-secondary-accent", {
         "animate-pulse": animated,
       })}
     />
@@ -69,7 +70,8 @@ export interface ModelPickerSelectorProps {
   models: chatModelId[];
   id: string;
   dropdownVariant?: React.ComponentProps<typeof Select.Dropdown>["variant"];
-  triggerVariant?: "select" | "button";
+  /** `compact` reads as one more composer control instead of a heading. */
+  triggerVariant?: "select" | "compact" | "button";
   /**
    * Mid-turn lock (ticket 03, coding agent only): the model is snapshotted
    * when the run starts and the change would not apply until the next Turn.
@@ -119,7 +121,11 @@ export const ModelPickerSelector: React.FC<ModelPickerSelectorProps> = ({
         </div>
       ) : (
         <Select.Trigger
-          className="text-[15px] disabled:cursor-not-allowed disabled:opacity-40"
+          className={cn(
+            "text-[15px] disabled:cursor-not-allowed disabled:opacity-40",
+            triggerVariant === "compact" &&
+              "text-sm font-normal text-muted-foreground enabled:hover:text-foreground aria-expanded:bg-secondary-accent aria-expanded:text-foreground",
+          )}
           disabled={disabled}
           {...getSelectTriggerProps()}
         />
@@ -127,7 +133,7 @@ export const ModelPickerSelector: React.FC<ModelPickerSelectorProps> = ({
       <Select.Dropdown
         {...getSelectContentProps()}
         {...(dropdownVariant && { variant: dropdownVariant })}
-        className="max-h-[400px] lg:max-h-[600px] min-w-64 overflow-auto scrollbar-none"
+        className="max-h-[400px] lg:max-h-[min(600px,50svh)] min-w-64 overflow-auto scrollbar-none"
       >
         {models.map((modelId) => (
           <Select.Item

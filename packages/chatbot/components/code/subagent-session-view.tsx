@@ -53,7 +53,7 @@ export const SubagentSessionView: React.FC<SubagentSessionViewProps> = ({
         </Header.Right>
       </Header.Container>
       <Main>
-        <div className="flex flex-col relative h-full pt-16">
+        <div className="flex flex-col relative h-full pt-14">
           <AgentConversation
             projection={projection}
             isRunning={isRunning}

@@ -15,7 +15,7 @@ export const HubNav: React.FC<HubNavProps> = ({ className }) => {
     <div className={cn(className)}>
       <ChatLink href="/chat/hub">
         <Item>
-          <LayoutGrid size={18} />
+          <LayoutGrid size={18} className="text-muted-foreground" />
           Chat Hub
         </Item>
       </ChatLink>

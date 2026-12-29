@@ -56,7 +56,7 @@ export const SubagentToolLink: React.FC<SubagentToolLinkProps> = ({
   if (!ids || ids === "error") return null;
 
   return (
-    <div className="border-t border-border">
+    <div>
       <Link
         href={`/agent/code/${project}/${parentSessionId}/subagent/${ids.subSessionId}`}
         className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-secondary"

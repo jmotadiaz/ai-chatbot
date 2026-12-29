@@ -112,7 +112,7 @@ export const CodeViewLine = memo<CodeViewLineProps>(
                     isSelected
                       ? "text-foreground opacity-100"
                       : hasComment
-                        ? "text-foreground/80 opacity-100"
+                        ? "text-blue-700 opacity-100 dark:text-blue-300"
                         : "opacity-0 group-hover:opacity-70 focus-visible:opacity-100",
                   )}
                 />
@@ -162,7 +162,7 @@ export const CodeViewLine = memo<CodeViewLineProps>(
                 isSelected
                   ? "text-foreground opacity-100"
                   : hasComment
-                    ? "text-foreground/80 opacity-100"
+                    ? "text-blue-700 opacity-100 dark:text-blue-300"
                     : "opacity-0 group-hover:opacity-70 focus-visible:opacity-100",
               )}
             />

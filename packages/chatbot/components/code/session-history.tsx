@@ -3,6 +3,7 @@
 import ChatLink from "@/components/chat/link";
 import { SearchableHistory } from "@/components/history/searchable-history";
 import { getCodingAgentSessions } from "@/lib/features/code/actions";
+import { sessionTitle } from "@/lib/features/code/session-title";
 import type { CodingAgentSessionListing } from "@/lib/features/code/types";
 import { formatRelativeDate } from "@/lib/utils/format-relative-date";
 import { usePaginatedSearch } from "@/lib/utils/hooks/use-paginated-search";
@@ -65,19 +66,22 @@ const SessionHistoryItem: React.FC<{
   session: CodingAgentSessionListing;
 }> = ({ project, session }) => {
   return (
-    <li className="flex items-center justify-between gap-4 p-3 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors">
+    <li className="flex items-center gap-4 pr-3.5 transition-colors hover:bg-secondary">
       <ChatLink
         href={`/agent/code/${encodeURIComponent(project)}/${encodeURIComponent(session.sessionId)}`}
         data-testid="session-history-link"
-        className="flex-1 truncate text-sm font-medium hover:underline"
+        title={session.label ?? undefined}
+        className="flex h-11 min-w-0 flex-1 items-center pl-3.5 text-sm"
       >
-        {session.label ?? session.sessionId}
+        <span className="truncate">
+          {session.label ? sessionTitle(session.label) : session.sessionId}
+        </span>
       </ChatLink>
       {/* Server and client render seconds apart: the label may tick over. */}
       <time
         dateTime={session.updatedAt.toISOString()}
         suppressHydrationWarning
-        className="shrink-0 text-xs text-muted-foreground"
+        className="shrink-0 text-[13px] text-muted-foreground"
       >
         {formatRelativeDate(session.updatedAt)}
       </time>

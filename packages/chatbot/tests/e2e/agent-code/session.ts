@@ -27,7 +27,7 @@ export async function openNewSession(
   await page.goto("/");
 
   await page.locator("[aria-label='Toggle sidebar']").first().click();
-  await expect(page.getByTestId("sidebar-container")).toHaveClass(/w-80/);
+  await expect(page.getByTestId("sidebar-container")).toBeVisible();
 
   const projectItem = page
     .getByTestId("agent-project-item")

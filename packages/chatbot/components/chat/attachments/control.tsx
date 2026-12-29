@@ -4,6 +4,7 @@ import { ChatControl } from "@/components/chat/control";
 import { Dropdown, useDropdown } from "@/components/ui/dropdown";
 import { Label } from "@/components/ui/label";
 import type { ChatModelConfiguration } from "@/lib/features/foundation-model/config";
+import { cn } from "@/lib/utils/helpers";
 
 export interface AttachmentsControlProps {
   handleFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -22,20 +23,6 @@ export const AttachmentsControl: React.FC<AttachmentsControlProps> = ({
 }) => {
   const { getDropdownPopupProps, getDropdownTriggerProps, close } =
     useDropdown();
-  const [isCaptureSupported, setIsCaptureSupported] = useState(false);
-
-  useEffect(() => {
-    setIsCaptureSupported(checkCaptureSupported());
-  }, []);
-
-  const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    close();
-    handleFileChange(e);
-  };
-
-  const imageInputId = "image-input";
-  const cameraInputId = "camera-input";
-  const documentInputId = "document-input";
 
   return (
     <div className="relative">
@@ -52,63 +39,98 @@ export const AttachmentsControl: React.FC<AttachmentsControlProps> = ({
         variant="top-right"
         data-testid="attachment-menu"
       >
-        {supportedFiles.includes("img") && (
-          <>
-            <Dropdown.Item
-              as={Label}
-              className="text-sm"
-              htmlFor={imageInputId}
-            >
-              <ImageIcon className="w-5 h-5" /> <span>Image</span>
-              <input
-                id={imageInputId}
-                type="file"
-                accept="image/*"
-                className="absolute w-0 h-0 overflow-hidden opacity-0"
-                onChange={onChange}
-                multiple
-              />
-            </Dropdown.Item>
-            <>
-              {isCaptureSupported && (
-                <Dropdown.Item
-                  as={Label}
-                  className="text-sm"
-                  htmlFor={cameraInputId}
-                >
-                  <Camera className="w-5 h-5" /> <span>Camera</span>
-                  <input
-                    id={cameraInputId}
-                    type="file"
-                    accept="image/*"
-                    className="absolute w-0 h-0 overflow-hidden opacity-0"
-                    onChange={onChange}
-                    capture="environment"
-                    multiple
-                  />
-                </Dropdown.Item>
-              )}
-            </>
-          </>
-        )}
-        <Dropdown.Item as={Label} className="text-sm" htmlFor={documentInputId}>
-          <FileSearch className="w-5 h-5" /> <span>Document</span>
-          <input
-            id={documentInputId}
-            type="file"
-            accept={
-              supportedFiles.includes("pdf")
-                ? "application/pdf,.md,.txt,.xml,.json"
-                : ".md,.txt,.xml,.json"
-            }
-            className="absolute w-0 h-0 overflow-hidden opacity-0"
-            onChange={onChange}
-            capture="environment"
-            multiple
-          />
-        </Dropdown.Item>
+        <AttachmentOptions
+          supportedFiles={supportedFiles}
+          onFileChange={(e) => {
+            close();
+            handleFileChange(e);
+          }}
+        />
       </Dropdown.Popup>
     </div>
+  );
+};
+
+export interface AttachmentOptionsProps {
+  supportedFiles: ChatModelConfiguration["supportedFiles"];
+  onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  itemClassName?: string;
+}
+
+/** The file pickers themselves, for any menu that offers attachments. */
+export const AttachmentOptions: React.FC<AttachmentOptionsProps> = ({
+  supportedFiles,
+  onFileChange,
+  itemClassName,
+}) => {
+  const [isCaptureSupported, setIsCaptureSupported] = useState(false);
+
+  useEffect(() => {
+    setIsCaptureSupported(checkCaptureSupported());
+  }, []);
+
+  const imageInputId = "image-input";
+  const cameraInputId = "camera-input";
+  const documentInputId = "document-input";
+
+  return (
+    <>
+      {supportedFiles.includes("img") && (
+        <>
+          <Dropdown.Item
+            as={Label}
+            className={cn("text-sm", itemClassName)}
+            htmlFor={imageInputId}
+          >
+            <ImageIcon className="w-5 h-5" /> <span>Image</span>
+            <input
+              id={imageInputId}
+              type="file"
+              accept="image/*"
+              className="absolute w-0 h-0 overflow-hidden opacity-0"
+              onChange={onFileChange}
+              multiple
+            />
+          </Dropdown.Item>
+          <>
+            {isCaptureSupported && (
+              <Dropdown.Item
+                as={Label}
+                className={cn("text-sm", itemClassName)}
+                htmlFor={cameraInputId}
+              >
+                <Camera className="w-5 h-5" /> <span>Camera</span>
+                <input
+                  id={cameraInputId}
+                  type="file"
+                  accept="image/*"
+                  className="absolute w-0 h-0 overflow-hidden opacity-0"
+                  onChange={onFileChange}
+                  capture="environment"
+                  multiple
+                />
+              </Dropdown.Item>
+            )}
+          </>
+        </>
+      )}
+      <Dropdown.Item as={Label} className={cn("text-sm", itemClassName)} htmlFor={documentInputId}>
+        <FileSearch className="w-5 h-5" /> <span>Document</span>
+        <input
+          id={documentInputId}
+          type="file"
+          accept={
+            supportedFiles.includes("pdf")
+              ? "application/pdf,.md,.txt,.xml,.json"
+              : ".md,.txt,.xml,.json"
+          }
+          className="absolute w-0 h-0 overflow-hidden opacity-0"
+          onChange={onFileChange}
+          capture="environment"
+          multiple
+        />
+      </Dropdown.Item>
+    </>
   );
 };
 

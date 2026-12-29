@@ -40,10 +40,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <SidebarContainer>
       <SidebarContent>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col">
           <HubNav />
           <RAGNav />
-          <Suspense fallback={<AgentCodeSectionLoading className="my-0 mt-4" />}>
+          <Suspense fallback={<AgentCodeSectionLoading />}>
             <AgentCodeProjects />
           </Suspense>
           {/* One boundary for both lists: resolving them separately shifts the
@@ -52,14 +52,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Suspense
             fallback={
               <>
-                <ChatsSectionLoading className="my-0 mt-4" />
-                <ProjectListLoading className="my-0 mt-4" />
+                <ChatsSectionLoading />
+                <ProjectListLoading />
               </>
             }
           >
-            <Chats chatId={chatId} className="my-0 mt-4" user={user} />
+            <Chats chatId={chatId} user={user} />
             <ProjectList
-              className="my-0 mt-4"
               currentProjectId={projectId}
               chatId={chatId}
               user={user}

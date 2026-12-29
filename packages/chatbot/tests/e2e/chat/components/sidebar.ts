@@ -20,20 +20,16 @@ export class SidebarComponent {
 
     this.chatList = container.getByRole("list", { name: "Chat history" });
     this.projectList = container.getByRole("list", { name: "Projects" });
-    this.addProjectButton = container.getByRole("link", { name: "Projects" });
+    this.addProjectButton = container.getByLabel("Add project");
     this.confirmModal = new ConfirmModalComponent(container);
-    // The section header renders even when the user has no chats. The solid
-    // action is the "Chats" label itself (as the search shortcut used to be),
-    // so it is found by its visible name; the dashed one is scoped by test id
-    // because an expanded project renders the same label for its own actions.
+    // The section header renders even when the user has no chats. Its actions
+    // are scoped by test id because an expanded project renders the same
+    // labels for its own.
     const sectionHeader = container.getByTestId("chats-section-header");
-    this.newChatLink = sectionHeader.getByRole("link", {
-      name: "Chats",
+    this.newChatLink = sectionHeader.getByLabel("New chat", { exact: true });
+    this.newTemporaryChatLink = sectionHeader.getByLabel("New temporary chat", {
       exact: true,
     });
-    this.newTemporaryChatLink = container
-      .getByTestId("chats-section-actions")
-      .getByLabel("New temporary chat", { exact: true });
   }
 
   /**
@@ -53,6 +49,12 @@ export class SidebarComponent {
    */
   async deleteChat(title: string) {
     await this.getChatItemByTitle(title).getByLabel("Delete chat").click();
+    await this.confirmModal.confirm();
+  }
+
+  /** Closes it from its own logo: the header's one is hidden while docked. */
+  async close() {
+    await this.container.getByLabel("Close sidebar").click();
   }
 
   /**

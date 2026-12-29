@@ -20,6 +20,7 @@ import type {
 import type { CodingAgentSession } from "@/lib/infrastructure/db/schema";
 
 export const EMPTY_BOOTSTRAP: CodingAgentBootstrap = {
+  label: null,
   snapshot: null,
   modelId: null,
   thinking: null,
@@ -306,6 +307,7 @@ export async function loadCodingAgentBootstrap(params: {
   await optional("touch", sessionId, () => touchSession({ userId, sessionId }));
 
   return {
+    label: dbSession.label,
     // The worker types its messages loosely (`role: string`); this is the same
     // unchecked boundary cast the client makes on the /snapshot response.
     snapshot: (snapshot as SessionSnapshot | null) ?? null,

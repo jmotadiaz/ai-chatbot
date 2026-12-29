@@ -9,7 +9,7 @@
  *   (owner, Subagent of an owned parent, or not found), with the owner's DB
  *   row riding along.
  * - `openWorkerClient` — the one construction of the worker client.
- * - `resolveRunRequest` / `labelFromFirstPrompt` — what a run needs before it
+ * - `resolveRunRequest` — what a run needs before it
  *   reaches the worker, decided once.
  * - One reader per datum (`loadCodingAgentSnapshot`, `...SessionModel`,
  *   `...SessionThinking`, `...SessionSkills`, `...SessionPrompts`), shared by
@@ -25,7 +25,6 @@ export { openWorkerClient } from "./worker";
 export { authorizeCodingAgentSession, type CodingAgentSessionAccess } from "./session-auth";
 export {
   resolveRunRequest,
-  labelFromFirstPrompt,
   type ResolvedRunRequest,
 } from "./run-request";
 export {

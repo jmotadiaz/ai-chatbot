@@ -104,7 +104,7 @@ const DropdownPopup: React.FC<DropdownPopupProps> = ({
           <motion.div
             key="dropdown-popup"
             className={cn(
-              "bg-popover shadow-lg z-50 overflow-hidden",
+              "bg-popover border border-border shadow-lg z-50 overflow-hidden",
               variants[variant],
               className,
             )}

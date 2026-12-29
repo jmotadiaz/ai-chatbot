@@ -87,7 +87,7 @@ test.describe("Chat Navigation", () => {
   });
 
   test.describe("Previous button", () => {
-    test("should not show prev button when first user message is visible", async ({
+    test("should disable prev button when first user message is visible", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -103,11 +103,11 @@ test.describe("Chat Navigation", () => {
         userMessageText(1),
       );
 
-      // Wait for prev button to disappear (if it was visible)
-      await chatPage.chat.navigation.assertPrevButtonHidden();
+      // Wait for prev button to become disabled
+      await chatPage.chat.navigation.assertPrevButtonDisabled();
     });
 
-    test("should show prev button when first user message leaves viewport", async ({
+    test("should enable prev button when first user message leaves viewport", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -125,8 +125,8 @@ test.describe("Chat Navigation", () => {
         userMessageText(1),
       );
 
-      // Wait for prev button to appear
-      await chatPage.chat.navigation.assertPrevButtonVisible();
+      // Wait for prev button to become enabled
+      await chatPage.chat.navigation.assertPrevButtonEnabled();
     });
 
     test("should navigate to previous user message when clicking prev", async ({
@@ -140,7 +140,11 @@ test.describe("Chat Navigation", () => {
 
       // Real user input releases the initial scroll anchor.
       await chatPage.chat.navigation.releaseInitialAnchorLock();
-      await chatPage.chat.navigation.scrollToMessage(userMessageText(6));
+      // Aligned to the top, so message 5 is above the viewport whatever the
+      // text metrics are.
+      await chatPage.chat.navigation.scrollToMessage(userMessageText(6), {
+        block: "start",
+      });
 
       // Verify message 6 is visible
       await chatPage.chat.navigation.assertUserMessageInViewport(
@@ -152,8 +156,8 @@ test.describe("Chat Navigation", () => {
         userMessageText(5),
       );
 
-      // Wait for prev button to be visible
-      await chatPage.chat.navigation.assertPrevButtonVisible();
+      // Wait for prev button to become enabled
+      await chatPage.chat.navigation.assertPrevButtonEnabled();
 
       // Click prev button
       await chatPage.chat.navigation.clickPrev();
@@ -166,7 +170,7 @@ test.describe("Chat Navigation", () => {
   });
 
   test.describe("Next button", () => {
-    test("should not show next button when only one user message exists", async ({
+    test("should disable next button when only one user message exists", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -175,12 +179,11 @@ test.describe("Chat Navigation", () => {
       // Wait for message to render
       await expect(chatPage.chat.userMessages.first()).toBeVisible();
 
-      // Wait for observer to update and verify next button is not visible
-      await chatPage.chat.navigation.assertNextButtonHidden();
-      await expect.soft(chatPage.chat.navigation.nextButton).not.toBeVisible();
+      // Wait for observer to update and verify next button is disabled
+      await chatPage.chat.navigation.assertNextButtonDisabled();
     });
 
-    test("should show next button when last user message is below viewport", async ({
+    test("should enable next button when last user message is below viewport", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -195,11 +198,11 @@ test.describe("Chat Navigation", () => {
       await chatPage.chat.navigation.scrollToTop();
       await chatPage.chat.navigation.assertScrollTopLessThan(50);
 
-      // Wait for next button to appear
-      await chatPage.chat.navigation.assertNextButtonVisible();
+      // Wait for next button to become enabled
+      await chatPage.chat.navigation.assertNextButtonEnabled();
     });
 
-    test("should not show next button when last user message is visible", async ({
+    test("should disable next button when last user message is visible", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -211,11 +214,11 @@ test.describe("Chat Navigation", () => {
       // Scroll to bottom
       await chatPage.chat.navigation.scrollToBottom();
 
-      // Wait for next button to disappear
-      await chatPage.chat.navigation.assertNextButtonHidden();
+      // Wait for next button to become disabled
+      await chatPage.chat.navigation.assertNextButtonDisabled();
     });
 
-    test("should not show next button when last user message leaves viewport through top", async ({
+    test("should disable next button when last user message leaves viewport through top", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -228,10 +231,9 @@ test.describe("Chat Navigation", () => {
       await chatPage.chat.navigation.scrollToBottom();
 
       // Wait for scroll to settle and observer to update
-      await chatPage.chat.navigation.assertNextButtonHidden();
+      await chatPage.chat.navigation.assertNextButtonDisabled();
 
-      // Next button should NOT be visible (last message is above, not below)
-      await expect.soft(chatPage.chat.navigation.nextButton).not.toBeVisible();
+      // Next button stays visible but disabled (last message is above, not below)
     });
 
     test("should navigate to next user message when clicking next", async ({
@@ -248,8 +250,8 @@ test.describe("Chat Navigation", () => {
       await chatPage.chat.navigation.scrollToTop();
       await chatPage.chat.navigation.assertScrollTopLessThan(50);
 
-      // Wait for next button to appear
-      await chatPage.chat.navigation.assertNextButtonVisible();
+      // Wait for next button to become enabled
+      await chatPage.chat.navigation.assertNextButtonEnabled();
 
       // Click next button
       await chatPage.chat.navigation.clickNext();
@@ -262,7 +264,7 @@ test.describe("Chat Navigation", () => {
   });
 
   test.describe("Bottom button", () => {
-    test("should show bottom button when not at bottom of chat", async ({
+    test("should enable bottom button when not at bottom of chat", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -276,11 +278,11 @@ test.describe("Chat Navigation", () => {
       await chatPage.chat.navigation.scrollToTop();
       await chatPage.chat.navigation.assertScrollTopLessThan(50);
 
-      // Wait for bottom button to appear
-      await chatPage.chat.navigation.assertBottomButtonVisible();
+      // Wait for bottom button to become enabled
+      await chatPage.chat.navigation.assertBottomButtonEnabled();
     });
 
-    test("should not show bottom button when at bottom of chat", async ({
+    test("should disable bottom button when at bottom of chat", async ({
       page,
     }) => {
       const chatPage = new ChatPage(page);
@@ -292,8 +294,8 @@ test.describe("Chat Navigation", () => {
       // Scroll to bottom
       await chatPage.chat.navigation.scrollToBottom();
 
-      // Wait for bottom button to disappear
-      await chatPage.chat.navigation.assertBottomButtonHidden();
+      // Wait for bottom button to become disabled
+      await chatPage.chat.navigation.assertBottomButtonDisabled();
     });
 
     test("should scroll to bottom when clicking bottom button", async ({
@@ -315,8 +317,8 @@ test.describe("Chat Navigation", () => {
       await chatPage.chat.navigation.scrollToTop();
       await chatPage.chat.navigation.assertScrollTopLessThan(50);
 
-      // Wait for bottom button to appear
-      await chatPage.chat.navigation.assertBottomButtonVisible();
+      // Wait for bottom button to become enabled
+      await chatPage.chat.navigation.assertBottomButtonEnabled();
 
       // Click bottom button
       await chatPage.chat.navigation.clickBottom();

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { FileBrowserScope } from "@/lib/features/code/file-browser/types";
+import { segmentedListClass, segmentedTabClass } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils/helpers";
 
 const TABS: { id: FileBrowserScope; label: string }[] = [
@@ -26,16 +27,13 @@ export const ScopeTabs: React.FC<ScopeTabsProps> = ({
   <div
     role="tablist"
     aria-label="File browser scope"
-    className="flex flex-1 gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 p-1"
+    className={cn(segmentedListClass, "w-full sm:w-auto")}
   >
     {TABS.map((tab) => {
       const disabled = disabledScopes.includes(tab.id);
       const className = cn(
-        "flex-1 min-h-9 rounded-md px-2 text-sm font-medium transition-colors cursor-pointer",
-        "flex items-center justify-center",
-        scope === tab.id
-          ? "bg-white dark:bg-zinc-600 shadow-sm"
-          : "text-zinc-500 dark:text-zinc-400",
+        segmentedTabClass(scope === tab.id),
+        "flex-1",
         disabled && "opacity-40 cursor-not-allowed",
       );
       return disabled ? (

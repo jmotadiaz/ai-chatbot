@@ -16,7 +16,7 @@ import type {
   CodingAgentBootstrap,
   CodingAgentCapabilities,
 } from "@/lib/features/code/types";
-import type { CodingAgentSkill } from "@/components/code/skills-control";
+import type { CodingAgentSkill } from "@/components/code/skills-panel";
 
 const capabilitiesUrl = "*/api/agent/code/sessions/s1/capabilities";
 let requestCount = 0;
@@ -60,6 +60,7 @@ function bootstrapFixture(
   overrides: Partial<CodingAgentBootstrap> = {},
 ): CodingAgentBootstrap {
   return {
+    label: null,
     snapshot: null,
     modelId: { modelId: "Deepseek v4 Pro" },
     thinking: { level: "low" },

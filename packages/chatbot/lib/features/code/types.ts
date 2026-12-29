@@ -61,6 +61,8 @@ export interface SessionSnapshot {
  * loading instead of failing the page.
  */
 export interface CodingAgentBootstrap {
+  /** Stored session label; `null` before the first prompt gives it one. */
+  label: string | null;
   snapshot: SessionSnapshot | null;
   /**
    * Two states that must not be confused: `null` means the server never got an

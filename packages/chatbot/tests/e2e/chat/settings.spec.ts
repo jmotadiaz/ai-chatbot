@@ -26,8 +26,8 @@ test.describe("Chat functionality", () => {
   // active seed.spec.ts). Playwright was not run for ticket 06, so the final
   // E2E pass (ticket 16) must confirm this case.
   test("should allow modifying chat settings for different models", async () => {
-    await chatPage.header.modelPicker.selectModel("basicChat");
-    await expect.soft(chatPage.chat.settingsButton).toBeVisible();
+    await chatPage.chat.modelPicker.selectModel("basicChat");
+    await expect.soft(chatPage.chat.messageOptionsButton).toBeVisible();
 
     await chatPage.chat.openSettings();
     await expect
@@ -40,7 +40,7 @@ test.describe("Chat functionality", () => {
     await chatPage.closeDropdown();
 
     // Switch to a model with a different declared temperature
-    await chatPage.header.modelPicker.selectModel("alwaysRefuses");
+    await chatPage.chat.modelPicker.selectModel("alwaysRefuses");
     await chatPage.chat.openSettings();
     await expect.soft(chatPage.chat.settings.temperatureInput).toHaveValue("1");
   });

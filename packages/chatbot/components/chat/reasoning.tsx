@@ -1,7 +1,7 @@
 "use client";
 
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, Sparkles } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
 import { Streamdown } from "streamdown";
@@ -182,24 +182,34 @@ interface ReasoningBlockProps {
   text: string;
   isStreaming?: boolean;
   hasTextTokens?: boolean;
-  /** Spacing around the block; merged over the shared `mb-4` default. */
-  className?: string;
+  /** `row` drops the outer spacing to sit in a list of tool rows. */
+  layout?: "block" | "row";
 }
 
 export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
   text,
   isStreaming = false,
   hasTextTokens = false,
-  className,
+  layout = "block",
 }) => {
+  const isRow = layout === "row";
   return (
     <Reasoning
       isStreaming={isStreaming}
       hasTextTokens={hasTextTokens}
-      className={className}
+      className={isRow ? "mb-0" : undefined}
     >
-      <ReasoningTrigger />
-      <ReasoningContent>{text}</ReasoningContent>
+      {isRow ? (
+        <ReasoningTrigger className="min-h-8 gap-2 space-x-0 rounded-md px-2 hover:bg-secondary">
+          <Sparkles className="size-4 shrink-0" />
+          {isStreaming ? <Shimmer duration={1}>Thinking</Shimmer> : "Thinking"}
+        </ReasoningTrigger>
+      ) : (
+        <ReasoningTrigger />
+      )}
+      <ReasoningContent className={isRow ? "mt-0 pr-2 pb-2 pl-8" : undefined}>
+        {text}
+      </ReasoningContent>
     </Reasoning>
   );
 };

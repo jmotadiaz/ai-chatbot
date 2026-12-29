@@ -6,14 +6,13 @@ import { AgentCodeChat } from "./agent-code-chat";
 import { FileBrowserEntryButton } from "./file-browser/file-browser-entry-button";
 import { CodingAgentSessionIdsProvider } from "./session-ids-context";
 import { PendingCommentsProvider } from "./comments/pending-comments-provider";
-import type { ThinkingLevel, chatModelId  } from "@/lib/features/foundation-model/config";
+import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
+import { sessionTitle } from "@/lib/features/code/session-title";
+import { useSidebarContext } from "@/app/providers";
 import { Header } from "@/components/layout/header/header";
+import { HeaderTitle } from "@/components/layout/header/header-title";
 import { Logo } from "@/components/layout/header/logo";
 import { ThemeToggle } from "@/components/layout/header/theme-toggle";
-import {
-  ModelPickerLoading,
-  ModelPickerSelector,
-} from "@/components/chat/model-picker";
 import { Button } from "@/components/ui/button";
 import { Main } from "@/components/ui/main";
 import { useCodingAgentSessionCapabilities } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
@@ -54,10 +53,11 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
       project,
       modelId: modelId ?? "",
     });
-  // Ticket 03: the model snapshot applies at turn start, so the picker
-  // locks while a turn runs (no tooltip; it simply applies next turn).
-  // The running state lives in AgentCodeChat's hook and travels up here.
-  const [isTurnRunning, setIsTurnRunning] = useState(false);
+  const { refreshSessions } = useSidebarContext();
+  // A brand-new session has no stored label until its first turn, so the
+  // header names it after the prompt as soon as there is one.
+  const [firstPromptLabel, setFirstPromptLabel] = useState<string | null>(null);
+  const label = bootstrap?.label ?? firstPromptLabel;
 
   return (
     <CodingAgentSessionIdsProvider project={project} sessionId={sessionId}>
@@ -65,6 +65,12 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
       <Header.Container>
         <Header.Left>
           <Logo />
+          <HeaderTitle context={project}>
+            {label ? sessionTitle(label) : "New session"}
+          </HeaderTitle>
+        </Header.Left>
+        <Header.Right>
+          <FileBrowserEntryButton project={project} sessionId={sessionId} />
           <Button
             variant="icon"
             size="icon"
@@ -76,23 +82,8 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
               void createNewSession();
             }}
           >
-            <Edit size={18} />
+            <Edit />
           </Button>
-          <FileBrowserEntryButton project={project} sessionId={sessionId} />
-          {isLoadingModel ? (
-            <ModelPickerLoading />
-          ) : (
-            <ModelPickerSelector
-              id="coding-agent-model"
-              selectedModel={modelId as chatModelId}
-              setSelectedModel={setModelId as (m: chatModelId) => void}
-              models={availableModels as chatModelId[]}
-              dropdownVariant="responsive-bottom-right"
-              disabled={isTurnRunning}
-            />
-          )}
-        </Header.Left>
-        <Header.Right>
           <ThemeToggle />
         </Header.Right>
       </Header.Container>
@@ -104,7 +95,15 @@ export const AgentCodeChatLayout: React.FC<AgentCodeChatLayoutProps> = ({
           modelThinking={modelThinking}
           capabilities={capabilities}
           initialSnapshot={bootstrap?.snapshot ?? null}
-          onTurnRunningChange={setIsTurnRunning}
+          model={{
+            id: "coding-agent-model",
+            selected: modelId,
+            available: availableModels,
+            onSelect: setModelId,
+            isLoading: isLoadingModel,
+          }}
+          onFirstPrompt={setFirstPromptLabel}
+          onSessionActivity={refreshSessions}
         />
       </Main>
       </PendingCommentsProvider>

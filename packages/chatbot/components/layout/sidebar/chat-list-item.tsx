@@ -2,6 +2,7 @@
 import { XIcon, Pin } from "lucide-react";
 import { useTransition } from "react";
 import ChatLink from "@/components/chat/link";
+import { ConfirmModal, useConfirmModal } from "@/components/ui/confirm-modal";
 import { Item } from "@/components/ui/item";
 import { deleteChat } from "@/lib/features/chat/actions";
 
@@ -19,30 +20,41 @@ export const ChatListItem: React.FC<ChatListItemProps> = ({
   active,
 }) => {
   const [isPending, startTransition] = useTransition();
+  const { openModal, modalProps } = useConfirmModal();
+  const name = title || "Untitled Chat";
   return (
-    <Item className="py-0" loading={isPending} active={active}>
-      <ChatLink
-        href={`/chat/${id}`}
-        className="flex-1 py-2 overflow-hidden flex items-center"
-      >
-        {pinned && (
-          <Pin className="w-3 h-3 mr-2 shrink-0 text-primary fill-primary" />
-        )}
-        <div className="whitespace-nowrap overflow-hidden text-ellipsis">
-          {title || "Untitled Chat"}
-        </div>
-      </ChatLink>
-      <button
-        className="pl-4 cursor-pointer"
-        aria-label="Delete chat"
-        onClick={() => {
+    <>
+      <Item className="h-9 py-0 pr-1" loading={isPending} active={active}>
+        <ChatLink
+          href={`/chat/${id}`}
+          title={name}
+          className="flex h-9 min-w-0 flex-1 items-center"
+        >
+          {pinned && (
+            <Pin className="mr-2 size-3 shrink-0 fill-muted-foreground text-muted-foreground" />
+          )}
+          <span className="truncate">{name}</span>
+        </ChatLink>
+        <button
+          type="button"
+          className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-border hover:text-foreground focus-visible:opacity-100 group-hover/item:opacity-100 pointer-coarse:opacity-100"
+          aria-label="Delete chat"
+          title="Delete chat"
+          onClick={openModal}
+        >
+          <XIcon className="size-4" />
+        </button>
+      </Item>
+      <ConfirmModal
+        {...modalProps()}
+        title="Delete Chat?"
+        message={`Are you sure you want to delete the chat "${name}"? This action cannot be undone.`}
+        onConfirm={() => {
           startTransition(async () => {
             await deleteChat(id);
           });
         }}
-      >
-        <XIcon className="h-4 w-4" />
-      </button>
-    </Item>
+      />
+    </>
   );
 };

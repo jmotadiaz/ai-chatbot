@@ -10,8 +10,8 @@ import {
   openWorkerClient,
   authorizeCodingAgentSession,
   resolveRunRequest,
-  labelFromFirstPrompt,
 } from "@/lib/features/code/bridge";
+import { labelFromFirstPrompt } from "@/lib/features/code/session-title";
 import {
   emitAguiSseEvent,
   relayLoggedAguiNdjsonToSse,
