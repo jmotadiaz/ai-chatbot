@@ -242,6 +242,10 @@ _Avoid_: file link, file reference
 A user annotation anchored to a block or line of the final assistant Message of a completed Turn, collected for a subsequent user instruction.
 _Avoid_: reply comment, message annotation
 
+**Comment Thread**:
+Persistent exchange between the user and the Coding Agent anchored to a line range of a Repository file or of an assistant response, within one Coding Agent Session. The Coding Agent answers in the thread as part of a Turn.
+_Avoid_: conversation, discussion, side chat, comment (bare, for the whole exchange)
+
 **Note Link**:
 Markdown link relative to an `.md` file in the Repository (e.g. `[X](<../personas/Chus.md>)`), resolved against the directory of the file that contains it; the File Browser turns it into navigation. `[[...]]` wikilinks are not Note Links.
 _Avoid_: wikilink, relative link (bare)
