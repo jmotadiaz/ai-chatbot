@@ -22,6 +22,7 @@ import { ProjectOverview } from "@/components/project/overview";
 
 export interface AgentConversationProps {
   projection: TranscriptProjection;
+  className?: string;
   /**
    * Ephemeral React key overrides mapping a persisted user `message.id` to the
    * initial `optimistic-...` key it rendered under before `MESSAGES_SNAPSHOT`,
@@ -88,6 +89,7 @@ const SteeringPendingBubble: React.FC<SteeringPendingBubbleProps> = ({ text }) =
 
 export const AgentConversation: React.FC<AgentConversationProps> = ({
   projection,
+  className,
   renderKeyByMessageId,
   isRunning,
   status,
@@ -127,7 +129,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   ) : null;
 
   return (
-    <ConversationContainer className="flex-1">
+    <ConversationContainer className={className ?? "flex-1"}>
       <ConversationBody bodyRef={scrollContainerRef} className="h-full">
         {hasConversationContent ? (
           <div className="mx-auto w-full max-w-212 px-4 pb-12 sm:px-6">
@@ -181,7 +183,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
           </div>
         ) : (
           <>
-            <ProjectOverview.Container className="justify-center">
+            <ProjectOverview.Container>
               <ProjectOverview.Title>
                 <CodeXml className="mr-1" strokeWidth={2} size={42} />
                 <span>Coding Agent</span>

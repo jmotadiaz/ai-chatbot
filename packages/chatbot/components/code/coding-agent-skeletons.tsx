@@ -55,11 +55,12 @@ const HeaderTitlePlaceholder: React.FC = () => (
  * Empty items render the "Coding Agent" overview — the same thing a session
  * with no messages shows, so arriving at one is seamless.
  */
-const EmptyConversation: React.FC = () => (
+const EmptyConversation: React.FC<{ className?: string }> = ({ className }) => (
   <AgentConversation
     projection={EMPTY_TRANSCRIPT_PROJECTION}
     isRunning={false}
     status={{ kind: "idle" }}
+    className={className}
   />
 );
 
@@ -84,9 +85,9 @@ export const AgentCodeChatSkeleton: React.FC = () => (
     <Main>
       <div
         data-testid="agent-code-chat-skeleton"
-        className="flex flex-col relative h-full pt-14"
+        className="flex flex-col relative gap-10 pt-14"
       >
-        <EmptyConversation />
+        <EmptyConversation className="pt-4" />
         <div className="bg-(--background) w-full max-w-212 mx-auto px-3 pt-2 pb-3 sm:px-6 sm:pb-4 relative">
           <div className="relative w-full">
             {/*

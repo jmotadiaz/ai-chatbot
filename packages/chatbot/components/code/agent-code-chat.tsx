@@ -19,6 +19,7 @@ import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { contentToDisplay } from "@/lib/features/code/attachments";
 import { firstQueueText, pendingQueuesOf } from "@/lib/features/code/pending-queues";
 import { labelFromFirstPrompt } from "@/lib/features/code/session-title";
+import { cn } from "@/lib/utils/helpers";
 
 export interface AgentCodeChatProps {
   project: string;
@@ -198,13 +199,19 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     if (turnPhase !== "sent") onSessionActivity?.();
   }, [turnPhase, onSessionActivity]);
 
+  const hasConversation = projection.blocks.length > 0;
+
   return (
     <div
       data-testid="chat-container"
-      className="flex flex-col relative h-full pt-14"
+      className={cn(
+        "flex flex-col relative pt-14",
+        hasConversation ? "h-full" : "gap-10",
+      )}
     >
       <AgentConversation
         projection={projection}
+        className={hasConversation ? "flex-1" : "pt-4"}
         renderKeyByMessageId={renderKeyByMessageId}
         isRunning={isRunning}
         status={status}
