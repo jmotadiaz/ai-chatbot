@@ -45,6 +45,7 @@ function routeRefinePromptToHandler() {
 function renderComposer(
   selectedModel: chatModelId,
   refinePromptMode?: "chat",
+  projectId?: string,
 ) {
   return render(
     <ModelCatalogProvider catalog={TEST_MODELS}>
@@ -52,6 +53,7 @@ function renderComposer(
         <ChatProvider
           selectedModel={selectedModel}
           refinePromptMode={refinePromptMode}
+          projectId={projectId}
           isNewChat
           preventChatPersistence
         >
@@ -62,9 +64,12 @@ function renderComposer(
   );
 }
 
+const optionsTrigger = () =>
+  screen.getByRole("button", { name: "Message options" });
+
 function openAttachmentMenu() {
-  fireEvent.click(screen.getByLabelText("Attach files"));
-  return screen.getByLabelText("Attachment options");
+  fireEvent.click(optionsTrigger());
+  return screen.getByRole("group", { name: "Attachment options" });
 }
 
 // jsdom does not implement these layout APIs; scroll behavior is not tested here.
@@ -95,6 +100,59 @@ describe("Chat composer wiring", () => {
 
     renderComposer("basicChat");
     expect(openAttachmentMenu().textContent).not.toContain("Image");
+  });
+
+  it("renders the model picker inside the composer form next to the options menu", () => {
+    renderComposer("basicChat");
+    const picker = screen.getByRole("combobox");
+    const input = screen.getByTestId("chat-input");
+
+    expect(picker.getAttribute("aria-controls")).toBe(
+      "dropdown-chat-model-picker",
+    );
+    expect(picker.closest("form")).toBe(input.closest("form"));
+    expect(picker.textContent).toContain("basicChat");
+  });
+
+  it("groups attachments, chat mode and settings in the options menu, leaving refine and send outside", async () => {
+    renderComposer("basicChat", "chat");
+
+    expect(screen.queryByLabelText("Attach files")).toBeNull();
+    expect(screen.queryByTestId("settings-control-dropdown")).toBeNull();
+    expect(screen.getByLabelText("Refine prompt").closest("form")).toBe(
+      screen.getByTestId("chat-input").closest("form"),
+    );
+    expect(
+      screen.getByLabelText("Refine prompt").closest("[role=dialog]"),
+    ).toBeNull();
+    expect(
+      screen.getByLabelText("Send message").closest("[role=dialog]"),
+    ).toBeNull();
+
+    fireEvent.click(optionsTrigger());
+    expect(
+      screen.getByRole("group", { name: "Attachment options" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Chat mode/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Web" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).toBeNull(),
+    );
+    fireEvent.click(optionsTrigger());
+    expect(
+      screen.getByRole("button", { name: /Chat mode/ }).textContent,
+    ).toContain("Web");
+    fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
+    expect(screen.getByLabelText("Temperature")).toBeTruthy();
+  });
+
+  it("omits the chat mode row from project chat options", () => {
+    renderComposer("basicChat", undefined, "project-1");
+
+    fireEvent.click(optionsTrigger());
+    expect(screen.queryByRole("button", { name: /Chat mode/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Model settings" })).toBeTruthy();
   });
 
   it("shows the Refine button only in a refine mode", () => {

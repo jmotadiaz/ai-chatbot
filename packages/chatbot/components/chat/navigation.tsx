@@ -54,8 +54,8 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
     <div
       className={cn(
         // Next to the text column where there is room for it, over its bottom
-        // corner where there is not.
-        "absolute left-3 bottom-2 z-10 flex rounded-lg border border-border bg-background p-0.5 lg:left-[max(1rem,calc(50%-29.5rem))] lg:bottom-3 lg:flex-col",
+        // right corner where there is not.
+        "absolute right-3 bottom-2 z-10 flex rounded-lg border border-border bg-background p-0.5 lg:right-[max(1rem,calc(50%-29.5rem))] lg:bottom-3 lg:flex-col",
         className
       )}
       data-testid="chat-navigation-wrapper"

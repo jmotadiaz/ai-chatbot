@@ -15,7 +15,7 @@ test.describe("Chat attachments", () => {
   });
 
   test("should show correct attachment options for image-only models", async () => {
-    await chatPage.header.modelPicker.selectModel("canSeeImages");
+    await chatPage.chat.modelPicker.selectModel("canSeeImages");
 
     await chatPage.chat.openAttachmentMenu();
     // Wait for menu content to be visible

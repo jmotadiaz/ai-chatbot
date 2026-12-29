@@ -2,7 +2,6 @@ import React from "react";
 import { SidebarContainer } from "@/components/layout/sidebar/container";
 import { Header } from "@/components/layout/header/header";
 import { Logo } from "@/components/layout/header/logo";
-import { ModelPickerLoading } from "@/components/chat/model-picker";
 import { ThemeToggle } from "@/components/layout/header/theme-toggle";
 
 const Loading: React.FC = () => {
@@ -12,7 +11,6 @@ const Loading: React.FC = () => {
       <Header.Container>
         <Header.Left>
           <Logo />
-          <ModelPickerLoading />
         </Header.Left>
         <Header.Right>
           <ThemeToggle />

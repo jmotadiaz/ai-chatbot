@@ -13,9 +13,9 @@ const Loading: React.FC = () => {
       <Header.Container>
         <Header.Left>
           <Logo />
-          <NewChatHeader />
         </Header.Left>
         <Header.Right>
+          <NewChatHeader />
           <ThemeToggle />
         </Header.Right>
       </Header.Container>

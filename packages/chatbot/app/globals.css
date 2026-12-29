@@ -40,6 +40,8 @@ html, body {
   height: 100svh;
   text-size-adjust: 100%;
   font-family: var(--font-albert-sans);
+  font-size: 16.5px;
+  font-weight: 450;
 }
 
 @media (prefers-reduced-motion: reduce) {

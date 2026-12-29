@@ -69,7 +69,7 @@ capabilities.
 
 ```ts
 // The ids are already semantic — use them directly:
-chatPage.header.modelPicker.selectModel("canExecuteTools");
+chatPage.chat.modelPicker.selectModel("canExecuteTools");
 hubPage.header.addModel("canSeeImages");
 
 // When a test needs to assert on the model name (panel titles, tabs), use

@@ -38,9 +38,9 @@ const EditProjectPage: React.FC<EditProjectPageProps> = async ({
         <Header.Container>
           <Header.Left>
             <Logo />
-            <NewChatHeader projectId={id} />
           </Header.Left>
           <Header.Right>
+            <NewChatHeader projectId={id} />
             <ThemeToggle />
           </Header.Right>
         </Header.Container>

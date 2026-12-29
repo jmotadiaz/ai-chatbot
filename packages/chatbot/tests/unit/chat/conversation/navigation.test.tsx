@@ -40,7 +40,7 @@ describe("ChatNavigation", () => {
     expect(screen.getAllByRole("button")).toHaveLength(4);
   });
 
-  it("docks to the left, beside the text column on wide screens", () => {
+  it("docks to the right, beside the text column on wide screens", () => {
     render(
       <ChatNavigation
         showPrev={false}
@@ -52,11 +52,11 @@ describe("ChatNavigation", () => {
     );
 
     const wrapper = screen.getByTestId("chat-navigation-wrapper");
-    expect(wrapper.className).toContain("left-3");
+    expect(wrapper.className).toContain("right-3");
     expect(wrapper.className).toContain(
-      "lg:left-[max(1rem,calc(50%-29.5rem))]",
+      "lg:right-[max(1rem,calc(50%-29.5rem))]",
     );
-    expect(wrapper.className).not.toContain("right-3");
+    expect(wrapper.className).not.toContain("left-3");
   });
 
   it("enables only the applicable controls and wires their clicks", () => {

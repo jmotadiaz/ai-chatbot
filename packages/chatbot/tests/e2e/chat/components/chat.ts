@@ -2,6 +2,7 @@ import { Locator, expect } from "@playwright/test";
 import { ToolsComponent } from "@/tests/e2e/chat/components/tools";
 import { SettingsComponent } from "@/tests/e2e/chat/components/settings";
 import { NavigationComponent } from "@/tests/e2e/chat/components/navigation";
+import { ModelPickerComponent } from "@/tests/e2e/chat/components/model-picker";
 
 /**
  * Component Object Model for Chat functionality
@@ -17,8 +18,10 @@ export class ChatComponent {
   readonly loadingIndicator: Locator;
   readonly refineButton: Locator;
   readonly undoButton: Locator;
+  readonly messageOptionsButton: Locator;
   readonly attachmentButton: Locator;
   readonly attachmentMenu: Locator;
+  readonly modelPicker: ModelPickerComponent;
   readonly imageInputFile: Locator;
   readonly pdfInputFile: Locator;
   readonly imageInputLabel: Locator;
@@ -51,14 +54,25 @@ export class ChatComponent {
     this.refineButton = container.getByLabel("Refine prompt");
     this.undoButton = container.getByLabel("Undo refined prompt");
 
-    this.attachmentButton = container.getByLabel("Attach files");
-    this.attachmentMenu = container.getByLabel("Attachment options");
+    this.messageOptionsButton = container.getByRole("button", {
+      name: "Message options",
+    });
+    this.attachmentButton = this.messageOptionsButton;
+    this.attachmentMenu = container.getByRole("group", {
+      name: "Attachment options",
+    });
+    this.modelPicker = new ModelPickerComponent(
+      container,
+      "chat-model-picker",
+    );
     this.imageInputFile = container.getByLabel("Image");
     this.pdfInputFile = container.getByLabel("Document");
     this.imageInputLabel = this.attachmentMenu.getByText("Image");
     this.pdfInputLabel = this.attachmentMenu.getByText("Document");
 
-    this.settingsButton = container.getByLabel("Model settings");
+    this.settingsButton = container.getByRole("button", {
+      name: "Model settings",
+    });
 
     this.toolsControl = container.getByLabel("Configure tools");
     this.tools = new ToolsComponent(container);
@@ -161,6 +175,7 @@ export class ChatComponent {
   }
 
   async openSettings() {
+    await this.messageOptionsButton.click();
     await this.settingsButton.click();
   }
 }

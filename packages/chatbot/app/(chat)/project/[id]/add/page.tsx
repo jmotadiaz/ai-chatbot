@@ -33,9 +33,9 @@ const Page = async ({ params, user }: AddProjectPageProps) => {
         <Header.Container>
           <Header.Left>
             <Logo />
-            <NewChatHeader projectId={id} />
           </Header.Left>
           <Header.Right>
+            <NewChatHeader projectId={id} />
             <ThemeToggle />
           </Header.Right>
         </Header.Container>

@@ -20,9 +20,9 @@ const ChatHistoryPage: React.FC<Authenticated> = async ({ user }) => {
       <Header.Container>
         <Header.Left>
           <Logo />
-          <NewChatHeader />
         </Header.Left>
         <Header.Right>
+          <NewChatHeader />
           <ThemeToggle />
         </Header.Right>
       </Header.Container>

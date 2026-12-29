@@ -42,7 +42,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ id }) => {
     <ModelPickerSelector
       id={id}
       {...{ selectedModel, setSelectedModel, models: availableModels }}
-      dropdownVariant="responsive-bottom-right"
+      triggerVariant="compact"
+      dropdownVariant="responsive-top-right"
     />
   );
 };
