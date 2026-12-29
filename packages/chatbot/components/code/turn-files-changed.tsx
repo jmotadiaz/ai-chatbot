@@ -41,9 +41,9 @@ export const TurnFilesChanged: React.FC<TurnFilesChangedProps> = ({ files }) => 
   return (
     <div
       data-testid="turn-files-changed"
-      className="mb-4 rounded-md border border-border bg-card overflow-hidden"
+      className="mb-4 overflow-hidden rounded-xl border border-border"
     >
-      <div className="flex items-center gap-2 px-3 py-2 text-sm border-b border-border">
+      <div className="flex h-10 items-center gap-2 bg-card px-3.5 text-sm">
         <FileDiff className="size-4 text-muted-foreground" />
         <span className="font-medium">Files changed</span>
         <span className="text-muted-foreground">{files.length}</span>
@@ -53,17 +53,21 @@ export const TurnFilesChanged: React.FC<TurnFilesChangedProps> = ({ files }) => 
           <li key={file.path}>
             <Link
               href={diffViewHref(project, sessionId, file.path)}
-              className="flex items-baseline gap-2 px-3 py-1.5 text-sm hover:bg-secondary"
+              title={file.path}
+              className="flex h-10 items-center gap-3 border-t border-border px-3.5 text-sm transition-colors hover:bg-secondary"
             >
-              <span className="font-mono truncate">
+              <span className="flex min-w-0 flex-1 font-mono text-[13px]">
                 {dirname(file.path) && (
-                  <span className="text-muted-foreground">
+                  <span className="truncate text-muted-foreground">
                     {dirname(file.path)}/
                   </span>
                 )}
-                {basename(file.path)}
+                {/* The folder gives way first: the name is what identifies it. */}
+                <span className="max-w-full shrink-0 truncate">
+                  {basename(file.path)}
+                </span>
               </span>
-              <span className={`text-xs ${STATUS_CLASSES[file.status]}`}>
+              <span className={`shrink-0 text-[13px] ${STATUS_CLASSES[file.status]}`}>
                 {file.status}
               </span>
             </Link>

@@ -8,6 +8,7 @@ import {
   waitFor,
   waitForElementToBeRemoved,
 } from "@testing-library/react";
+import { openSkillsMenu } from "../../helpers/composer-menu";
 import {
   setupAgentCodeChatSeam,
   stubCssSupport,
@@ -79,7 +80,7 @@ describe("AgentCodeChat prompt modal", () => {
 
     // The dropdown popup opens via startTransition: use async queries
     // (findBy*) instead of getBy* to wait for the flush.
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
     fireEvent.click(await screen.findByText("review"));
 
@@ -93,7 +94,7 @@ describe("AgentCodeChat prompt modal", () => {
   it("keeps the dropdown open when the prompt modal is cancelled", async () => {
     renderChat();
 
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
     fireEvent.click(await screen.findByText("review"));
 
@@ -110,7 +111,7 @@ describe("AgentCodeChat prompt modal", () => {
   it("closes the dropdown when the prompt is inserted", async () => {
     renderChat();
 
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
     fireEvent.click(await screen.findByText("review"));
 

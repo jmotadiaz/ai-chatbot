@@ -6,7 +6,6 @@ import {
   type ThinkingLevel,
 } from "@/lib/features/foundation-model/config";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
-import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 
 export interface ResolvedRunRequest {
   /**
@@ -49,20 +48,4 @@ export async function resolveRunRequest(input: {
         ? getDefaultThinkingLevel(catalog, input.modelId)
         : undefined,
   };
-}
-
-/**
- * The session label for a session's first turn, in one place: the first
- * prompt's text, with leading skill commands stripped, its first line,
- * capped at 80 characters. `undefined` when nothing label-worthy remains
- * (an attachment-only first message, whitespace).
- *
- * Shared by the run route and the detached initial run in `actions.ts`.
- */
-export function labelFromFirstPrompt(promptText: string): string | undefined {
-  const label = parseLeadingSkillCommands(promptText).text
-    .trim()
-    .split("\n")[0]
-    ?.slice(0, 80);
-  return label || undefined;
 }

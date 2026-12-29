@@ -46,8 +46,8 @@ test.describe("Coding Agent artifacts", () => {
     // first hit in a run), so it gets the same budget as the session route.
     await page.waitForURL(new RegExp(`/agent/code/ai-chatbot/${sessionId}/artifacts/${ARTIFACT_NAME}`), { timeout: 30000 });
 
-    await page.locator("[aria-label='Toggle sidebar']").first().click();
-    await expect(page.getByTestId("sidebar-container")).toHaveClass(/w-80/);
+    // The sidebar opened for the new session stays docked across the navigation.
+    await expect(page.getByTestId("sidebar-container")).toBeVisible();
     await expect(page.locator('[aria-label="Back to chat"]')).toBeVisible();
 
     // active sidebar row still points at this session

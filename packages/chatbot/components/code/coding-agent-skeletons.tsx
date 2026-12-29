@@ -5,8 +5,7 @@ import {
   ArrowUp,
   Edit,
   FolderTree,
-  Paperclip,
-  Puzzle,
+  Plus,
   WandSparkles,
 } from "lucide-react";
 import { AgentConversation } from "./agent-conversation";
@@ -45,6 +44,13 @@ const InertHeaderAction: React.FC<{ children: React.ReactNode }> = ({
   </Button>
 );
 
+const HeaderTitlePlaceholder: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="mx-2 h-4 w-48 max-w-full animate-pulse rounded bg-secondary-accent"
+  />
+);
+
 /**
  * Empty items render the "Coding Agent" overview — the same thing a session
  * with no messages shows, so arriving at one is seamless.
@@ -57,31 +63,31 @@ const EmptyConversation: React.FC = () => (
   />
 );
 
-/** Session page: header actions, model picker, conversation and composer. */
+/** Session page: header, conversation and composer with its model picker. */
 export const AgentCodeChatSkeleton: React.FC = () => (
   <>
     <Header.Container>
       <Header.Left>
         <Logo />
-        <InertHeaderAction>
-          <Edit size={18} />
-        </InertHeaderAction>
-        <InertHeaderAction>
-          <FolderTree size={18} />
-        </InertHeaderAction>
-        <ModelPickerLoading />
+        <HeaderTitlePlaceholder />
       </Header.Left>
       <Header.Right>
+        <InertHeaderAction>
+          <FolderTree />
+        </InertHeaderAction>
+        <InertHeaderAction>
+          <Edit />
+        </InertHeaderAction>
         <ThemeToggle />
       </Header.Right>
     </Header.Container>
     <Main>
       <div
         data-testid="agent-code-chat-skeleton"
-        className="flex flex-col relative h-full pt-16"
+        className="flex flex-col relative h-full pt-14"
       >
         <EmptyConversation />
-        <div className="bg-(--background) w-full max-w-5xl mx-auto pb-4 px-4 relative">
+        <div className="bg-(--background) w-full max-w-212 mx-auto px-3 pt-2 pb-3 sm:px-6 sm:pb-4 relative">
           <div className="relative w-full">
             {/*
              * Disabled, not merely loading: this composer has nowhere to put
@@ -95,15 +101,11 @@ export const AgentCodeChatSkeleton: React.FC = () => (
               disabled
               placeholder="Ask the coding agent..."
             />
-            <div className="absolute left-3 bottom-2 flex items-center space-x-2">
-              {/*
-               * No reasoning control: with no model resolved the real page has
-               * no levels to offer either, and renders nothing in this slot.
-               */}
-              <ChatControl Icon={Paperclip} disabled aria-hidden />
-              <ChatControl Icon={Puzzle} disabled aria-hidden />
+            <div className="absolute left-2 bottom-2 flex min-w-0 items-center gap-0.5">
+              <ChatControl Icon={Plus} disabled aria-hidden />
+              <ModelPickerLoading />
             </div>
-            <div className="absolute right-3 bottom-2 flex items-center space-x-2">
+            <div className="absolute right-2 bottom-2 flex items-center gap-0.5">
               <ChatControl Icon={WandSparkles} disabled aria-hidden />
               <ChatControl Icon={ArrowUp} isLoading disabled aria-hidden />
             </div>
@@ -131,7 +133,7 @@ export const SubagentSessionSkeleton: React.FC = () => (
     <Main>
       <div
         data-testid="subagent-session-skeleton"
-        className="flex flex-col relative h-full pt-16"
+        className="flex flex-col relative h-full pt-14"
       >
         <EmptyConversation />
       </div>
@@ -158,7 +160,7 @@ export const FileBrowserSkeleton: React.FC = () => (
       </Header.Right>
     </Header.Container>
     <Main>
-      <div data-testid="file-browser-skeleton" className="h-full pt-16" />
+      <div data-testid="file-browser-skeleton" className="h-full pt-14" />
     </Main>
   </>
 );

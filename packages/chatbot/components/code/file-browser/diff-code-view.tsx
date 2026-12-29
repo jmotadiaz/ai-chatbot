@@ -5,7 +5,6 @@ import { useTheme } from "next-themes";
 import { CodeViewFrame, type LoadState } from "./code-view-frame";
 import type {
   DiffLineKind,
-  FileBrowserScope,
   FileDiff,
 } from "@/lib/features/code/file-browser/types";
 import { fetchFile } from "@/lib/features/code/file-browser/file-browser-fetchers";
@@ -19,10 +18,8 @@ import {
 export interface DiffCodeViewProps {
   path: string;
   diff: FileDiff;
-  onBack: () => void;
   project: string;
   sessionId: string;
-  scope: FileBrowserScope;
 }
 
 interface SourceLine {
@@ -36,10 +33,8 @@ interface SourceLine {
 export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
   path,
   diff,
-  onBack,
   project,
   sessionId,
-  scope,
 }) => {
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? DARK_THEME : LIGHT_THEME;
@@ -126,10 +121,8 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
       load={load}
       navigationCount={navigationCount}
       selectorForIndex={selectorForIndex}
-      onBack={onBack}
       project={project}
       sessionId={sessionId}
-      scope={scope}
     />
   );
 };

@@ -14,7 +14,7 @@ export const SkillChip: React.FC<SkillChipProps> = ({
 }) => (
   <span
     className={cn(
-      "inline-flex max-w-full items-center gap-1 rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300",
+      "inline-flex h-7 max-w-full items-center gap-1 rounded-lg bg-blue-500/10 px-2.5 text-[13px] text-blue-700 dark:text-blue-300",
       className,
     )}
   >
@@ -23,7 +23,7 @@ export const SkillChip: React.FC<SkillChipProps> = ({
       <button
         type="button"
         onClick={onRemove}
-        className="rounded-full p-0.5 hover:bg-blue-500/15"
+        className="-mr-1.5 grid size-5 cursor-pointer place-items-center rounded-md hover:bg-blue-500/15"
         aria-label={`Remove ${name} skill`}
       >
         <X size={12} />

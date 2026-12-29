@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { openSkillsMenu } from "../../helpers/composer-menu";
 import { MarkdownToSessionModal } from "@/components/code/markdown-to-session-modal";
 
 const mocks = vi.hoisted(() => ({
@@ -139,7 +140,7 @@ describe("MarkdownToSessionModal", () => {
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "Do it" },
     });
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
     fireEvent.click(screen.getAllByText("code-review")[0]!);
     fireEvent.click(screen.getByLabelText("Send message"));
     await waitFor(() =>
@@ -156,7 +157,7 @@ describe("MarkdownToSessionModal", () => {
     renderModal(onClose);
 
     // Open the skills control dropdown.
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
 
     // Switch to the Prompts tab.
     fireEvent.click(screen.getByRole("tab", { name: "Prompts" }));

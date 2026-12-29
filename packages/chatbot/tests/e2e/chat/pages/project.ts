@@ -85,7 +85,7 @@ export class ProjectPage {
   async ensureSidebarClosed() {
     const isVisible = await this.sidebar.container.isVisible();
     if (isVisible) {
-      await this.header.toggleSidebar();
+      await this.sidebar.close();
     }
   }
 }

@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import type { FC, ComponentProps  } from "react";
-import { ChevronRight, Folder } from "lucide-react";
+import { ChevronRight, Folder, MessageSquare } from "lucide-react";
 import {
   Astro,
   Audio,
@@ -212,11 +212,11 @@ function iconForFile(title: string, isDir: boolean): IconComponent | null {
 }
 
 const BADGE_STYLES: Record<GitChangeStatus, { label: string; className: string }> = {
-  modified: { label: "modified", className: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-  added: { label: "added", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
-  untracked: { label: "new", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
-  renamed: { label: "renamed", className: "bg-blue-500/15 text-blue-600 dark:text-blue-400" },
-  deleted: { label: "deleted", className: "bg-red-500/15 text-red-600 dark:text-red-400" },
+  modified: { label: "modified", className: "text-amber-600 dark:text-amber-400" },
+  added: { label: "added", className: "text-emerald-600 dark:text-emerald-400" },
+  untracked: { label: "new", className: "text-emerald-600 dark:text-emerald-400" },
+  renamed: { label: "renamed", className: "text-blue-600 dark:text-blue-400" },
+  deleted: { label: "deleted", className: "text-red-600 dark:text-red-400" },
 };
 
 export interface FileListItemProps {
@@ -241,10 +241,10 @@ export const FileListItem: React.FC<FileListItemProps> = ({
 }) => {
   const FileIcon = useMemo(() => iconForFile(title, isDir), [title, isDir]);
   const className = cn(
-    "flex w-full min-h-12 items-center gap-3 px-4 py-2 text-left cursor-pointer",
-    "hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors",
+    "flex w-full min-h-10 items-center gap-3 px-3.5 py-1.5 text-left cursor-pointer",
+    "hover:bg-secondary transition-colors",
     disabled &&
-      "opacity-50 cursor-not-allowed hover:bg-transparent dark:hover:bg-transparent",
+      "opacity-50 cursor-not-allowed hover:bg-transparent",
   );
 
   const content = (
@@ -259,20 +259,24 @@ export const FileListItem: React.FC<FileListItemProps> = ({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm">{title}</span>
         {subtitle && (
-          <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">
+          <span className="block truncate text-[13px] text-muted-foreground">
             {subtitle}
           </span>
         )}
       </span>
       {commentCount > 0 && (
-        <span className="shrink-0 rounded-full bg-blue-500/15 px-2 py-0.5 text-xs text-blue-600 dark:text-blue-400">
-          {commentCount} 💬
+        <span
+          aria-label={`${commentCount} pending ${commentCount === 1 ? "comment" : "comments"}`}
+          className="flex shrink-0 items-center gap-1 text-[13px] text-blue-700 dark:text-blue-300"
+        >
+          <MessageSquare size={14} aria-hidden="true" />
+          {commentCount}
         </span>
       )}
       {badge && (
         <span
           className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+            "shrink-0 text-[13px]",
             BADGE_STYLES[badge].className,
           )}
         >
@@ -280,7 +284,7 @@ export const FileListItem: React.FC<FileListItemProps> = ({
         </span>
       )}
       {isDir && (
-        <ChevronRight size={16} className="shrink-0 text-zinc-400 dark:text-zinc-500" />
+        <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
       )}
     </>
   );

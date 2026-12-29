@@ -1,5 +1,5 @@
 import { NuqsAdapter } from "nuqs/adapters/next/app";
-import { Main } from "@/components/ui/main";
+import { AppShell } from "@/components/layout/app-shell";
 import { SidebarProvider } from "@/app/providers";
 import { fetchPublicModelCatalog } from "@/lib/infrastructure/ai/catalog";
 import { ModelCatalogProvider } from "@/lib/features/foundation-model/model-catalog-context";
@@ -17,13 +17,13 @@ const Layout: React.FC<LayoutProps> = async ({ children }) => {
   const catalog = await fetchPublicModelCatalog();
 
   return (
-    <Main>
-      <NuqsAdapter>
-        <ModelCatalogProvider catalog={catalog}>
-          <SidebarProvider>{children}</SidebarProvider>
-        </ModelCatalogProvider>
-      </NuqsAdapter>
-    </Main>
+    <NuqsAdapter>
+      <ModelCatalogProvider catalog={catalog}>
+        <SidebarProvider>
+          <AppShell>{children}</AppShell>
+        </SidebarProvider>
+      </ModelCatalogProvider>
+    </NuqsAdapter>
   );
 };
 

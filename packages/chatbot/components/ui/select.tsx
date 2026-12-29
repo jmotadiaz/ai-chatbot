@@ -68,7 +68,7 @@ const SelectContainer: React.FC<SelectContainerProps> = ({
   className,
 }) => {
   return (
-    <Dropdown.Container className={cn("text-sm", className)}>
+    <Dropdown.Container className={cn("min-w-0 text-sm", className)}>
       {children}
     </Dropdown.Container>
   );
@@ -99,7 +99,7 @@ function SelectTriggerComponent<T extends string>({
       aria-controls={`dropdown-${id}`}
       aria-expanded={isOpen}
       className={cn(
-        "flex items-center space-x-3 font-semibold text-black dark:text-white select-none cursor-pointer",
+        "flex h-9 max-w-full items-center gap-2 rounded-md px-2 font-semibold text-foreground select-none cursor-pointer transition-colors enabled:hover:bg-secondary-accent",
         className,
       )}
       {...props}
@@ -109,7 +109,7 @@ function SelectTriggerComponent<T extends string>({
       <ChevronUp
         size={16}
         className={cn(
-          "transition-transform duration-300",
+          "shrink-0 transition-transform duration-300",
           isOpen ? "rotate-0" : "rotate-180",
         )}
       />

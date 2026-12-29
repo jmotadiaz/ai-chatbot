@@ -66,11 +66,11 @@ const SteeringPendingBubble: React.FC<SteeringPendingBubbleProps> = ({ text }) =
   // No `data-role="user"`: that role marks the scroll anchors prev/next
   // navigation walks, and a derived bubble is not one of them.
   <div data-testid="steering-pending-bubble">
-    <div className="mb-8 pt-4">
-      <div className="flex gap-4 w-full ml-auto max-w-full w-fit">
-        <div className="flex flex-col w-full space-y-2">
-          <div className="flex flex-col max-w-full bg-secondary/50 py-4 pl-4 pr-8 rounded-tl-3xl rounded-br-3xl rounded-bl-3xl border border-dashed border-muted-foreground/40">
-            <div className="flex flex-row gap-2 items-start w-full min-w-0 wrap-anywhere">
+    <div className="mb-6 pt-6">
+      <div className="ml-auto w-fit max-w-[92%] lg:max-w-[85%]">
+        <div className="flex flex-col">
+          <div className="flex flex-col rounded-2xl rounded-tr-sm border border-dashed border-muted-foreground/40 bg-secondary/50 px-4 py-2.5">
+            <div className="min-w-0 whitespace-pre-line wrap-anywhere">
               {text}
             </div>
             <span
@@ -130,7 +130,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
     <ConversationContainer className="flex-1">
       <ConversationBody bodyRef={scrollContainerRef} className="h-full">
         {hasConversationContent ? (
-          <div className="max-w-5xl mx-auto px-8 pb-15">
+          <div className="mx-auto w-full max-w-212 px-4 pb-12 sm:px-6">
             {blocks.map((block, index) => {
               const isLast = index === blocks.length - 1;
               const isTailStreaming = isLast && isRunning;
@@ -188,7 +188,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
               </ProjectOverview.Title>
             </ProjectOverview.Container>
             {(runningIndicator || steeringBubble) && (
-              <div className="max-w-5xl mx-auto px-8">
+              <div className="mx-auto w-full max-w-212 px-4 sm:px-6">
                 {steeringBubble}
                 {runningIndicator}
               </div>
@@ -206,7 +206,6 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
         scrollToNext={scrollToNext}
         scrollToBottom={scrollToBottom}
         scrollToTop={scrollToTop}
-        className="bottom-4"
       />
     </ConversationContainer>
   );

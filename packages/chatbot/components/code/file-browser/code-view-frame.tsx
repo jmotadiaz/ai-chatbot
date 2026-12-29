@@ -2,24 +2,18 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
-  Code2,
   ChevronDown,
   ChevronUp,
-  Eye,
   FileQuestion,
   FileX,
   Send,
-  X,
 } from "lucide-react";
 import type { ThemedToken } from "shiki";
 import { MarkdownToSessionModal } from "../markdown-to-session-modal";
 import { CodeViewLine } from "./code-view-line";
 import { FileBrowserEmptyState } from "./empty-states";
 import { CommentComposer, type CommentPopupAlign } from "./comment-composer";
-import type {
-  DiffLineKind,
-  FileBrowserScope,
-} from "@/lib/features/code/file-browser/types";
+import type { DiffLineKind } from "@/lib/features/code/file-browser/types";
 import type {
   LineRange,
   PendingComment,
@@ -28,6 +22,10 @@ import { CommentableMarkdown } from "@/components/code/commentable-markdown";
 import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
 import { cn } from "@/lib/utils/helpers";
 import { Button } from "@/components/ui/button";
+import {
+  segmentedListClass,
+  segmentedTabClass,
+} from "@/components/ui/segmented";
 
 export type DisplayLine = {
   id: string;
@@ -48,6 +46,11 @@ export type LoadState =
 
 type ViewMode = "raw" | "rendered";
 
+const VIEW_MODES: { id: ViewMode; label: string }[] = [
+  { id: "rendered", label: "Preview" },
+  { id: "raw", label: "Raw" },
+];
+
 function isMarkdownPath(path: string): boolean {
   return /\.(?:md|markdown)$/i.test(path);
 }
@@ -57,10 +60,8 @@ export interface CodeViewFrameProps {
   load: LoadState;
   navigationCount: number;
   selectorForIndex: (index: number) => string | null;
-  onBack: () => void;
   project: string;
   sessionId: string;
-  scope: FileBrowserScope;
 }
 
 const NO_COMMENTS: ReadonlyMap<number, PendingComment> = new Map();
@@ -70,10 +71,8 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   load,
   navigationCount,
   selectorForIndex,
-  onBack,
   project,
   sessionId,
-  scope,
 }) => {
   const { byFileAndStartLine, upsert, remove } = usePendingComments();
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
@@ -206,14 +205,13 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
     isMarkdownPath(path) &&
     load.sourceContent !== undefined;
 
-  // In tree scope the breadcrumbs already show the filename and provide the way
-  // back (tap a folder crumb), so the primary bar only appears when there's diff
-  // navigation to show. In diff scope there are no breadcrumbs, so the primary
-  // bar always shows the filename, diff navigation and a close button.
-  const isTree = scope === "tree";
   const showDiffNav =
     load.status === "ready" && viewMode === "raw" && navigationCount > 0;
-  const showPrimaryBar = !isTree || showDiffNav;
+
+  const selectViewMode = (mode: ViewMode) => {
+    setSelectedAnchor(null);
+    setViewMode(mode);
+  };
 
   const renderCommentComposer = () => {
     if (!selectedAnchor) return null;
@@ -244,25 +242,37 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   return (
     <>
       <div className="flex h-full flex-col">
-        {showPrimaryBar && (
-          <header className="flex min-h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-zinc-200 px-2 dark:border-zinc-800">
-            {isTree ? (
-              <div className="flex-1" />
-            ) : (
-              <span
-                className="min-w-0 flex-1 truncate px-1.5 text-sm font-medium"
-                title={path}
+        {(canRenderMarkdown || showDiffNav) && (
+          <div className="mx-auto flex w-full max-w-212 shrink-0 items-center justify-between gap-3 px-4 pt-2 pb-3 sm:px-6">
+            {canRenderMarkdown ? (
+              <div
+                role="tablist"
+                aria-label="View mode"
+                className={segmentedListClass}
               >
-                {path.split("/").pop()}
-              </span>
+                {VIEW_MODES.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === id}
+                    onClick={() => selectViewMode(id)}
+                    className={segmentedTabClass(viewMode === id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span />
             )}
-            {showDiffNav && (
-              <div className="flex shrink-0 items-center">
-                <span className="mr-1 whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-                  {currentRangeIndex !== null ? currentRangeIndex + 1 : 0} /{" "}
-                  {navigationCount}
-                </span>
-                <div className="flex -space-x-1">
+            <div className="flex shrink-0 items-center gap-2">
+              {showDiffNav && (
+                <div className="flex items-center">
+                  <span className="mr-1 text-[13px] whitespace-nowrap text-muted-foreground tabular-nums">
+                    {currentRangeIndex !== null ? currentRangeIndex + 1 : 0} /{" "}
+                    {navigationCount}
+                  </span>
                   <Button
                     variant="icon"
                     size="icon"
@@ -273,7 +283,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                     }
                     onClick={goToPrevDiff}
                   >
-                    <ChevronUp size={16} />
+                    <ChevronUp />
                   </Button>
                   <Button
                     variant="icon"
@@ -286,91 +296,32 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                     }
                     onClick={goToNextDiff}
                   >
-                    <ChevronDown size={16} />
+                    <ChevronDown />
                   </Button>
                 </div>
-              </div>
-            )}
-            {!isTree && (
-              <Button
-                variant="icon"
-                size="icon"
-                type="button"
-                aria-label="Close file"
-                onClick={onBack}
-                className="ml-1 shrink-0"
-              >
-                <X size={20} />
-              </Button>
-            )}
-          </header>
+              )}
+              {canRenderMarkdown && (
+                <Button
+                  variant="icon"
+                  type="button"
+                  aria-label="Open markdown in a new coding agent session"
+                  title="Open markdown in a new coding agent session"
+                  onClick={() => setSessionModalOpen(true)}
+                  className="-mr-2.5 px-2.5 font-normal"
+                >
+                  <Send />
+                  <span className={cn(showDiffNav && "max-sm:hidden")}>
+                    New session
+                  </span>
+                </Button>
+              )}
+            </div>
+          </div>
         )}
 
-        {/* The body is a positioning context so the markdown Raw/Preview toggle
-            can float over the content (transparent, no solid bar) at the
-            top-right, in the same spot for both the diff and file views. */}
-        <div className="relative flex-1 overflow-hidden">
-          {canRenderMarkdown && (
-            <div className="absolute right-2 top-2 z-10 flex items-center gap-1">
-              <Button
-                variant="icon"
-                size="icon"
-                type="button"
-                aria-label="Raw"
-                aria-pressed={viewMode === "raw"}
-                onClick={() => {
-                  setSelectedAnchor(null);
-                  setViewMode("raw");
-                }}
-                className={cn(
-                  "p-2.5 shadow-sm",
-                  viewMode === "raw"
-                    ? "bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100"
-                    : "bg-zinc-100 text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700",
-                )}
-              >
-                <Code2 size={16} />
-              </Button>
-              <Button
-                variant="icon"
-                size="icon"
-                type="button"
-                aria-label="Preview"
-                aria-pressed={viewMode === "rendered"}
-                onClick={() => {
-                  setSelectedAnchor(null);
-                  setViewMode("rendered");
-                }}
-                className={cn(
-                  "p-2.5 shadow-sm",
-                  viewMode === "rendered"
-                    ? "bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100"
-                    : "bg-zinc-100 text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700",
-                )}
-              >
-                <Eye size={16} />
-              </Button>
-            </div>
-          )}
-
-          {canRenderMarkdown && (
-            <div className="absolute bottom-2 right-2 z-10">
-              <Button
-                variant="icon"
-                size="icon"
-                type="button"
-                aria-label="Open markdown in a new coding agent session"
-                title="Open markdown in a new coding agent session"
-                onClick={() => setSessionModalOpen(true)}
-                className="bg-zinc-100 p-2.5 text-zinc-500 shadow-sm hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
-              >
-                <Send size={16} />
-              </Button>
-            </div>
-          )}
-
+        <div className="min-h-0 flex-1">
           {load.status === "loading" && (
-            <div className="flex h-full items-center justify-center text-sm text-zinc-400">
+            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
               Loading…
             </div>
           )}
@@ -396,12 +347,12 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
             />
           )}
 
-          {load.status === "ready" && (
-            <div
-              ref={codeContainerRef}
-              className={cn("h-full overflow-auto overscroll-contain py-2")}
-            >
-              {canRenderMarkdown && viewMode === "rendered" ? (
+          {load.status === "ready" &&
+            (canRenderMarkdown && viewMode === "rendered" ? (
+              <div
+                ref={codeContainerRef}
+                className="h-full overflow-auto overscroll-contain scrollbar-custom"
+              >
                 <CommentableMarkdown
                   content={load.sourceContent ?? ""}
                   commentedStartLines={commentedStartLines}
@@ -410,10 +361,16 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                   showCodeLineNumbers
                   noteLinkBasePath={path}
                   tokensByLine={tokensByLine}
-                  className="mx-auto w-full max-w-4xl space-y-3 px-6 py-5"
+                  className="mx-auto w-full max-w-212 space-y-3 px-4 pt-1 pb-10 sm:px-6"
                 />
-              ) : (
-                load.lines.map((line) => {
+              </div>
+            ) : (
+              <div className="mx-auto h-full w-full max-w-212 px-4 pb-4 sm:px-6">
+                <div
+                  ref={codeContainerRef}
+                  className="max-h-full overflow-auto overscroll-contain rounded-xl border border-border py-2 scrollbar-custom"
+                >
+                  {load.lines.map((line) => {
                   const lineNumber = line.newLineNumber;
                   return (
                     <div
@@ -440,10 +397,10 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                       />
                     </div>
                   );
-                })
-              )}
-            </div>
-          )}
+                })}
+                </div>
+              </div>
+            ))}
         </div>
       </div>
       {renderCommentComposer()}

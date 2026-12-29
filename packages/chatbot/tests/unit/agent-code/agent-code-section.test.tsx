@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   sessions: vi.fn(),
   create: vi.fn(),
+  sessionsVersion: 0,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -25,10 +26,22 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push }),
 }));
 
+vi.mock("@/app/providers", () => ({
+  useSidebarContext: () => ({
+    setShowSidebar: () => {},
+    readMemory: () => ({ content: null, scrollTop: 0, sessions: {} }),
+    updateMemory: () => {},
+    sessionsVersion: mocks.sessionsVersion,
+  }),
+}));
+
 vi.mock("@/lib/features/code/actions", () => ({
-  getCodingAgentSessions: (input: { project: string; limit?: number }) =>
-    mocks.sessions(input),
   createCodingAgentSession: (project: string) => mocks.create(project),
+}));
+
+vi.mock("@/lib/features/code/session-fetchers", () => ({
+  fetchRecentSessions: (input: { project: string; limit: number }) =>
+    mocks.sessions(input),
 }));
 
 const session = (i: number) => ({
@@ -45,11 +58,7 @@ type SessionRow = {
   updatedAt: Date;
 };
 
-/** One page of the listing, the shape `getCodingAgentSessions` now returns. */
-const pageOf = (...sessions: SessionRow[]) => ({
-  sessions,
-  hasMore: false,
-});
+const pageOf = (...sessions: SessionRow[]) => sessions;
 
 // react-collapsed asks for aria-controls on a stable id; we pass it via data-id
 const projectItem = (name: string) =>
@@ -119,12 +128,12 @@ describe("AgentCodeSection", () => {
     const projectRow = window.document.querySelector(
       '[data-testid="agent-project-item"][aria-label="alpha"]',
     );
-    expect(projectRow?.className).toContain("bg-gray-200");
+    expect(projectRow?.getAttribute("data-current")).toBe("true");
 
     const activeLink = window.document.querySelector(
       '[data-testid="agent-session-link"][href="/agent/code/alpha/session-1"]',
     );
-    expect(activeLink?.closest(".bg-gray-200")).not.toBeNull();
+    expect(activeLink?.closest('[data-active="true"]')).not.toBeNull();
   });
 
   it("renders the label or falls back to the session id", async () => {
@@ -179,6 +188,23 @@ describe("AgentCodeSection", () => {
         project: "alpha",
         limit: 10,
       }),
+    );
+  });
+
+  it("lists a new session once its first turn names it, without navigating", async () => {
+    mocks.sessions.mockResolvedValue(pageOf());
+    mocks.pathname = "/agent/code/alpha/session-1";
+    const { rerender } = render(<AgentCodeSection projects={["alpha"]} />);
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("No sessions yet"),
+    );
+
+    mocks.sessions.mockResolvedValue(pageOf(session(1)));
+    mocks.sessionsVersion += 1;
+    rerender(<AgentCodeSection projects={["alpha"]} />);
+
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Label 1"),
     );
   });
 

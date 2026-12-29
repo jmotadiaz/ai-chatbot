@@ -30,7 +30,7 @@ export const ChatLayout: React.FC<ChatLayoutProps> = async ({ chatConfig }) => {
           </Header.Right>
         </Header.Container>
         <Main>
-          <Chat className="pt-16" />
+          <Chat className="pt-14" />
         </Main>
       </ChatShell>
     </Suspense>

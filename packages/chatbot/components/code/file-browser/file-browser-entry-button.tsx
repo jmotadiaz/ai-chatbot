@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FolderTree } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils/helpers";
 
 export interface FileBrowserEntryButtonProps {
   project: string;
@@ -17,8 +18,12 @@ export const FileBrowserEntryButton: React.FC<FileBrowserEntryButtonProps> = ({
     href={`/agent/code/${project}/${sessionId}/files`}
     aria-label="Browse project files"
     title="Browse project files"
-    className={buttonVariants({ variant: "icon", size: "icon" })}
+    className={cn(
+      buttonVariants({ variant: "icon", size: "icon" }),
+      "gap-2 font-normal lg:w-auto lg:px-2.5",
+    )}
   >
-    <FolderTree size={18} />
+    <FolderTree />
+    <span className="hidden lg:inline">Files</span>
   </Link>
 );

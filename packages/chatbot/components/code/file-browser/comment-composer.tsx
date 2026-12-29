@@ -269,7 +269,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
             type="button"
             aria-label="Close"
             onClick={onCancel}
-            className="absolute top-2.5 right-2.5 size-7 shrink-0 rounded-full p-1 text-muted-foreground hover:text-foreground"
+            className="absolute top-2.5 right-2.5 size-7"
           >
             <X size={16} aria-hidden="true" />
           </Button>
@@ -285,7 +285,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
             </p>
           )}
 
-          <div className="w-full overflow-hidden rounded-2xl border-2 border-transparent bg-input shadow-xs transition-colors has-[:focus]:border-ring">
+          <div className="w-full overflow-hidden rounded-xl border border-border bg-background transition-colors has-[:focus]:border-ring">
             <TextareaUI
               ref={textareaRef}
               theme="outline"
@@ -306,7 +306,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
                     type="button"
                     aria-label="Delete comment"
                     onClick={onRemove}
-                    className="size-8 rounded-full p-1.5 text-destructive-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
+                    className="size-8 text-destructive-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
                   >
                     <Trash2 size={15} aria-hidden="true" />
                   </Button>
@@ -323,7 +323,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
                   size="sm"
                   type="button"
                   onClick={onCancel}
-                  className="h-8 rounded-full px-3 text-xs font-medium text-muted-foreground hover:bg-background/60 hover:text-foreground dark:hover:bg-background/40"
+                  className="h-8 rounded-lg px-3 text-[13px] font-medium text-muted-foreground"
                 >
                   Cancel
                 </Button>
@@ -332,7 +332,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
                   type="button"
                   disabled={!trimmed}
                   onClick={() => onSave(trimmed)}
-                  className="h-8 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold text-white shadow-none hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-500 disabled:opacity-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400"
+                  className="h-8 rounded-lg bg-foreground px-3.5 text-[13px] font-medium text-background shadow-none hover:bg-foreground/90 disabled:bg-secondary-accent disabled:text-muted-foreground disabled:opacity-100"
                 >
                   {existing ? "Update" : "Comment"}
                 </Button>

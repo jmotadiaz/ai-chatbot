@@ -1,12 +1,14 @@
 import type { ClassValue } from "clsx";
 import type { ComponentType } from "react";
-import type { LucideProps } from "lucide-react";
+import { Square, type LucideProps } from "lucide-react";
 import { cn } from "@/lib/utils/helpers";
 import { SpinnerIcon } from "@/components/ui/icons";
 
 const VARIANT_CLASSES = {
   ghost:
     "text-muted-foreground enabled:hover:bg-secondary-accent enabled:hover:text-foreground disabled:opacity-40",
+  outline:
+    "border border-border text-foreground enabled:hover:bg-secondary-accent",
   solid:
     "bg-foreground text-background enabled:hover:opacity-90 disabled:bg-secondary-accent disabled:text-muted-foreground",
 };
@@ -17,6 +19,7 @@ export interface ChatControlProps extends Omit<
 > {
   Icon: ComponentType<LucideProps>;
   isLoading?: boolean;
+  /** Makes the loading state stoppable: it turns into a "Stop" button. */
   onLoadingClick?: () => void;
   className?: ClassValue;
   isActive?: boolean;
@@ -38,9 +41,10 @@ export const ChatControl = ({
   variant = type === "submit" ? "solid" : "ghost",
   ...buttonProps
 }: ChatControlProps) => {
+  const canStop = isLoading && !!onLoadingClick;
   const baseClasses = cn(
     "grid size-9 shrink-0 place-items-center rounded-lg transition-[color,background-color,opacity] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
-    VARIANT_CLASSES[variant],
+    VARIANT_CLASSES[canStop ? "outline" : variant],
   );
 
   return (
@@ -49,14 +53,19 @@ export const ChatControl = ({
         <button
           type="button"
           {...buttonProps}
+          {...(canStop && { "aria-label": "Stop", title: "Stop" })}
           onClick={onLoadingClick}
           className={cn(
             baseClasses,
-            onLoadingClick ? "cursor-pointer" : "cursor-not-allowed",
+            canStop ? "cursor-pointer" : "cursor-not-allowed",
             className,
           )}
         >
-          <SpinnerIcon />
+          {canStop ? (
+            <Square size={14} className="fill-current" />
+          ) : (
+            <SpinnerIcon />
+          )}
         </button>
       ) : (
         <button

@@ -26,7 +26,7 @@ const ChatHistoryPage: React.FC<Authenticated> = async ({ user }) => {
           <ThemeToggle />
         </Header.Right>
       </Header.Container>
-      <div className="flex-1 w-full flex flex-col items-center p-4 pt-28">
+      <div className="w-full flex-1 pt-14">
         <ChatHistory initialChats={chats} initialHasMore={hasMore} />
       </div>
     </>

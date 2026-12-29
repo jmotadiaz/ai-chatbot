@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ChevronDown,
+  ChevronRight,
   MessageCircle,
   MessageCircleDashed,
   Pencil,
@@ -16,6 +16,11 @@ import { Item } from "@/components/ui/item";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { deleteProject } from "@/lib/features/project/actions";
 import { NewChatLink } from "@/components/chat/new";
+
+const ACTION_CLASS = cn(
+  buttonVariants({ variant: "icon", size: "icon" }),
+  "size-8",
+);
 
 export interface ProjectListItemProps {
   id: string;
@@ -35,28 +40,28 @@ export const ProjectListItem: React.FC<ProjectListItemProps> = ({
     defaultExpanded: id === currentProjectId,
   });
   return (
-    <div className="flex flex-col gap-2">
+    <div>
       <Item
         className="cursor-pointer"
         aria-label={name}
         data-testid="project-item-toggle"
         {...getToggleProps()}
       >
-        <div className="flex-1">{name}</div>
-        <ChevronDown
+        <ChevronRight
           className={cn(
-            "h-4 w-4 transition-transform duration-300",
-            isExpanded && "rotate-180",
+            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+            isExpanded && "rotate-90",
           )}
         />
+        <div className="min-w-0 flex-1 truncate">{name}</div>
       </Item>
       <div {...getCollapseProps()}>
-        <div className="flex flex-col ml-2 pl-4 my-2 border-l-2 border-zinc-300 dark:border-zinc-600">
-          <div className="flex space-x-2">
+        <div className="flex flex-col pb-1 pl-6">
+          <div className="flex gap-1 px-1 py-0.5">
             <NewChatLink
               projectId={id}
               label="New chat"
-              className={buttonVariants({ variant: "outline", size: "icon" })}
+              className={ACTION_CLASS}
             >
               <MessageCircle className="size-4" />
             </NewChatLink>
@@ -64,17 +69,23 @@ export const ProjectListItem: React.FC<ProjectListItemProps> = ({
               projectId={id}
               temporary
               label="New temporary chat"
-              className={buttonVariants({ variant: "outline", size: "icon" })}
+              className={ACTION_CLASS}
             >
               <MessageCircleDashed className="size-4" />
             </NewChatLink>
-            <ChatLink href={`/project/${id}/edit`}>
-              <Button variant="outline" aria-label="Edit project">
-                <Pencil className="h-4 w-4" />
-              </Button>
+            <ChatLink
+              href={`/project/${id}/edit`}
+              aria-label="Edit project"
+              title="Edit project"
+              className={ACTION_CLASS}
+            >
+              <Pencil className="size-4" />
             </ChatLink>
             <Button
-              variant="outline"
+              variant="icon"
+              size="icon"
+              className="size-8"
+              title="Delete project"
               aria-label="Delete project"
               onClick={() =>
                 startTransition(() => {
@@ -82,7 +93,7 @@ export const ProjectListItem: React.FC<ProjectListItemProps> = ({
                 })
               }
             >
-              <Trash className="h-4 w-4" />
+              <Trash className="size-4" />
             </Button>
           </div>
           {chatList}

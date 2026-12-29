@@ -8,7 +8,8 @@ import {
   getTraceLogger,
 } from "tracing";
 import { listProjects } from "./project-resolver";
-import { openWorkerClient, resolveRunRequest, labelFromFirstPrompt } from "./bridge";
+import { openWorkerClient, resolveRunRequest } from "./bridge";
+import { labelFromFirstPrompt } from "./session-title";
 import {
   createSession,
   deleteSession,

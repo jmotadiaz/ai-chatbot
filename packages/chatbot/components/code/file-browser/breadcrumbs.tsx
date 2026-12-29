@@ -1,6 +1,5 @@
 "use client";
 
-import { Fragment } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils/helpers";
@@ -10,7 +9,7 @@ export interface BreadcrumbsProps {
   /**
    * When a file is open, its name is shown as the active leaf crumb and every
    * folder crumb (including the containing folder) stays navigable so tapping
-   * one closes the file and lands in that folder.
+   * one closes the file and lands in that folder. Phones keep only the name.
    */
   activeFileName?: string | null;
 }
@@ -19,53 +18,40 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
   crumbs,
   activeFileName,
 }) => {
-  const hasFile = Boolean(activeFileName);
+  const folders = activeFileName ? crumbs : crumbs.slice(0, -1);
+  const current = activeFileName ?? crumbs.at(-1)?.label;
   return (
     <nav
       aria-label="Current folder"
-      className="flex items-center overflow-x-auto scrollbar-none whitespace-nowrap px-2 border-b border-zinc-200 dark:border-zinc-800"
+      className="flex min-w-0 items-center overflow-x-auto px-2 text-sm whitespace-nowrap scrollbar-none"
     >
-      {crumbs.map((crumb, idx) => {
-        // With a file open, the file is the active leaf, so no folder crumb is
-        // "last" — they all navigate.
-        const isLast = !hasFile && idx === crumbs.length - 1;
-        const className = cn(
-          "min-h-11 px-1.5 text-sm",
-          isLast
-            ? "font-semibold cursor-default"
-            : "cursor-pointer text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200",
-        );
-        return (
-          <Fragment key={`${idx}-${crumb.label}`}>
-            {idx > 0 && (
-              <ChevronRight
-                size={14}
-                className="shrink-0 text-zinc-400 dark:text-zinc-500"
-              />
-            )}
-            {isLast ? (
-              <span className={cn("flex items-center", className)}>
-                {crumb.label}
-              </span>
-            ) : (
-              <Link href={crumb.href} className={cn("flex items-center", className)}>
-                {crumb.label}
-              </Link>
-            )}
-          </Fragment>
-        );
-      })}
-      {hasFile && (
-        <Fragment>
+      {folders.map((crumb) => (
+        <span
+          key={crumb.href}
+          className={cn(
+            "flex shrink-0 items-center",
+            activeFileName && "max-lg:hidden",
+          )}
+        >
+          <Link
+            href={crumb.href}
+            className="flex min-h-9 items-center text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {crumb.label}
+          </Link>
           <ChevronRight
             size={14}
-            className="shrink-0 text-zinc-400 dark:text-zinc-500"
+            aria-hidden="true"
+            className="mx-1.5 shrink-0 text-muted-foreground"
           />
-          <span className="flex min-h-11 items-center px-1.5 text-sm font-semibold">
-            {activeFileName}
-          </span>
-        </Fragment>
-      )}
+        </span>
+      ))}
+      <span
+        aria-current="page"
+        className="flex min-h-9 min-w-0 items-center font-medium"
+      >
+        <span className="truncate">{current}</span>
+      </span>
     </nav>
   );
 };

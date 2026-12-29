@@ -70,6 +70,12 @@ const renderChat = () =>
         modelId="m"
         modelThinking={modelThinking}
         capabilities={capabilities}
+        model={{
+          id: "model",
+          selected: "m",
+          available: ["m", "n"],
+          onSelect: vi.fn(),
+        }}
       />
       </PendingCommentsProvider>
     </CodingAgentSessionIdsProvider>,
@@ -98,9 +104,8 @@ describe("AgentCodeChat composer guards (ticket 03)", () => {
     await screen.findByLabelText("Remove comment on src/a.ts line 3");
 
     // Turn config and non-text sources do not apply until the next turn.
-    expectDisabled(screen.getByLabelText("Attach files"));
-    expectDisabled(screen.getByLabelText("Select skills"));
-    expectDisabled(screen.getByLabelText(/Reasoning effort/));
+    expectDisabled(screen.getByLabelText("Message options"));
+    expectDisabled(screen.getByRole("combobox"));
     expectDisabled(
       screen.getByLabelText("Remove comment on src/a.ts line 3"),
     );
@@ -123,9 +128,8 @@ describe("AgentCodeChat composer guards (ticket 03)", () => {
     );
     await screen.findByLabelText("Remove comment on src/a.ts line 3");
 
-    expectEnabled(screen.getByLabelText("Attach files"));
-    expectEnabled(screen.getByLabelText("Select skills"));
-    expectEnabled(screen.getByLabelText(/Reasoning effort/));
+    expectEnabled(screen.getByLabelText("Message options"));
+    expectEnabled(screen.getByRole("combobox"));
     expectEnabled(
       screen.getByLabelText("Remove comment on src/a.ts line 3"),
     );
@@ -149,12 +153,11 @@ describe("AgentCodeChat composer guards (ticket 03)", () => {
     // Everything else locks: textarea, follow-up and the idle send path.
     expectDisabled(screen.getByTestId("chat-input"));
     expectDisabled(screen.getByLabelText("Queue follow-up"));
-    expectDisabled(screen.getByLabelText("Attach files"));
-    expectDisabled(screen.getByLabelText("Select skills"));
-    expectDisabled(screen.getByLabelText(/Reasoning effort/));
+    expectDisabled(screen.getByLabelText("Message options"));
+    expectDisabled(screen.getByRole("combobox"));
     // Cancel stays alive: in loading mode ChatControl ignores `disabled`,
-    // so the spinner keeps its abort handler.
-    const cancel = screen.getByLabelText("Send message");
+    // so the stop button keeps its abort handler.
+    const cancel = screen.getByLabelText("Stop");
     expect(cancel).toBeDefined();
     expect(cancel.getAttribute("disabled")).toBeNull();
   });
@@ -188,7 +191,7 @@ describe("AgentCodeChat composer guards (ticket 03)", () => {
     renderChat();
     await screen.findByTestId("followup-chip");
 
-    fireEvent.click(screen.getByLabelText("Send message"));
+    fireEvent.click(screen.getByLabelText("Stop"));
 
     await waitFor(() => expect(seam.requests.cancel).toHaveLength(1));
     await waitFor(() => {

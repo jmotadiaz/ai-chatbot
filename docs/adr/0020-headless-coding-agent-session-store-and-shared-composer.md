@@ -76,10 +76,10 @@ mutating command.
 ### 2. The composer is one controlled module; session logic stays in the parent
 
 `CodingAgentComposer` is the shared prompt shell composed by `AgentCodeChat` and
-`MarkdownToSessionModal`. It owns the textarea and leading Skill chips, the Skills/Prompts picker
-and its internal `PromptFormModal`, Prompt Refiner actions and the submit control. Its props are
-grouped (`draft`, `capabilities`, `refiner`, `submit`, optional `attachments`, `leadingControls`,
-`secondaryAction`, `header`) instead of a flat bag of twenty props, and the draft stays controlled
+`MarkdownToSessionModal`. It owns the textarea and leading Skill chips, the message options
+menu (attachments, Skills/Prompts, reasoning level) and its internal `PromptFormModal`, the model picker, Prompt Refiner actions and the submit control. Its props are
+grouped (`draft`, `capabilities`, `refiner`, `submit`, optional `attachments`, `reasoning`,
+`model`, `secondaryAction`, `header`) instead of a flat bag of twenty props, and the draft stays controlled
 by the parent. The modal omits the optional slots it does not use, while `AgentCodeChat` keeps in
 the parent every piece of session logic — Message Edit parked draft, Pending Message chip,
 Steering promotion and pending Response Comment serialization — because those belong to the
@@ -95,6 +95,10 @@ session. The route authorizes that parent through the Bridge's
 asks the worker for `getSubagentSession` through the Bridge worker client.
 `SubagentToolLink` fetches this route and `getSubagentSessionAction` is removed from
 `actions.ts`. A failed or missing lookup renders nothing.
+
+The docked sidebar follows the same rule: it reloads its session list on every page through
+`GET /api/agent/code/sessions?project=…&limit=…`. Next.js runs Server Actions in the same queue as
+navigations, so loading the list with one could send the user back to the page they had just left.
 
 The route keeps session ownership in the Bridge ([ADR 0018](./0018-coding-agent-bridge-session-ownership-and-bootstrap.md))
 and removes `"use server"` from the client module graph. That eliminates the need for component

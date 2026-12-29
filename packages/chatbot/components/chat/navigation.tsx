@@ -32,20 +32,20 @@ const ChatNavigationButton: React.FC<{
   children: React.ReactNode;
 }> = ({ onClick, ariaLabel, children }) => (
   <motion.div
-    key="prev"
     variants={buttonVariants}
     initial="initial"
     animate="animate"
     exit="exit"
     transition={buttonTransition}
-    className="pointer-events-auto"
   >
     <Button
-      variant="secondary"
+      variant="icon"
       size="icon"
-      className="rounded-full shadow-md h-8 w-8 bg-secondary border border-border opacity-90"
+      type="button"
+      className="size-8"
       onClick={onClick}
       aria-label={ariaLabel}
+      title={ariaLabel}
     >
       {children}
     </Button>
@@ -64,60 +64,53 @@ export const ChatNavigation: React.FC<ChatNavigationProps> = ({
   className,
 }) => {
   return (
-    <AnimatePresence>
-      <div
-        className={cn(
-          "absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none",
-          className
+    <div
+      className={cn(
+        // Next to the text column where there is room for it, over its bottom
+        // corner where there is not.
+        "absolute right-3 bottom-2 z-10 flex rounded-lg border border-border bg-background p-0.5 not-has-[button]:hidden lg:right-[max(1rem,calc(50%-29.5rem))] lg:bottom-3 lg:flex-col",
+        className
+      )}
+      data-testid="chat-navigation-wrapper"
+    >
+      <AnimatePresence>
+        {showTop && (
+          <ChatNavigationButton
+            key="top"
+            onClick={scrollToTop}
+            ariaLabel="Scroll to top"
+          >
+            <ChevronsUp className="size-4" />
+          </ChatNavigationButton>
         )}
-        data-testid="chat-navigation-wrapper"
-      >
-        <div className="grid grid-cols-4 gap-3 w-[164px]">
-          <div className="flex justify-center items-center w-8">
-            {showTop && (
-              <ChatNavigationButton
-                onClick={scrollToTop}
-                ariaLabel="Scroll to top"
-              >
-                <ChevronsUp className="size-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-
-          <div className="flex justify-center items-center w-8">
-            {showPrev && (
-              <ChatNavigationButton
-                onClick={scrollToPrev}
-                ariaLabel="Previous message"
-              >
-                <ChevronUp className="size-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-
-          <div className="flex justify-center items-center w-8">
-            {showNext && (
-              <ChatNavigationButton
-                onClick={scrollToNext}
-                ariaLabel="Next message"
-              >
-                <ChevronDown className="size-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-
-          <div className="flex justify-center items-center w-8">
-            {showBottom && (
-              <ChatNavigationButton
-                onClick={scrollToBottom}
-                ariaLabel="Scroll to bottom"
-              >
-                <ChevronsDown className="size-4" />
-              </ChatNavigationButton>
-            )}
-          </div>
-        </div>
-      </div>
-    </AnimatePresence>
+        {showPrev && (
+          <ChatNavigationButton
+            key="prev"
+            onClick={scrollToPrev}
+            ariaLabel="Previous message"
+          >
+            <ChevronUp className="size-4" />
+          </ChatNavigationButton>
+        )}
+        {showNext && (
+          <ChatNavigationButton
+            key="next"
+            onClick={scrollToNext}
+            ariaLabel="Next message"
+          >
+            <ChevronDown className="size-4" />
+          </ChatNavigationButton>
+        )}
+        {showBottom && (
+          <ChatNavigationButton
+            key="bottom"
+            onClick={scrollToBottom}
+            ariaLabel="Scroll to bottom"
+          >
+            <ChevronsDown className="size-4" />
+          </ChatNavigationButton>
+        )}
+      </AnimatePresence>
+    </div>
   );
 };

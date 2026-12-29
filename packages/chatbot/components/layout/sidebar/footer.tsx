@@ -3,6 +3,6 @@ export interface SidebarFooterProps {
 }
 
 export const SidebarFooter = ({ children }: SidebarFooterProps) => {
-  return <div className="relative px-4 w-80 p-4">{children}</div>;
+  return <div className="relative border-t border-border p-2">{children}</div>;
 };
 

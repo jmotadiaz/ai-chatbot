@@ -5,6 +5,7 @@ import {
   SESSIONS_PER_PAGE,
 } from "@/components/code/session-history";
 import { Header } from "@/components/layout/header/header";
+import { HeaderTitle } from "@/components/layout/header/header-title";
 import { Logo } from "@/components/layout/header/logo";
 import { ThemeToggle } from "@/components/layout/header/theme-toggle";
 import { Sidebar } from "@/components/layout/sidebar/sidebar";
@@ -32,12 +33,13 @@ async function CodingAgentSessionHistoryPage({
       <Header.Container>
         <Header.Left>
           <Logo />
+          <HeaderTitle>{decodeURIComponent(project)}</HeaderTitle>
         </Header.Left>
         <Header.Right>
           <ThemeToggle />
         </Header.Right>
       </Header.Container>
-      <div className="flex-1 w-full flex flex-col items-center p-4 pt-28">
+      <div className="w-full flex-1 pt-14">
         <SessionHistory
           project={project}
           initialSessions={sessions}

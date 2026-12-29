@@ -83,7 +83,7 @@ export const ReActCycleView = memo<ReActCycleViewProps>(
           : Sparkles;
     const tone = header.hasError
       ? "text-red-600 dark:text-red-400"
-      : "text-zinc-500 dark:text-zinc-400";
+      : "text-muted-foreground";
     const lastStep = cycle.steps[cycle.steps.length - 1];
 
     return (
@@ -95,7 +95,7 @@ export const ReActCycleView = memo<ReActCycleViewProps>(
         data-active={active ? "true" : "false"}
         data-status={header.hasError ? "error" : active ? "running" : "ok"}
       >
-        <CollapsibleTrigger className="flex min-h-9 w-full min-w-0 items-center gap-2 py-1.5 text-left text-base transition-colors hover:text-foreground cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+        <CollapsibleTrigger className="group/cycle flex min-h-8 max-w-full min-w-0 items-center gap-2 rounded-md py-1 text-left text-sm transition-colors hover:text-foreground cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
           <Icon className={`size-4 shrink-0 ${tone}`} />
           {header.shimmer ? (
             // No colour utility here: the sweep only shows through the
@@ -103,14 +103,14 @@ export const ReActCycleView = memo<ReActCycleViewProps>(
             // a `text-*` class on the same element would paint over it.
             <Shimmer
               as="span"
-              className="min-w-0 truncate text-left font-semibold"
+              className="min-w-0 truncate text-left"
               textLength={header.label.length}
             >
               {header.label}
             </Shimmer>
           ) : (
             <span
-              className={`min-w-0 truncate font-semibold ${tone}`}
+              className={`min-w-0 truncate transition-colors group-hover/cycle:text-foreground ${tone}`}
               title={header.label}
             >
               {header.label}
@@ -123,7 +123,7 @@ export const ReActCycleView = memo<ReActCycleViewProps>(
           />
         </CollapsibleTrigger>
         <CollapsibleContent className="outline-none data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 data-[state=closed]:animate-out data-[state=open]:animate-in">
-          <div className="mt-1 ml-2 pl-3 sm:pl-4 border-l-2 border-zinc-200 dark:border-zinc-800 flex flex-col gap-1">
+          <div className="mt-1 ml-[7px] flex flex-col border-l border-border pl-2.5">
             {cycle.steps.map((step) => {
               if (step.kind === "reasoning") {
                 const text =
@@ -134,10 +134,8 @@ export const ReActCycleView = memo<ReActCycleViewProps>(
                   <ReasoningBlock
                     key={step.id}
                     text={text}
-                    // Inside the rail every Thinking gets the same breathing
-                    // room above and below, so it reads as the header of the
-                    // calls that follow it instead of hugging the row above.
-                    className="mt-2 mb-2"
+                    // Lines up with the tool rows around it.
+                    layout="row"
                     isStreaming={
                       streamingReasoning && active && lastStep?.id === step.id
                     }

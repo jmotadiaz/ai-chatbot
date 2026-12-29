@@ -5,5 +5,5 @@ export interface FileListProps {
 }
 
 export const FileList: React.FC<FileListProps> = ({ children }) => (
-  <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/60">{children}</ul>
+  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">{children}</ul>
 );

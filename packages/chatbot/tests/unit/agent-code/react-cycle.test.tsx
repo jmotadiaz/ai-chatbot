@@ -122,50 +122,7 @@ describe("ReActCycleView", () => {
       />,
     );
     expect(trigger(container).textContent).toContain("1 tool · 1 error");
-    expect(trigger(container).className).toContain("text-base");
     expect(container.querySelector(".text-red-600")).not.toBeNull();
-  });
-
-  it("matches the Thinking label typography and keeps the chevron beside it", () => {
-    const { container } = render(
-      <ReActCycleView cycle={reasoningCycle} active={false} />,
-    );
-    const element = trigger(container);
-    // Same size as the reasoning trigger it aggregates, with no left offset.
-    expect(element.className).toContain("text-base");
-    expect(element.className).not.toMatch(/\b(px-|pl-|ml-)/);
-    // The chevron is not pushed to the far edge: it shares the label's tone.
-    const label = element.querySelector("span[title]");
-    const chevron = element.querySelector("svg:last-of-type");
-    expect(label?.className).not.toContain("flex-1");
-    expect(chevron?.getAttribute("class")).toContain("text-zinc-500");
-  });
-
-  it("gives Thinking the same room above it as under the cycle label", () => {
-    const { container } = render(
-      <ReActCycleView
-        cycle={cycle([
-          { kind: "reasoning", id: "a1", message: reasoningMessage("a1", "first") },
-          { kind: "tool", id: "t1", group: group("t1") },
-          { kind: "reasoning", id: "a2", message: reasoningMessage("a2", "second") },
-        ])}
-        active={false}
-      />,
-    );
-    fireEvent.click(trigger(container));
-
-    // The rail spaces its children by gap-1 and the trigger pads 1.5, so a
-    // Thinking that follows a tool only matches the first one's gap under the
-    // label when it carries its own symmetric mt-2/mb-2 (over the shared mb-4).
-    const reasoningBlocks = Array.from(
-      container.querySelectorAll("[data-slot='collapsible']"),
-    ).slice(1);
-    expect(reasoningBlocks).toHaveLength(2);
-    for (const block of reasoningBlocks) {
-      expect(block.className).toContain("mt-2");
-      expect(block.className).toContain("mb-2");
-      expect(block.className).not.toContain("mb-4");
-    }
   });
 
   it("shimmers while active and renders a static label once finished", () => {

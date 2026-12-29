@@ -22,5 +22,10 @@ test.describe("Coding Agent", () => {
     await sendPrompt(page, "Hello agent");
 
     await expect(page.getByText(HELLO_TEXT)).toBeVisible();
+    // The docked sidebar stays mounted, so the session has to show up in it
+    // once the first prompt names it, without a navigation.
+    await expect(
+      page.getByTestId("sidebar-container").getByText("Hello agent"),
+    ).toBeVisible();
   });
 });

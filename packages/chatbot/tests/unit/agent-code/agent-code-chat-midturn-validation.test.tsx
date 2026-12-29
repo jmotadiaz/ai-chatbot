@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
+import { openSkillsMenu } from "../../helpers/composer-menu";
 import {
   seedPendingComments,
   setupAgentCodeChatSeam,
@@ -91,7 +92,7 @@ async function renderRunningWithArmedSkill() {
     });
   renderChat();
 
-  fireEvent.click(screen.getByLabelText("Select skills"));
+  await openSkillsMenu();
   fireEvent.click(await screen.findByText("review"));
   expect(screen.getByLabelText("Selected skills").textContent).toContain("review");
 

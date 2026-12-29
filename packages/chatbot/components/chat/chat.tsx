@@ -91,7 +91,7 @@ const Chat: React.FC<ChatProps> = ({ className }) => {
             files={files}
             setFiles={setFiles}
           />
-          <div className="absolute left-3 bottom-2 flex items-center space-x-2">
+          <div className="absolute left-2 bottom-2 flex min-w-0 items-center gap-0.5">
             <AttachmentsControl
               handleFileChange={handleFileChange}
               supportedFiles={modelConfig.supportedFiles}
@@ -101,7 +101,7 @@ const Chat: React.FC<ChatProps> = ({ className }) => {
             )}
           </div>
 
-          <div className="absolute right-3 bottom-2 flex items-center space-x-2">
+          <div className="absolute right-2 bottom-2 flex items-center gap-0.5">
             <SettingsControl
               temperature={temperature}
               topP={topP}

@@ -62,7 +62,7 @@ test.describe("Chat Sidebar", () => {
     await chatPage.header.toggleSidebar();
     await expect.soft(chatPage.sidebar.container).toBeVisible();
 
-    await chatPage.header.toggleSidebar();
+    await chatPage.sidebar.close();
     await expect.soft(chatPage.sidebar.container).not.toBeVisible();
   });
 
@@ -91,7 +91,7 @@ test.describe("Chat Sidebar", () => {
     await chatPage.sidebar.newChatLink.click();
     await expect.soft(page).toHaveURL("/");
 
-    await chatPage.header.toggleSidebar();
+    // Docked on desktop: navigating leaves it open.
     await chatPage.sidebar.newTemporaryChatLink.click();
     await expect.soft(page).toHaveURL("/?chatType=temporary");
   });

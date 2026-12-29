@@ -15,7 +15,7 @@ export const RAGNav: React.FC<RAGNavProps> = ({ className }) => {
     <div className={cn(className)}>
       <ChatLink href="/rag">
         <Item>
-          <FileSearch size={18} />
+          <FileSearch size={18} className="text-muted-foreground" />
           Resources
         </Item>
       </ChatLink>

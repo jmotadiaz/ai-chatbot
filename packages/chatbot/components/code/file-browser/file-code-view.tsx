@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { CodeViewFrame, type LoadState } from "./code-view-frame";
-import type { FileBrowserScope } from "@/lib/features/code/file-browser/types";
 import type { LineRange } from "@/lib/features/code/pending-comments/types";
 import { fetchFile } from "@/lib/features/code/file-browser/file-browser-fetchers";
 import { DARK_THEME, LIGHT_THEME, tokenize } from "@/lib/features/code/file-browser/highlight";
@@ -11,19 +10,15 @@ import { DARK_THEME, LIGHT_THEME, tokenize } from "@/lib/features/code/file-brow
 export interface FileCodeViewProps {
   path: string;
   changedRanges: LineRange[];
-  onBack: () => void;
   project: string;
   sessionId: string;
-  scope: FileBrowserScope;
 }
 
 export const FileCodeView: React.FC<FileCodeViewProps> = ({
   path,
   changedRanges,
-  onBack,
   project,
   sessionId,
-  scope,
 }) => {
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? DARK_THEME : LIGHT_THEME;
@@ -85,10 +80,8 @@ export const FileCodeView: React.FC<FileCodeViewProps> = ({
       load={load}
       navigationCount={navigationCount}
       selectorForIndex={selectorForIndex}
-      onBack={onBack}
       project={project}
       sessionId={sessionId}
-      scope={scope}
     />
   );
 };

@@ -1,17 +1,15 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, fireEvent, render, screen, act } from "@testing-library/react";
+import { cleanup, render, screen, act } from "@testing-library/react";
 import { AgentCodeChatLayout } from "@/components/code/agent-code-chat-layout";
 
 const mocks = vi.hoisted(() => ({
-  onTurnRunningChange: null as null | ((running: boolean) => void),
+  onFirstPrompt: null as null | ((label: string) => void),
 }));
 
 vi.mock("@/components/code/agent-code-chat", () => ({
-  AgentCodeChat: (props: {
-    onTurnRunningChange?: (running: boolean) => void;
-  }) => {
-    mocks.onTurnRunningChange = props.onTurnRunningChange ?? null;
+  AgentCodeChat: (props: { onFirstPrompt?: (label: string) => void }) => {
+    mocks.onFirstPrompt = props.onFirstPrompt ?? null;
     return null;
   },
 }));
@@ -53,42 +51,46 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  mocks.onTurnRunningChange = null;
+  mocks.onFirstPrompt = null;
 });
 
-const renderLayout = () =>
+const renderLayout = (label: string | null) =>
   render(
     <AgentCodeChatLayout
       project="p"
       sessionId="s"
       availableModels={["model-a", "model-b"]}
       modelThinking={new Map()}
+      bootstrap={{
+        label,
+        snapshot: null,
+        modelId: null,
+        thinking: null,
+        skills: null,
+        prompts: null,
+        promptSessions: null,
+      }}
     />,
   );
 
-describe("AgentCodeChatLayout model guard (ticket 03)", () => {
-  it("locks the model picker while a turn runs and unlocks it after", async () => {
-    renderLayout();
-    // (No accessible-name filter: something above the trigger defeats the
-    // accessible-name computation in jsdom; textContent is unambiguous.)
-    const picker = () => screen.getByRole("combobox");
-    expect(picker().textContent).toBe("model-a");
-    expect((picker() as HTMLButtonElement).disabled).toBe(false);
+const title = () => screen.getByTestId("header-title").textContent;
 
-    await act(async () => {
-      mocks.onTurnRunningChange?.(true);
-    });
-    expect((picker() as HTMLButtonElement).disabled).toBe(true);
-
-    await act(async () => {
-      mocks.onTurnRunningChange?.(false);
-    });
-    expect((picker() as HTMLButtonElement).disabled).toBe(false);
+describe("AgentCodeChatLayout header title", () => {
+  it("shows the stored label without its Markdown heading mark", () => {
+    renderLayout("## Rama — obligatorio");
+    expect(title()).toBe("Rama — obligatorio");
   });
 
-  it("forwards the turn state without breaking the send path", async () => {
-    renderLayout();
-    expect(mocks.onTurnRunningChange).not.toBeNull();
-    fireEvent.click(screen.getByLabelText("New coding agent session"));
+  it("names a new session after its first prompt", () => {
+    renderLayout(null);
+    expect(title()).toBe("New session");
+
+    act(() => mocks.onFirstPrompt?.("Run the linter"));
+    expect(title()).toBe("Run the linter");
+  });
+
+  it("marks a label that was cut at its maximum length", () => {
+    renderLayout("a".repeat(80));
+    expect(title()).toBe(`${"a".repeat(80)}…`);
   });
 });

@@ -48,8 +48,14 @@ function listLink(page: Page, name: string) {
   return fileBrowser(page).locator("ul a").filter({ hasText: name }).first();
 }
 
+function pendingCommentCount(page: Page, name: string) {
+  return listLink(page, name).getByLabel("1 pending comment");
+}
+
 function breadcrumbs(page: Page) {
-  return page.locator('nav[aria-label="Current folder"]');
+  // By role: right after a reload, React's hidden streaming copy of the
+  // server-rendered header is still in the DOM.
+  return page.getByRole("navigation", { name: "Current folder" });
 }
 
 function commentableMarkdown(page: Page) {
@@ -289,7 +295,7 @@ test.describe("Coding Agent — File Browser native navigation", () => {
       .filter({ hasText: "guide" })
       .click();
     await expectGuideFolder(page, projectName, sessionId);
-    await expect(listLink(page, "intro.md")).toContainText("1 💬");
+    await expect(pendingCommentCount(page, "intro.md")).toBeVisible();
 
     // Re-open the commented file from the non-root folder.
     await listLink(page, "intro.md").click();
@@ -300,8 +306,10 @@ test.describe("Coding Agent — File Browser native navigation", () => {
     await page.reload();
     await expectIntroFile(page, projectName, sessionId, { hasComment: true });
 
-    // (c) Switch scope → Uncommitted (scope root, file cleared) and open the
-    // modified file's diff.
+    // (c) Close the file, which lands in its folder, switch scope →
+    // Uncommitted (scope root) and open the modified file's diff.
+    await page.getByRole("link", { name: "Close file" }).click();
+    await expectGuideFolder(page, projectName, sessionId);
     await page.getByRole("tab", { name: "Uncommitted" }).click();
     await expectUncommittedRoot(page, projectName, sessionId);
 
@@ -314,11 +322,14 @@ test.describe("Coding Agent — File Browser native navigation", () => {
     await expectUncommittedRoot(page, projectName, sessionId);
 
     await page.goBack();
+    await expectGuideFolder(page, projectName, sessionId);
+
+    await page.goBack();
     await expectIntroFile(page, projectName, sessionId, { hasComment: true });
 
     await page.goBack();
     await expectGuideFolder(page, projectName, sessionId);
-    await expect(listLink(page, "intro.md")).toContainText("1 💬");
+    await expect(pendingCommentCount(page, "intro.md")).toBeVisible();
 
     await page.goBack();
     await expectIntroFile(page, projectName, sessionId, { hasComment: true });
@@ -376,6 +387,8 @@ test.describe("Coding Agent — File Browser native navigation", () => {
     // (f) Back to chat via the header link: the pending comment appears in
     // PendingCommentsBar, and navigating back to /files remounts the provider
     // with the comment still intact.
+    await page.getByRole("link", { name: "Close file" }).click();
+    await expectGuideFolder(page, projectName, sessionId);
     await page.getByLabel("Back to chat").click();
     await expectPathname(page, chatPath);
     await expect(page.getByTestId("chat-container")).toBeVisible();
@@ -399,7 +412,7 @@ test.describe("Coding Agent — File Browser native navigation", () => {
     await expectDocsFolder(page, projectName, sessionId);
     await listLink(page, "guide").click();
     await expectGuideFolder(page, projectName, sessionId);
-    await expect(listLink(page, "intro.md")).toContainText("1 💬");
+    await expect(pendingCommentCount(page, "intro.md")).toBeVisible();
     await listLink(page, "intro.md").click();
     await expectIntroFile(page, projectName, sessionId, { hasComment: true });
   });

@@ -4,10 +4,20 @@ import { useState } from "react";
 import { ArrowUp, Undo, WandSparkles } from "lucide-react";
 import type { PromptSummary, SessionSummary } from "coding-agent/client";
 import { SkillChip } from "./skill-chip";
-import { SkillsControl, type CodingAgentSkill } from "./skills-control";
+import {
+  ComposerMenu,
+  type ComposerMenuAttachments,
+  type ComposerMenuReasoning,
+} from "./composer-menu";
+import type { CodingAgentSkill } from "./skills-panel";
 import { PromptFormModal } from "./prompt-form-modal";
 import { Textarea } from "@/components/chat/textarea";
 import { ChatControl } from "@/components/chat/control";
+import {
+  ModelPickerLoading,
+  ModelPickerSelector,
+} from "@/components/chat/model-picker";
+import type { chatModelId } from "@/lib/features/foundation-model/config";
 import type { FilePart } from "@/lib/features/attachment/types";
 
 export interface CodingAgentComposerDraft {
@@ -38,7 +48,18 @@ export interface CodingAgentComposerRefiner {
   onUndo: () => void;
 }
 
-export interface CodingAgentComposerAttachments {
+/** The model the next message runs on, picked right next to it. */
+export interface CodingAgentComposerModel {
+  id: string;
+  selected: string | null;
+  available: string[];
+  onSelect: (modelId: string) => void;
+  isLoading?: boolean;
+  /** Mid-turn lock: the model is snapshotted when the run starts. */
+  disabled?: boolean;
+}
+
+export interface CodingAgentComposerAttachments extends ComposerMenuAttachments {
   files: FilePart[];
   setFiles: React.Dispatch<React.SetStateAction<FilePart[]>>;
   onPasteFiles: (files: FileList) => void;
@@ -62,19 +83,19 @@ export interface CodingAgentComposerProps {
   refiner: CodingAgentComposerRefiner;
   submit: CodingAgentComposerSubmit;
   attachments?: CodingAgentComposerAttachments;
-  /** Extra controls rendered in the left cluster before the skills control. */
-  leadingControls?: React.ReactNode;
+  reasoning?: ComposerMenuReasoning;
+  model?: CodingAgentComposerModel;
   /** Extra action rendered in the right cluster before submit (e.g. queue follow-up). */
   secondaryAction?: React.ReactNode;
-  /** Content rendered inside the form above the textarea (banners, pending chip). */
+  /** Content rendered inside the card above the text (banners, pending chip). */
   header?: React.ReactNode;
   placeholder?: string;
   formClassName?: string;
 }
 
 /**
- * Shared coding-agent prompt shell: leading skill chips, skills/prompts picker
- * with its support form modal, prompt refiner actions and submit control.
+ * Shared coding-agent prompt shell: leading skill chips, the message options
+ * menu with its prompt form modal, model picker, prompt refiner and submit.
  * The draft stays owned by the parent, so session logic (parked draft, message
  * edit, mid-turn guards) remains outside this module.
  */
@@ -85,7 +106,8 @@ export const CodingAgentComposer: React.FC<CodingAgentComposerProps> = ({
   refiner,
   submit,
   attachments,
-  leadingControls,
+  reasoning,
+  model,
   secondaryAction,
   header,
   placeholder = "Ask the coding agent...",
@@ -145,7 +167,6 @@ export const CodingAgentComposer: React.FC<CodingAgentComposerProps> = ({
   return (
     <>
       <form onSubmit={submit.onSubmit} className={formClassName}>
-        {header}
         <div className="relative w-full">
           <Textarea
             {...attachmentProps}
@@ -156,44 +177,72 @@ export const CodingAgentComposer: React.FC<CodingAgentComposerProps> = ({
             placeholder={placeholder}
             disabled={draft.disabled}
             leadingContent={
-              draft.selectedSkills.length > 0 ? (
-                <div
-                  className="flex flex-wrap gap-2 px-4 pt-3"
-                  aria-label="Selected skills"
-                >
-                  {draft.selectedSkills.map((skill) => (
-                    <SkillChip
-                      key={skill}
-                      name={skill}
-                      onRemove={
-                        draft.skillsDisabled
-                          ? undefined
-                          : () => toggleSkill(skill)
-                      }
-                    />
-                  ))}
-                </div>
-              ) : undefined
+              <>
+                {header}
+                {draft.selectedSkills.length > 0 && (
+                  <div
+                    className="flex flex-wrap gap-1.5 px-3 pt-3"
+                    aria-label="Selected skills"
+                  >
+                    {draft.selectedSkills.map((skill) => (
+                      <SkillChip
+                        key={skill}
+                        name={skill}
+                        onRemove={
+                          draft.skillsDisabled
+                            ? undefined
+                            : () => toggleSkill(skill)
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             }
           />
-          <div className="absolute left-3 bottom-2 flex items-center space-x-2">
-            {leadingControls}
-            <SkillsControl
-              skills={skills}
-              selectedSkills={draft.selectedSkills}
-              onToggle={toggleSkill}
-              isLoading={isLoadingSkills}
-              error={skillsError}
-              prompts={prompts}
-              isLoadingPrompts={isLoadingPrompts}
-              promptsError={promptsError}
-              onPromptSelect={handlePromptSelect}
+          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-0.5">
+            <ComposerMenu
+              attachments={attachments}
+              reasoning={reasoning}
+              skills={{
+                skills,
+                selectedSkills: draft.selectedSkills,
+                onToggle: toggleSkill,
+                isLoading: isLoadingSkills,
+                error: skillsError,
+                prompts,
+                isLoadingPrompts,
+                promptsError,
+                onPromptSelect: handlePromptSelect,
+              }}
               open={promptDropdownOpen}
               onOpenChange={setPromptDropdownOpen}
               disabled={draft.skillsDisabled}
             />
-          </div>
-          <div className="absolute right-3 bottom-2 flex items-center space-x-2">
+            {model && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="mx-1 hidden h-4.5 w-px shrink-0 bg-border sm:block"
+                />
+                {model.isLoading ? (
+                  <ModelPickerLoading />
+                ) : (
+                  <ModelPickerSelector
+                    id={model.id}
+                    selectedModel={(model.selected ?? "") as chatModelId}
+                    setSelectedModel={model.onSelect}
+                    models={model.available as chatModelId[]}
+                    triggerVariant="compact"
+                    dropdownVariant="responsive-top-right"
+                    disabled={model.disabled}
+                  />
+                )}
+              </>
+            )}
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5">
             {refiner.hasPreviousMessage && (
               <ChatControl
                 Icon={Undo}
@@ -218,6 +267,7 @@ export const CodingAgentComposer: React.FC<CodingAgentComposerProps> = ({
               isLoading={submit.isLoading}
               onLoadingClick={submit.onCancel}
             />
+            </div>
           </div>
         </div>
       </form>

@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { openSkillsMenu } from "../../helpers/composer-menu";
 import {
   CodingAgentComposer,
   type CodingAgentComposerAttachments,
@@ -52,7 +53,6 @@ interface HarnessProps {
   submit?: Partial<CodingAgentComposerSubmit>;
   draft?: Partial<Omit<CodingAgentComposerDraft, "input" | "setInput" | "selectedSkills" | "setSelectedSkills">>;
   attachments?: CodingAgentComposerAttachments;
-  leadingControls?: ReactNode;
   secondaryAction?: ReactNode;
 }
 
@@ -64,7 +64,6 @@ const Harness: React.FC<HarnessProps> = ({
   submit,
   draft,
   attachments,
-  leadingControls,
   secondaryAction,
 }) => {
   const [input, setInput] = useState(initialInput);
@@ -93,7 +92,6 @@ const Harness: React.FC<HarnessProps> = ({
         ...submit,
       }}
       attachments={attachments}
-      leadingControls={leadingControls}
       secondaryAction={secondaryAction}
     />
   );
@@ -121,8 +119,8 @@ describe("CodingAgentComposer", () => {
       screen.getByLabelText("Remove find-docs skill"),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText("Select skills"));
-    const option = await screen.findByRole("button", { name: /code-review/ });
+    await openSkillsMenu();
+    const option = await screen.findByRole("button", { name: "code-review" });
     fireEvent.click(option);
 
     expect(screen.getByLabelText("Remove code-review skill")).toBeTruthy();
@@ -179,10 +177,10 @@ describe("CodingAgentComposer", () => {
         submit={{ onSubmit, isLoading: true, onCancel }}
       />,
     );
-    // Loading renders the spinner button, clickable as cancel when provided.
-    const loadingSend = send();
-    expect(loadingSend.getAttribute("type")).toBe("button");
-    fireEvent.click(loadingSend);
+    // Loading renders the stop button when a cancel handler is provided.
+    const stop = screen.getByLabelText("Stop");
+    expect(stop.getAttribute("type")).toBe("button");
+    fireEvent.click(stop);
     expect(onCancel).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -208,7 +206,7 @@ describe("CodingAgentComposer", () => {
     expect((screen.getByLabelText("Refine prompt") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText("Undo refined prompt") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByLabelText("Remove code-review skill")).toBeNull();
-    expect((screen.getByLabelText("Select skills") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Message options") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText("Send message") as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -222,7 +220,7 @@ describe("CodingAgentComposer", () => {
     );
     render(<Harness />);
 
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
     fireEvent.click(await screen.findByRole("tab", { name: "Prompts" }));
     fireEvent.click(await screen.findByText("summarize"));
 

@@ -4,6 +4,7 @@ import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import { Suspense } from "react";
 import type { ClassValue } from "clsx";
 import { cn } from "@/lib/utils/helpers";
+import { buttonVariants } from "@/components/ui/button";
 import ChatLink from "@/components/chat/link";
 import { useChatContext } from "@/components/chat/provider";
 import { useChatLifecycle } from "@/components/chat/lifecycle";
@@ -79,10 +80,12 @@ export interface NewChatHeaderProps {
 export const NewChatHeader = ({ projectId }: NewChatHeaderProps) => {
   return (
     <Suspense fallback={null}>
-      <NewChatLink projectId={projectId} label="New chat">
-        <div className="p-2 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-md transition-colors">
-          <Edit size={18} />
-        </div>
+      <NewChatLink
+        projectId={projectId}
+        label="New chat"
+        className={buttonVariants({ variant: "icon", size: "icon" })}
+      >
+        <Edit />
       </NewChatLink>
     </Suspense>
   );

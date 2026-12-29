@@ -5,9 +5,7 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import { CodingAgentComposer } from "./coding-agent-composer";
-import {
-  ModelPickerSelector,
-} from "@/components/chat/model-picker";
+import { Button } from "@/components/ui/button";
 import { createCodingAgentSession } from "@/lib/features/code/actions";
 import { useSessionCapabilities } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
@@ -106,49 +104,44 @@ export const MarkdownToSessionModal: React.FC<MarkdownToSessionModalProps> = ({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
         onClick={onClose}
       >
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`New session from ${filename}`}
-          className="mx-4 flex max-h-[85vh] w-full max-w-2xl flex-col overflow-visible rounded-xl bg-popover shadow-2xl"
+          className="flex w-full max-w-160 flex-col rounded-t-2xl border border-border bg-popover p-4 pb-5 shadow-2xl sm:mx-4 sm:rounded-2xl sm:p-5"
           onClick={(event) => event.stopPropagation()}
         >
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold">New session from {filename}</h2>
-            <p className="truncate text-sm text-muted-foreground">
-              The file&apos;s Markdown will be sent as the prompt body.
-            </p>
-          </div>
-          <button
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="truncate text-[17px] font-semibold">
+            New session from {filename}
+          </h2>
+          <Button
+            variant="icon"
+            size="icon"
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="-mr-1 size-8"
           >
-            <X size={18} />
-          </button>
+            <X />
+          </Button>
         </div>
-
-        <div className="flex items-center gap-3 px-6 pt-4">
-          <span className="text-sm font-medium text-muted-foreground">Model</span>
-          <div className="min-w-0 flex-1">
-            <ModelPickerSelector
-              id="markdown-to-session-model"
-              selectedModel={modelId as chatModelId}
-              setSelectedModel={setSelectedModel as (m: chatModelId) => void}
-              models={availableModels as chatModelId[]}
-              dropdownVariant="responsive-bottom-right"
-            />
-          </div>
-        </div>
+        <p className="mt-1 mb-4 text-sm text-muted-foreground">
+          The file&apos;s Markdown will be sent as the prompt body.
+        </p>
 
         <CodingAgentComposer
           sessionId={sessionId}
-          formClassName="flex-1 overflow-visible px-6 py-4"
+          model={{
+            id: "markdown-to-session-model",
+            selected: modelId,
+            available: availableModels,
+            onSelect: setSelectedModel,
+            disabled: isConverting,
+          }}
           placeholder="Instructions for the session…"
           draft={{
             input: prefix,

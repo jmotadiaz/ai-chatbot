@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
 import {
   AgentCodeChatComposer,
   type EditMessageRequest,
 } from "./agent-code-chat-composer";
+import type { CodingAgentComposerModel } from "./coding-agent-composer";
 import { usePendingComments } from "./comments/pending-comments-provider";
 import { useCodingAgent } from "@/lib/features/code/hooks/use-coding-agent";
 import type { SessionSnapshot } from "@/lib/features/code/types";
@@ -17,6 +18,7 @@ import {
 import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { contentToDisplay } from "@/lib/features/code/attachments";
 import { firstQueueText, pendingQueuesOf } from "@/lib/features/code/pending-queues";
+import { labelFromFirstPrompt } from "@/lib/features/code/session-title";
 
 export interface AgentCodeChatProps {
   project: string;
@@ -31,11 +33,12 @@ export interface AgentCodeChatProps {
    * one request serves them all.
    */
   capabilities?: SessionCapabilities;
-  /**
-   * The model picker lives in the layout header, outside this component, so
-   * the running state travels up for its mid-turn lock.
-   */
-  onTurnRunningChange?: (running: boolean) => void;
+  /** Model picker of the composer; the composer itself locks it mid-turn. */
+  model?: CodingAgentComposerModel;
+  /** Names a session that has no stored label yet, for the page header. */
+  onFirstPrompt?: (label: string) => void;
+  /** A turn got its first answer or ended: the stored session has changed. */
+  onSessionActivity?: () => void;
 }
 
 export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
@@ -45,7 +48,9 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   modelThinking,
   initialSnapshot,
   capabilities = IDLE_SESSION_CAPABILITIES,
-  onTurnRunningChange,
+  model,
+  onFirstPrompt,
+  onSessionActivity,
 }) => {
   /**
    * Message Edit (ADR 0015): id of the user Message loaded into the composer.
@@ -168,14 +173,35 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     }
   }, [editingMessageId, messages, handleEditEnd]);
 
+  const firstPromptLabel = useMemo(() => {
+    const first = messages.find((message) => message.role === "user");
+    return first
+      ? labelFromFirstPrompt(contentToDisplay(first.content).text)
+      : undefined;
+  }, [messages]);
   useEffect(() => {
-    onTurnRunningChange?.(isRunning);
-  }, [isRunning, onTurnRunningChange]);
+    if (firstPromptLabel) onFirstPrompt?.(firstPromptLabel);
+  }, [firstPromptLabel, onFirstPrompt]);
+
+  // A short answer can start and end within one render, so "idle" has to be
+  // reported from "sent" too, not only from "answering".
+  const waitingForAnswer = messages.at(-1)?.role === "user";
+  const turnPhase = !isRunning
+    ? "idle"
+    : waitingForAnswer
+      ? "sent"
+      : "answering";
+  const turnPhaseRef = useRef(turnPhase);
+  useEffect(() => {
+    if (turnPhaseRef.current === turnPhase) return;
+    turnPhaseRef.current = turnPhase;
+    if (turnPhase !== "sent") onSessionActivity?.();
+  }, [turnPhase, onSessionActivity]);
 
   return (
     <div
       data-testid="chat-container"
-      className="flex flex-col relative h-full pt-16"
+      className="flex flex-col relative h-full pt-14"
     >
       <AgentConversation
         projection={projection}
@@ -194,6 +220,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
         modelId={modelId}
         modelThinking={modelThinking}
         capabilities={capabilities}
+        model={model}
         messages={messages}
         projection={projection}
         isRunning={isRunning}

@@ -83,7 +83,6 @@ const CONTENT = [
 const renderFrame = (
   path: string,
   load: unknown,
-  scope: "tree" | "uncommitted" = "uncommitted",
 ) =>
   render(
     <CodingAgentSessionIdsProvider project="p" sessionId="s">
@@ -93,10 +92,8 @@ const renderFrame = (
           load={load as never}
           navigationCount={0}
           selectorForIndex={() => null}
-          onBack={() => {}}
           project="p"
           sessionId="s"
-          scope={scope}
         />
         <CommentsProbe />
       </PendingCommentsProvider>
@@ -130,14 +127,10 @@ afterEach(() => {
 });
 
 describe("CodeViewFrame markdown-to-session button", () => {
-  it("shows for a ready Markdown file in both the tree and diff scopes", () => {
+  it("shows for a ready Markdown file", () => {
     const source = "# Title\n\nBody";
-    const tree = renderFrame("README.md", readyLoad(source), "tree");
-    expect(tree.getByLabelText(BUTTON)).toBeTruthy();
-    cleanup();
-
-    const diff = renderFrame("README.md", readyLoad(source), "uncommitted");
-    expect(diff.getByLabelText(BUTTON)).toBeTruthy();
+    const view = renderFrame("README.md", readyLoad(source));
+    expect(view.getByLabelText(BUTTON)).toBeTruthy();
   });
 
   it("is hidden for non-Markdown files and while loading", () => {
@@ -270,12 +263,12 @@ describe("CodeViewFrame markdown preview comments", () => {
       expect(view.getByPlaceholderText("Leave a comment…")).not.toBeNull();
     });
 
-    fireEvent.click(view.getByLabelText("Raw"));
+    fireEvent.click(view.getByRole("tab", { name: "Raw" }));
     await waitFor(() => {
       expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
     });
 
-    fireEvent.click(view.getByLabelText("Preview"));
+    fireEvent.click(view.getByRole("tab", { name: "Preview" }));
     await waitFor(() => {
       expect(
         view.getByRole("button", {
@@ -302,7 +295,7 @@ describe("CodeViewFrame markdown preview comments", () => {
       ]),
     );
     const content = "First line\nsecond line\n";
-    const view = renderFrame("docs/guide.md", readyLoad(content), "tree");
+    const view = renderFrame("docs/guide.md", readyLoad(content));
 
     const marker = await waitFor(() =>
       view.getByRole("button", {

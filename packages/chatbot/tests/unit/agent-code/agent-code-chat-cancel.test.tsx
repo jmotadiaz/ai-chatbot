@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
+import { openSkillsMenu } from "../../helpers/composer-menu";
 import {
   setupAgentCodeChatSeam,
   stubCssSupport,
@@ -68,7 +69,7 @@ describe("AgentCodeChat cancel", () => {
     renderChat();
     await screen.findByLabelText("Queue follow-up");
 
-    fireEvent.click(screen.getByLabelText("Send message"));
+    fireEvent.click(screen.getByLabelText("Stop"));
 
     await waitFor(() => expect(seam.requests.cancel).toHaveLength(1));
     expect(seam.requests.cancel[0]).toEqual({ sessionId: "s" });
@@ -101,7 +102,7 @@ describe("AgentCodeChat cancel", () => {
       expect(screen.getByLabelText("Send message").getAttribute("type")).toBe("submit"),
     );
 
-    fireEvent.click(screen.getByLabelText("Select skills"));
+    await openSkillsMenu();
     fireEvent.click(await screen.findByText("code-review"));
     fireEvent.change(screen.getByTestId("chat-input"), {
       target: { value: "Review this change" },

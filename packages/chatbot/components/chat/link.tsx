@@ -5,6 +5,7 @@ import React from "react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/helpers";
 import { useSidebarContext } from "@/app/providers";
+import { isSidebarDocked } from "@/lib/utils/is-sidebar-docked";
 
 type LinkProps = Omit<ComponentProps<typeof NextLink>, "onNavigate"> & { onNavigate?: (e: { preventDefault: () => void }) => void };
 
@@ -14,7 +15,7 @@ const ChatLink: React.FC<LinkProps> = ({ onNavigate, className, ...props }) => {
   const toPath =
     typeof props.href === "string" ? props.href : props.href?.pathname;
   const handleNavigate: NonNullable<LinkProps["onNavigate"]> = (e) => {
-    if (toPath === pathname) {
+    if (toPath === pathname && !isSidebarDocked()) {
       setShowSidebar(false);
     }
     onNavigate?.(e);

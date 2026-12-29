@@ -53,14 +53,14 @@ export function SearchableHistory<TItem>({
   return (
     <div
       data-testid={testIds.container}
-      className="w-full pb-6 max-w-4xl mx-auto"
+      className="mx-auto w-full max-w-212 px-4 pt-4 pb-6 sm:px-6"
     >
-      <h1 className="text-2xl font-bold mb-6">{title}</h1>
-      <div className="flex flex-col lg:flex-row gap-4 mb-8 items-center">
-        <div className="relative flex-1 w-full">
+      <h1 className="mb-4 text-[22px] font-semibold">{title}</h1>
+      <div className="mb-3">
+        <div className="relative w-full">
           <Input
             data-testid={testIds.filter}
-            className="pl-10"
+            className="h-10 rounded-lg pl-10"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={placeholder}
@@ -71,7 +71,7 @@ export function SearchableHistory<TItem>({
 
       <ul
         ref={scrollContainer}
-        className="space-y-3 max-h-[70dvh] overflow-auto scrollbar-none"
+        className="max-h-[calc(100svh-12.5rem)] divide-y divide-border overflow-auto rounded-xl border border-border scrollbar-custom"
         aria-label={testIds.list}
       >
         {items.map((item, idx) => {
