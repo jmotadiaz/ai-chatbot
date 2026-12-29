@@ -197,16 +197,18 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
         )}
       </ConversationBody>
 
-      <ChatNavigation
-        showPrev={showPrev}
-        showNext={showNext}
-        showBottom={showBottom}
-        showTop={showTop}
-        scrollToPrev={scrollToPrev}
-        scrollToNext={scrollToNext}
-        scrollToBottom={scrollToBottom}
-        scrollToTop={scrollToTop}
-      />
+      {hasConversationContent > 0 && (
+        <ChatNavigation
+          showPrev={showPrev}
+          showNext={showNext}
+          showBottom={showBottom}
+          showTop={showTop}
+          scrollToPrev={scrollToPrev}
+          scrollToNext={scrollToNext}
+          scrollToBottom={scrollToBottom}
+          scrollToTop={scrollToTop}
+        />
+      )}
     </ConversationContainer>
   );
 };
