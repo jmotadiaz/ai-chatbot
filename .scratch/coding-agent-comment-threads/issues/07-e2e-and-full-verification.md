@@ -18,4 +18,6 @@
 
 **Blocked by:** 04, 05, 06
 
-**Status:** ready-for-agent
+**Comments:** E2E scenario and Playwright journey implemented, documentation updated, and architecture guardrails verified. The full `pnpm verify:full` runs on the integrated branch (the orchestrator owns the serialized verification).
+
+**Status:** resolved

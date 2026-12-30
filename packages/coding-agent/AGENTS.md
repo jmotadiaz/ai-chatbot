@@ -49,10 +49,10 @@ Worker-minted immutable primary keys (`message.messageId: string`):
 - **Unconditional identity extension (`src/extensions/message-identity/index.ts`):**
   registered as `<inline:message-identity>` unconditionally inside
   `makeCreateRuntime()` (`src/runtime/runtime-factory.ts`) — separate from the
-  five workspace-capturing factories in `src/workspace/extension-factories.ts` —
-  so parent sessions, disk reloads, Subagents, and standalone `SessionRegistry`
-  tests all stamp `messageId` in `message_start`/`message_end` before
-  `session.subscribe` and `appendMessage()`.
+  named factories in `src/workspace/extension-factories.ts` — so parent
+  sessions, disk reloads, Subagents, and standalone `SessionRegistry` tests all
+  stamp `messageId` in `message_start`/`message_end` before `session.subscribe`
+  and `appendMessage()`.
 - **Single-pass active-branch projection (`src/agui/branch-transcript-projector.ts`):**
   sole owner of `sessionManager.getBranch()` reads (root → leaf order).
   `projectBranchTranscript()` walks the active branch once to produce AG-UI
@@ -192,14 +192,17 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | `src/index.ts` | Internal type definitions shared by the worker's own modules (imported relatively; **not** a public entry point) |
 | `src/workspace/coding-agent-workspace.ts` | Boot-time instance: frozen config, catalog, ModelRuntime, private session registry, RPC handlers and Subagent dispatch (ADR 0017) |
 | `src/workspace/create-coding-agent-workspace.ts` | The only place that constructs the workspace |
-| `src/workspace/extension-factories.ts` | Named in-process factories for the five workspace-capturing first-party extensions (ADR 0017, ticket 02) |
-| `src/extensions/` | Implementations of the first-party extensions (`artifacts`, `codegraph`, `commit-attribution`, `rtk`, `subagent`, plus `message-identity`); `extensions/` holds compatibility re-export entrypoints for the five workspace-capturing extensions |
+| `src/workspace/extension-factories.ts` | Named in-process factories for the six first-party extensions (`artifacts`, `codegraph`, `commit-attribution`, `comment-threads`, `rtk`, `subagent`); `selectExtensionFactories()` excludes `subagent` and `comment-threads` in Subagents (ADR 0017, ticket 02) |
+| `src/extensions/` | Implementations of the first-party extensions (`artifacts`, `codegraph`, `commit-attribution`, `comment-threads`, `rtk`, `subagent`, plus `message-identity`); `extensions/` holds compatibility re-export entrypoints for the five workspace-capturing extensions (`comment-threads` has none) |
 | `src/extensions/message-identity/index.ts` | First-party `<inline:message-identity>` extension registered unconditionally in `makeCreateRuntime()` (`src/runtime/runtime-factory.ts`) to stamp persistent `messageId`s (ADR 0019) |
+| `src/extensions/comment-threads/index.ts` | First-party `<inline:comment-threads>` extension: `reply_to_comment({ threadId, text })` tool + active-Turn comment instructions; excluded in Subagents (ADR 0022) |
 | `src/session/message-identity.ts` | `createSessionManager()` / `openSessionManager()`, `attachMessageIdentityGate()` (`NOT NULL` + fail-fast `UNIQUE`), per-session `SessionMessageIdentity` (`WeakMap`), and `readPersistedMessageId()` (ADR 0019) |
 | `src/session/prompt-assembler.ts` | Pure `PromptAssembler` (`/skill:` expansion + attachment inlining with injectable `readSkillFile`) |
 | `src/session/turn-runner.ts` | Turn orchestration: prompt runs, Message Edit rewind (`findUserEntryById` + native Pi `1.10.0` `navigateTree`), queued `followUp`/`steer` (`QueuedInputDisposition`), live/reconnect streaming, cancel |
-| `src/session/turn-collector.ts` | One per-turn collector for parent Turns and Subagent runs: Pi events → AG-UI → event log, deferred finalization with `createTurnFinalizer()` one-way latch, live↔persisted identity post-condition, and `custom("turn_files")` persistence |
-| `src/agui/branch-transcript-projector.ts` | Single-pass active-branch (`getBranch()`, root → leaf) projector: AG-UI `messages`, `userEntriesById`, `turnFiles`, plus `findUserEntryById()`, `countBranchMessages()`, and `findSubagentSessionIdInBranch()` (ADR 0019) |
+| `src/session/turn-collector.ts` | One per-turn collector for parent Turns and Subagent runs: Pi events → AG-UI → event log, deferred finalization with `createTurnFinalizer()` one-way latch, live↔persisted identity post-condition, `custom("turn_files")` persistence, and the `coding_agent_comment_threads_turn_started` CUSTOM event |
+| `src/session/comment-threads.ts` | Comment validation/minting (`planComments`), prompt XML composition, and persisted-input/reply/resolution projection helpers (ADR 0022) |
+| `src/session/session-queries.ts` | Session snapshot/read queries (`commentThreads`, `activeTurnThreadIds`, pending queues, turn files) and `setCommentThreadResolved` (`404` missing session/thread, `409` while running) |
+| `src/agui/branch-transcript-projector.ts` | Single-pass active-branch (`getBranch()`, root → leaf) projector: AG-UI `messages`, `userEntriesById`, `turnFiles`, `commentThreads`, plus `findUserEntryById()`, `countBranchMessages()`, and `findSubagentSessionIdInBranch()` (ADR 0019) |
 | `src/agui/pi-to-agui-translator.ts` | Pi events → AG-UI protocol events, reading ids from `TranslatorContext.identity` (`MessageIdentityPort`) without timestamp/deduper derivation |
 | `src/agui/event-log.ts` | In-memory event log with pub/sub; `replayAfter(cursor)` is the reconnect seam (prelude + compaction) |
 | `src/agui/replay-compaction.ts` | Merges consecutive streaming deltas (chunks/args) before reconnect replay |
@@ -215,10 +218,11 @@ subpath), mirroring `@ai-chatbot/model-gateway-testing`:
 | `scripts/install-packages.ts` | Clones/updates third-party Pi packages if defined |
 
 The `extensions/<name>/` rows above are compatibility re-exports for the five
-workspace-capturing extensions; all first-party implementations live in
-`src/extensions/`, with the five workspace-capturing factories in
-`src/workspace/extension-factories.ts` and `<inline:message-identity>` registered
-unconditionally in `src/runtime/runtime-factory.ts`.
+workspace-capturing extensions (`comment-threads` has no re-export); all
+first-party implementations live in `src/extensions/`, with all six named
+factories in `src/workspace/extension-factories.ts` and
+`<inline:message-identity>` registered unconditionally in
+`src/runtime/runtime-factory.ts`.
 
 ## Public surface (`package.json` `exports`)
 
@@ -290,6 +294,11 @@ no config overrides:
   the synced catalog, and `runSubagent` by closure injection. Their
   `extensions/<name>/index.ts` files are compatibility re-exports for direct
   callers, never handed to jiti.
+- **Comment Threads extension** (`<inline:comment-threads>`,
+  `src/extensions/comment-threads/index.ts`, ADR 0022): registers the
+  `reply_to_comment` tool and turn-scoped instructions; needs no workspace
+  capture but is built by `createExtensionFactories()` and excluded from
+  Subagents by `selectExtensionFactories()`.
 - **Unconditional runtime extension** (`<inline:message-identity>`,
   `src/extensions/message-identity/index.ts`, ADR 0019): needs no workspace
   capture — it resolves `getSessionMessageIdentity(ctx.sessionManager)` per hook
@@ -302,10 +311,11 @@ Keeping all implementations under `src` preserves the compiled worker entrypoint
 `resourceLoaderOptions.additionalExtensionPaths` (jiti). `pi install` is not used
 because it modifies machine-wide Pi settings.
 
-`selectExtensionFactories()` assembles the workspace-capturing subset per session
-because the SDK builds a fresh resource loader for every session:
-`includeSubagentExtension: false` drops the `subagent` factory for child sessions,
-while `<inline:message-identity>` is always included.
+`selectExtensionFactories()` assembles the per-session factory subset because
+the SDK builds a fresh resource loader for every session:
+`includeSubagentExtension: false` drops the `subagent` and `comment-threads`
+factories for child sessions, while `<inline:message-identity>` is always
+included.
 
 ### Message Identity (`src/extensions/message-identity/`)
 
@@ -328,6 +338,34 @@ run:
 - **Tests:** `tests/unit/extensions/message-identity-extension.test.ts`,
   `tests/unit/sessions/message-identity-gate.test.ts`, and
   `tests/unit/sessions/message-identity-roundtrip.test.ts`.
+
+### Comment Threads (`src/extensions/comment-threads/`)
+
+First-party Pi extension (`<inline:comment-threads>`, ADR 0022) that answers
+structured comments inside their own threads during a normal Turn:
+
+- **Tool:** `reply_to_comment({ threadId, text })` records the reply in the
+  tool result's `details` (`threadId`, `text`, `userMessageId`, `anchorLabel`,
+  `messageId`, `timestamp`); rejected calls (`isError: true`) never project.
+  Active-Turn state lives in a private `WeakMap` keyed on the `SessionManager`
+  (same pattern as `SessionMessageIdentity`) and clears when the Turn ends.
+- **Projection:** `commentThreads` are projected in one pass by
+  `src/agui/branch-transcript-projector.ts` from `commentInputs` on `user`
+  messages, successful `reply_to_comment` tool results, and
+  `custom("comment_thread_resolved")` entries. `SessionSnapshot` exposes
+  `commentThreads` and `activeTurnThreadIds`.
+- **Live sync:** `sendPrompt` accepts structured `comments`; the collector emits
+  the single CUSTOM event `coding_agent_comment_threads_turn_started` on the
+  initial user `message_end`, and replies travel over standard
+  `TOOL_CALL_*` / `STEP_*` events.
+- **Resolution RPC:** `setCommentThreadResolved({ sessionId, project,
+  threadId, resolved })` appends `custom("comment_thread_resolved")` and
+  returns `{ threadId, resolved }`; unknown session/thread is `404` and a
+  running Turn is `409`.
+- **Subagents:** excluded by `selectExtensionFactories()` (read-only view).
+- **Tests:** `tests/unit/sessions/comment-threads.test.ts`,
+  `tests/unit/conformance/rpc-conformance.test.ts`, and the Chatbot's
+  comment-thread unit and E2E suites.
 
 ### Subagent (`extensions/subagent/`)
 
