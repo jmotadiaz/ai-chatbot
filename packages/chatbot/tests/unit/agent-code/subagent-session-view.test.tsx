@@ -124,6 +124,26 @@ describe("SubagentSessionView", () => {
         },
       ],
     };
+    const responseThread = {
+      id: "t-response",
+      anchor: {
+        kind: "response",
+        messageId: "a1",
+        startLine: 1,
+        endLine: 1,
+        excerpt: "answer",
+      },
+      resolved: false,
+      messages: [
+        {
+          id: "rm1",
+          author: "user",
+          text: "explain this",
+          userMessageId: "u1",
+          timestamp: 2,
+        },
+      ],
+    };
     mock.projection = {
       blocks: [
         { kind: "user", id: "u1", message: { id: "u1", role: "user", content: "" } },
@@ -134,7 +154,7 @@ describe("SubagentSessionView", () => {
         },
       ],
       turnFilesByBlockId: new Map(),
-      commentThreads: [thread],
+      commentThreads: [thread, responseThread],
       commentCardsByUserMessageId: new Map([
         [
           "u1",
@@ -148,6 +168,12 @@ describe("SubagentSessionView", () => {
 
     await screen.findByText("answer");
     expect(screen.queryByTestId("comment-thread-cards")).toBeNull();
+    expect(screen.queryByTestId("inline-comment-thread")).toBeNull();
+    expect(
+      container.querySelector('[data-inline-thread-id="t-response"]'),
+    ).toBeNull();
+    expect(container.querySelector("[data-response-comment-block]")).toBeNull();
+    expect(container.querySelector("[data-comment-marker]")).toBeNull();
     expect(screen.queryByTestId("user-comment-compact-header")).toBeNull();
     expect(screen.queryByText("Replying…")).toBeNull();
     expect(screen.queryByText("No reply")).toBeNull();

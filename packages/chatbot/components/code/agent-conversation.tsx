@@ -68,7 +68,23 @@ export interface AgentConversationProps {
     resolved: boolean,
   ) => Promise<boolean>;
   /** Ticket 06 hook; defaults to scrolling/highlighting the response block. */
-  onShowInResponse?: (anchor: CommentAnchor) => void;
+  onShowInResponse?: (anchor: CommentAnchor, threadId?: string) => void;
+}
+
+function findAssistantMessageElement(messageId: string): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  return (
+    Array.from(
+      document.querySelectorAll<HTMLElement>('[data-role="assistant"]'),
+    ).find((element) => element.getAttribute("data-message-id") === messageId) ??
+    null
+  );
+}
+
+function flashElement(element: HTMLElement): void {
+  element.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  element.setAttribute("data-highlighted", "true");
+  window.setTimeout(() => element.removeAttribute("data-highlighted"), 1600);
 }
 
 /**
@@ -122,6 +138,14 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   const [commentCardOpenOverrides, setCommentCardOpenOverrides] = React.useState<
     Record<string, boolean>
   >({});
+  const [expandedResponseThreadIds, setExpandedResponseThreadIds] =
+    React.useState<ReadonlySet<string>>(() => new Set());
+  const [pendingResponseReveal, setPendingResponseReveal] = React.useState<{
+    anchor: Extract<CommentAnchor, { kind: "response" }>;
+    threadId?: string;
+    nonce: number;
+  } | null>(null);
+  const revealNonceRef = React.useRef(0);
   const commentCardsByUserMessageId =
     projection.commentCardsByUserMessageId;
   const lastCommentMessageId = React.useMemo(() => {
@@ -156,6 +180,119 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
     },
     [],
   );
+  const responseThreadsByMessageId = React.useMemo(() => {
+    const map = new Map<string, CommentThread[]>();
+    if (!enableCommentThreads) return map;
+    for (const thread of projection.commentThreads) {
+      if (thread.resolved || thread.anchor.kind !== "response") continue;
+      const list = map.get(thread.anchor.messageId);
+      if (list) list.push(thread);
+      else map.set(thread.anchor.messageId, [thread]);
+    }
+    return map;
+  }, [projection.commentThreads, enableCommentThreads]);
+  const setResponseThreadExpanded = React.useCallback(
+    (threadId: string, expanded: boolean) => {
+      setExpandedResponseThreadIds((current) => {
+        if (expanded) {
+          if (current.has(threadId)) return current;
+          const next = new Set(current);
+          next.add(threadId);
+          return next;
+        }
+        if (!current.has(threadId)) return current;
+        const next = new Set(current);
+        next.delete(threadId);
+        return next;
+      });
+    },
+    [],
+  );
+  const toggleResponseThread = React.useCallback(
+    (threadId: string) => {
+      setExpandedResponseThreadIds((current) => {
+        const next = new Set(current);
+        if (next.has(threadId)) next.delete(threadId);
+        else next.add(threadId);
+        return next;
+      });
+    },
+    [],
+  );
+  React.useEffect(() => {
+    setExpandedResponseThreadIds((current) => {
+      if (current.size === 0) return current;
+      const openIds = new Set(
+        projection.commentThreads
+          .filter(
+            (thread) =>
+              !thread.resolved && thread.anchor.kind === "response",
+          )
+          .map((thread) => thread.id),
+      );
+      let changed = false;
+      const next = new Set(current);
+      for (const id of current) {
+        if (openIds.has(id)) continue;
+        next.delete(id);
+        changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [projection.commentThreads]);
+  const handleShowInResponse = React.useCallback(
+    (anchor: CommentAnchor, threadId?: string) => {
+      onShowInResponse?.(anchor, threadId);
+      if (anchor.kind !== "response") return;
+      let resolvedThreadId = threadId;
+      if (!resolvedThreadId) {
+        const match = projection.commentThreads.find(
+          (candidate) =>
+            !candidate.resolved &&
+            candidate.anchor.kind === "response" &&
+            candidate.anchor.messageId === anchor.messageId &&
+            candidate.anchor.startLine === anchor.startLine &&
+            candidate.anchor.endLine === anchor.endLine,
+        );
+        resolvedThreadId = match?.id;
+      }
+      const messageElement = findAssistantMessageElement(anchor.messageId);
+      if (messageElement) flashElement(messageElement);
+      if (enableCommentThreads && resolvedThreadId) {
+        setResponseThreadExpanded(resolvedThreadId, true);
+      }
+      revealNonceRef.current += 1;
+      setPendingResponseReveal({
+        anchor,
+        threadId: resolvedThreadId,
+        nonce: revealNonceRef.current,
+      });
+    },
+    [
+      onShowInResponse,
+      projection.commentThreads,
+      enableCommentThreads,
+      setResponseThreadExpanded,
+    ],
+  );
+  React.useEffect(() => {
+    if (!pendingResponseReveal) return;
+    const { anchor, threadId } = pendingResponseReveal;
+    let target: HTMLElement | null = null;
+    if (threadId && typeof document !== "undefined") {
+      target =
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "[data-inline-thread-id]",
+          ),
+        ).find(
+          (element) =>
+            element.getAttribute("data-inline-thread-id") === threadId,
+        ) ?? null;
+    }
+    if (!target) target = findAssistantMessageElement(anchor.messageId);
+    if (target) flashElement(target);
+  }, [pendingResponseReveal]);
   const showLatestThreadCard = React.useCallback(
     (threadId: string) => {
       const latestUserMessageId =
@@ -248,6 +385,46 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                           ? responseCommentsByMessageId?.get(block.message.id)
                           : undefined
                       }
+                      responseThreads={
+                        enableCommentThreads && block.kind === "response"
+                          ? responseThreadsByMessageId.get(block.message.id)
+                          : undefined
+                      }
+                      expandedResponseThreadIds={
+                        enableCommentThreads && block.kind === "response"
+                          ? expandedResponseThreadIds
+                          : undefined
+                      }
+                      commentThreadStatus={
+                        enableCommentThreads && block.kind === "response"
+                          ? projection.commentThreadStatus
+                          : undefined
+                      }
+                      isRunning={
+                        enableCommentThreads && block.kind === "response"
+                          ? isRunning
+                          : undefined
+                      }
+                      onToggleResponseThread={
+                        enableCommentThreads && block.kind === "response"
+                          ? toggleResponseThread
+                          : undefined
+                      }
+                      onSetResponseThreadExpanded={
+                        enableCommentThreads && block.kind === "response"
+                          ? setResponseThreadExpanded
+                          : undefined
+                      }
+                      onResolveCommentThread={
+                        enableCommentThreads && block.kind === "response"
+                          ? onResolveCommentThread
+                          : undefined
+                      }
+                      onAddCommentReply={
+                        enableCommentThreads && block.kind === "response"
+                          ? onAddCommentReply
+                          : undefined
+                      }
                       commentCount={
                         enableCommentThreads && block.kind === "user"
                           ? (commentCardsByUserMessageId.get(block.message.id)
@@ -275,7 +452,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                       isRunning={isRunning}
                       onAddReply={onAddCommentReply}
                       onSetResolved={onResolveCommentThread}
-                      onShowInResponse={onShowInResponse}
+                      onShowInResponse={handleShowInResponse}
                     />
                   )}
                   {changedFiles && <TurnFilesChanged files={changedFiles} />}

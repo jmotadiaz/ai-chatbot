@@ -3,7 +3,9 @@
 import * as React from "react";
 import { memo } from "react";
 import type { Message } from "@ag-ui/client";
+import type { CommentThread } from "coding-agent/protocol";
 import { AgentResponse } from "./agent-response";
+import type { CommentThreadStatus } from "@/lib/features/code/transcript-projector";
 import type { ResponsePendingComment } from "@/lib/features/code/pending-comments/types";
 import { UserMessage } from "@/components/chat/user-message";
 import { contentToDisplay } from "@/lib/features/code/attachments";
@@ -13,10 +15,51 @@ export interface AgentMessageProps {
   message: Message;
   responseTurnNumber?: number;
   responseComments?: readonly ResponsePendingComment[];
+  responseThreads?: readonly CommentThread[];
+  expandedResponseThreadIds?: ReadonlySet<string>;
+  commentThreadStatus?: (thread: CommentThread) => CommentThreadStatus;
+  isRunning?: boolean;
+  onToggleResponseThread?: (threadId: string) => void;
+  onSetResponseThreadExpanded?: (
+    threadId: string,
+    expanded: boolean,
+  ) => void;
+  onResolveCommentThread?: (
+    threadId: string,
+    resolved: boolean,
+  ) => Promise<boolean>;
+  onAddCommentReply?: (thread: CommentThread, text: string) => void;
   /** Cards attached to a prompt-less user message (compact header count). */
   commentCount?: number;
   /** Message Edit: present only in the editable Coding Agent transcript. */
   onEditUserMessage?: (messageId: string) => void;
+}
+
+function responseThreadsEqual(
+  previous: readonly CommentThread[] | undefined,
+  next: readonly CommentThread[] | undefined,
+): boolean {
+  if (previous === next) return true;
+  const previousLength = previous?.length ?? 0;
+  const nextLength = next?.length ?? 0;
+  if (previousLength !== nextLength) return false;
+  if (previousLength === 0) return true;
+  return previous!.every((thread, index) => thread === next![index]);
+}
+
+function setsEqual(
+  previous: ReadonlySet<string> | undefined,
+  next: ReadonlySet<string> | undefined,
+): boolean {
+  if (previous === next) return true;
+  const previousSize = previous?.size ?? 0;
+  const nextSize = next?.size ?? 0;
+  if (previousSize !== nextSize) return false;
+  if (previousSize === 0) return true;
+  for (const value of previous!) {
+    if (!next!.has(value)) return false;
+  }
+  return true;
 }
 
 function responseCommentsEqual(
@@ -48,6 +91,21 @@ const areEqual = (prevProps: AgentMessageProps, nextProps: AgentMessageProps) =>
     prevProps.responseTurnNumber !== nextProps.responseTurnNumber ||
     prevProps.commentCount !== nextProps.commentCount ||
     prevProps.onEditUserMessage !== nextProps.onEditUserMessage ||
+    prevProps.commentThreadStatus !== nextProps.commentThreadStatus ||
+    prevProps.isRunning !== nextProps.isRunning ||
+    prevProps.onToggleResponseThread !== nextProps.onToggleResponseThread ||
+    prevProps.onSetResponseThreadExpanded !==
+      nextProps.onSetResponseThreadExpanded ||
+    prevProps.onResolveCommentThread !== nextProps.onResolveCommentThread ||
+    prevProps.onAddCommentReply !== nextProps.onAddCommentReply ||
+    !setsEqual(
+      prevProps.expandedResponseThreadIds,
+      nextProps.expandedResponseThreadIds,
+    ) ||
+    !responseThreadsEqual(
+      prevProps.responseThreads,
+      nextProps.responseThreads,
+    ) ||
     !responseCommentsEqual(
       prevProps.responseComments,
       nextProps.responseComments,
@@ -76,6 +134,14 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
     message,
     responseTurnNumber,
     responseComments,
+    responseThreads,
+    expandedResponseThreadIds,
+    commentThreadStatus,
+    isRunning,
+    onToggleResponseThread,
+    onSetResponseThreadExpanded,
+    onResolveCommentThread,
+    onAddCommentReply,
     commentCount = 0,
     onEditUserMessage,
   }) => {
@@ -116,6 +182,14 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
             messageId={responseTurnNumber === undefined ? undefined : message.id}
             turnNumber={responseTurnNumber}
             responseComments={responseComments}
+            responseThreads={responseThreads}
+            expandedThreadIds={expandedResponseThreadIds}
+            commentThreadStatus={commentThreadStatus}
+            isRunning={isRunning}
+            onToggleResponseThread={onToggleResponseThread}
+            onSetResponseThreadExpanded={onSetResponseThreadExpanded}
+            onResolveCommentThread={onResolveCommentThread}
+            onAddCommentReply={onAddCommentReply}
           >
             {text}
           </AgentResponse>

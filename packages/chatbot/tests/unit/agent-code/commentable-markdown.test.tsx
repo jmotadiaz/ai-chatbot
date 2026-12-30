@@ -418,6 +418,82 @@ describe("CommentableMarkdown anchors", () => {
   });
 });
 
+describe("CommentableMarkdown open response threads", () => {
+  it("marks open-thread lines, reflects expansion on the marker and renders the block footer", async () => {
+    const onSelectRange = vi.fn<CommentableMarkdownProps["onSelectRange"]>();
+    const renderFooter = (block: { start: number }) =>
+      block.start === 1 ? (
+        <div data-testid="block-footer">thread under block 1</div>
+      ) : null;
+
+    const { view } = renderMarkdown({
+      content: "First paragraph\n\nSecond paragraph",
+      openThreadLines: new Set([1]),
+      expandedThreadLines: new Set([1]),
+      renderBlockFooter: renderFooter,
+      onSelectRange,
+    });
+
+    const block = await waitFor(() =>
+      view.container.querySelector<HTMLElement>('[data-comment-block="1"]'),
+    );
+    expect(block?.getAttribute("data-commented")).toBe("true");
+    expect(block?.getAttribute("data-thread-open")).toBe("true");
+    expect(block?.getAttribute("aria-expanded")).toBe("true");
+    const marker = view.getByRole("button", {
+      name: "Collapse comment thread on block starting at line 1",
+    });
+    expect(marker.getAttribute("aria-expanded")).toBe("true");
+    expect(view.getByTestId("block-footer").textContent).toContain(
+      "thread under block 1",
+    );
+    expect(
+      block?.nextElementSibling?.getAttribute("data-testid"),
+    ).toBe("block-footer");
+
+    fireEvent.click(marker);
+    expect(onSelectRange).toHaveBeenCalledWith(
+      { start: 1, end: 1 },
+      marker,
+      "bottom-left",
+    );
+
+    // Keyboard activation on the block routes through the same callback.
+    onSelectRange.mockClear();
+    fireEvent.keyDown(block!, { key: " " });
+    expect(onSelectRange).toHaveBeenCalledWith(
+      { start: 1, end: 1 },
+      block?.querySelector("[data-comment-marker='1']"),
+      "bottom-left",
+    );
+
+    view.rerender(
+      <CodingAgentSessionIdsProvider project="proj" sessionId="s1">
+        <CommentableMarkdown
+          content="First paragraph\n\nSecond paragraph"
+          commentedStartLines={new Set()}
+          selectedLine={null}
+          onSelectRange={onSelectRange}
+          openThreadLines={new Set([1])}
+          expandedThreadLines={new Set()}
+          renderBlockFooter={renderFooter}
+        />
+      </CodingAgentSessionIdsProvider>,
+    );
+
+    expect(
+      view.getByRole("button", {
+        name: "Show comment thread on block starting at line 1",
+      }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(
+      view.container
+        .querySelector('[data-comment-block="1"]')
+        ?.getAttribute("data-commented"),
+    ).toBe("true");
+  });
+});
+
 describe("CommentableMarkdown heading rhythm", () => {
   it("renders headings without Streamdown's margins and gaps later sections only", async () => {
     const { view } = renderMarkdown({

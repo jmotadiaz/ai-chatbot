@@ -114,7 +114,7 @@ export interface CommentThreadCardsProps {
   onAddReply?: (thread: CommentThread, text: string) => void;
   onSetResolved?: (threadId: string, resolved: boolean) => Promise<boolean>;
   /** Ticket 06 hook; defaults to scrolling/highlighting the response block. */
-  onShowInResponse?: (anchor: CommentAnchor) => void;
+  onShowInResponse?: (anchor: CommentAnchor, threadId?: string) => void;
 }
 
 const CommentThreadCardView: React.FC<{
@@ -128,7 +128,7 @@ const CommentThreadCardView: React.FC<{
   onShowLatestThreadCard: () => void;
   onAddReply?: (thread: CommentThread, text: string) => void;
   onSetResolved?: (threadId: string, resolved: boolean) => Promise<boolean>;
-  onShowInResponse?: (anchor: CommentAnchor) => void;
+  onShowInResponse?: (anchor: CommentAnchor, threadId?: string) => void;
 }> = ({
   card,
   cardKey,
@@ -217,7 +217,7 @@ const CommentThreadCardView: React.FC<{
             type="button"
             onClick={() =>
               onShowInResponse
-                ? onShowInResponse(anchor)
+                ? onShowInResponse(anchor, thread.id)
                 : scrollToResponseMessage(anchor.messageId)
             }
             className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"

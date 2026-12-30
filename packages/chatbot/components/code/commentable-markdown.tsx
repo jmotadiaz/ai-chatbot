@@ -50,6 +50,7 @@ const INTERACTIVE = "a, button, input, textarea, select";
 /** Shared empty map, so an unhighlighted render keeps a stable identity. */
 const NO_TOKENS: Map<number, ThemedToken[]> = new Map();
 const NO_SOURCE_LINES: readonly string[] = [];
+const NO_LINES: ReadonlySet<number> = new Set();
 
 function plainTokens(text: string): ThemedToken[] {
   return text ? [{ content: text, offset: 0 } as ThemedToken] : [];
@@ -59,6 +60,8 @@ interface CommentableMarkdownContextValue {
   blocks: readonly (MarkdownBlock | null)[];
   commentedStartLines: ReadonlySet<number>;
   selectedLine: number | null;
+  openThreadLines: ReadonlySet<number>;
+  expandedThreadLines: ReadonlySet<number>;
   onSelectRange: (
     range: LineRange,
     anchorEl: HTMLElement | null,
@@ -68,6 +71,7 @@ interface CommentableMarkdownContextValue {
   sourceLines: readonly string[];
   codeTokens: ReadonlyMap<number, ThemedToken[]>;
   tokensByLine?: ReadonlyMap<number, ThemedToken[]>;
+  renderBlockFooter?: (block: MarkdownBlock) => ReactNode;
 }
 
 /**
@@ -82,6 +86,8 @@ interface LineCommentsValue {
   blockKind: MarkdownBlockKind;
   commentedStartLines: ReadonlySet<number>;
   selectedLine: number | null;
+  openThreadLines: ReadonlySet<number>;
+  expandedThreadLines: ReadonlySet<number>;
   onSelectLine: (line: number, anchorEl?: HTMLElement | null) => void;
 }
 
@@ -104,8 +110,10 @@ interface LineAnchor {
     "data-comment-anchor": "true";
     "data-commented"?: "true";
     "data-selected"?: "true";
+    "data-thread-open"?: "true";
     tabIndex: number;
     "aria-label": string;
+    onClick: (event: MouseEvent<HTMLElement>) => void;
     onDoubleClick: (event: MouseEvent<HTMLElement>) => void;
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   };
@@ -120,6 +128,7 @@ function useLineAnchor(node: MarkdownNodeProps["node"]): LineAnchor | null {
   const line = comments.blockStart + offset - 1;
   const hasComment = comments.commentedStartLines.has(line);
   const isSelected = comments.selectedLine === line;
+  const hasOpenThread = comments.openThreadLines.has(line);
   const select = (anchorEl?: HTMLElement | null) =>
     comments.onSelectLine(line, anchorEl);
   const anchorFor = (container: HTMLElement): HTMLElement =>
@@ -135,8 +144,15 @@ function useLineAnchor(node: MarkdownNodeProps["node"]): LineAnchor | null {
       "data-comment-anchor": "true",
       "data-commented": hasComment ? "true" : undefined,
       "data-selected": isSelected ? "true" : undefined,
+      "data-thread-open": hasOpenThread ? "true" : undefined,
       tabIndex: 0,
       "aria-label": `Comment on line ${line}`,
+      onClick: (event) => {
+        if (!hasOpenThread) return;
+        if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+        event.stopPropagation();
+        select(anchorFor(event.currentTarget));
+      },
       onDoubleClick: (event) => {
         if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
         // Do not let an enclosing block or nested list item steal the anchor.
@@ -182,6 +198,15 @@ const CommentableListItem: React.FC<
     comments !== null &&
     anchor !== null &&
     comments.selectedLine === anchor.line;
+  const hasOpenThread =
+    comments !== null &&
+    anchor !== null &&
+    comments.openThreadLines.has(anchor.line);
+  const threadExpanded =
+    comments !== null &&
+    anchor !== null &&
+    comments.expandedThreadLines.has(anchor.line);
+  const markerExpanded = hasOpenThread ? threadExpanded : isSelected;
   // Line 1 of the block already shares the block-level marker button in the
   // right gutter, so only subsequent (or nested) items mount their own bubble.
   const showMarker =
@@ -201,14 +226,24 @@ const CommentableListItem: React.FC<
         <button
           type="button"
           data-comment-marker={anchor.line}
-          aria-expanded={isSelected}
-          aria-haspopup="dialog"
+          aria-expanded={markerExpanded}
+          aria-haspopup={hasOpenThread ? undefined : "dialog"}
           aria-label={
-            hasComment
-              ? `Edit comment on line ${anchor.line}`
-              : `Add comment on line ${anchor.line}`
+            hasOpenThread
+              ? `${threadExpanded ? "Collapse" : "Show"} comment thread on line ${anchor.line}`
+              : hasComment
+                ? `Edit comment on line ${anchor.line}`
+                : `Add comment on line ${anchor.line}`
           }
-          title={hasComment ? "Edit comment" : "Add comment"}
+          title={
+            hasOpenThread
+              ? threadExpanded
+                ? "Collapse thread"
+                : "Show thread"
+              : hasComment
+                ? "Edit comment"
+                : "Add comment"
+          }
           className={cn(
             commentMarkerClass(hasComment, isSelected),
             "-right-[34px] top-0.5",
@@ -403,6 +438,8 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
 
   if (!context) return null;
 
+  const footer = context.renderBlockFooter?.(block);
+
   const handleCopy = async () => {
     if (await copyText(codeText)) {
       setCopied(true);
@@ -413,7 +450,7 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
     }
   };
 
-  return (
+  const codeBlock = (
     <div className="-mx-3 overflow-hidden rounded-[7px] border border-zinc-200 dark:border-zinc-800">
       <div className="flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-3 py-1 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
         <span className="font-mono">{block.lang ?? "text"}</span>
@@ -435,6 +472,8 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
         {lineNumbers.map((lineNumber) => {
           const hasComment = context.commentedStartLines.has(lineNumber);
           const isSelected = context.selectedLine === lineNumber;
+          const hasOpenThread = context.openThreadLines.has(lineNumber);
+          const threadExpanded = context.expandedThreadLines.has(lineNumber);
           const align: CommentPopupAlign = context.showCodeLineNumbers
             ? "bottom-right"
             : "bottom-left";
@@ -460,15 +499,25 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
             <div
               key={lineNumber}
               data-line-number={lineNumber}
+              data-thread-open={hasOpenThread ? "true" : undefined}
               role="button"
               tabIndex={0}
+              aria-expanded={hasOpenThread ? threadExpanded : undefined}
               aria-label={
                 context.showCodeLineNumbers
                   ? `Line ${lineNumber}`
-                  : `Comment on line ${lineNumber}`
+                  : hasOpenThread
+                    ? `${threadExpanded ? "Collapse" : "Show"} comment thread on line ${lineNumber}`
+                    : `Comment on line ${lineNumber}`
               }
               data-commented={hasComment ? "true" : undefined}
               data-selected={isSelected ? "true" : undefined}
+              onClick={(event) => {
+                if (!hasOpenThread) return;
+                if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+                event.stopPropagation();
+                select(markerFor(event.currentTarget));
+              }}
               onDoubleClick={(event) => {
                 if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
                 window.getSelection()?.removeAllRanges();
@@ -491,14 +540,24 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
                 <button
                   type="button"
                   data-line-comment-marker="true"
-                  aria-expanded={isSelected}
-                  aria-haspopup="dialog"
+                  aria-expanded={hasOpenThread ? threadExpanded : isSelected}
+                  aria-haspopup={hasOpenThread ? undefined : "dialog"}
                   aria-label={
-                    hasComment
-                      ? `Edit comment on line ${lineNumber}`
-                      : `Add comment on line ${lineNumber}`
+                    hasOpenThread
+                      ? `${threadExpanded ? "Collapse" : "Show"} comment thread on line ${lineNumber}`
+                      : hasComment
+                        ? `Edit comment on line ${lineNumber}`
+                        : `Add comment on line ${lineNumber}`
                   }
-                  title={hasComment ? "Edit comment" : "Add comment"}
+                  title={
+                    hasOpenThread
+                      ? threadExpanded
+                        ? "Collapse thread"
+                        : "Show thread"
+                      : hasComment
+                        ? "Edit comment"
+                        : "Add comment"
+                  }
                   onClick={(event) => {
                     event.stopPropagation();
                     select(event.currentTarget);
@@ -537,6 +596,13 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
       </div>
     </div>
   );
+
+  return (
+    <>
+      {codeBlock}
+      {footer}
+    </>
+  );
 };
 
 type StreamdownBlockProps = ComponentProps<typeof Block>;
@@ -566,6 +632,9 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
     context.blocks.slice(0, props.index).every((candidate) => candidate === null);
   const hasComment = context.commentedStartLines.has(block.start);
   const isSelected = context.selectedLine === block.start;
+  const hasOpenThread = context.openThreadLines.has(block.start);
+  const threadExpanded = context.expandedThreadLines.has(block.start);
+  const markerExpanded = hasOpenThread ? threadExpanded : isSelected;
 
   const markerForBlock = (container: HTMLElement): HTMLElement =>
     container.querySelector<HTMLElement>(
@@ -587,6 +656,8 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
     blockKind: block.kind,
     commentedStartLines: context.commentedStartLines,
     selectedLine: context.selectedLine,
+    openThreadLines: context.openThreadLines,
+    expandedThreadLines: context.expandedThreadLines,
     onSelectLine: (line, anchorEl) =>
       context.onSelectRange(
         { start: line, end: line },
@@ -594,59 +665,81 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
         "bottom-left",
       ),
   };
+  const footer = context.renderBlockFooter?.(block);
 
   return (
-    <div
-      data-comment-block={block.start}
-      data-response-comment-block={block.start}
-      data-line-number={block.start}
-      role="button"
-      tabIndex={0}
-      aria-label={`Comment on Markdown block starting at line ${block.start}`}
-      data-comment-anchor="true"
-      data-commented={hasComment ? "true" : undefined}
-      data-selected={isSelected ? "true" : undefined}
-      className={cn(
-        commentableBlockClass(hasComment, isSelected),
-        isHeading && !isLeading && "mt-3.5",
-      )}
-      onDoubleClick={(event) => {
-        if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
-        window.getSelection()?.removeAllRanges();
-        selectBlock(markerForBlock(event.currentTarget));
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
-        event.preventDefault();
-        selectBlock(markerForBlock(event.currentTarget));
-      }}
-    >
-      <button
-        type="button"
-        data-comment-marker={block.start}
-        aria-expanded={isSelected}
-        aria-haspopup="dialog"
-        className={commentMarkerClass(hasComment, isSelected)}
-        aria-label={
-          hasComment
-            ? `Edit comment on block starting at line ${block.start}`
-            : `Add comment on block starting at line ${block.start}`
-        }
-        title={hasComment ? "Edit comment" : "Add comment"}
+    <>
+      <div
+        data-comment-block={block.start}
+        data-response-comment-block={block.start}
+        data-line-number={block.start}
+        data-thread-open={hasOpenThread ? "true" : undefined}
+        role="button"
+        tabIndex={0}
+        aria-expanded={hasOpenThread ? threadExpanded : undefined}
+        aria-label={`Comment on Markdown block starting at line ${block.start}`}
+        data-comment-anchor="true"
+        data-commented={hasComment ? "true" : undefined}
+        data-selected={isSelected ? "true" : undefined}
+        className={cn(
+          commentableBlockClass(hasComment, isSelected),
+          isHeading && !isLeading && "mt-3.5",
+        )}
         onClick={(event) => {
+          if (!hasOpenThread) return;
+          if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
           event.stopPropagation();
-          selectBlock(event.currentTarget);
+          selectBlock(markerForBlock(event.currentTarget));
         }}
-        onDoubleClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => {
+          if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+          window.getSelection()?.removeAllRanges();
+          selectBlock(markerForBlock(event.currentTarget));
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+          event.preventDefault();
+          selectBlock(markerForBlock(event.currentTarget));
+        }}
       >
-        <MessageSquare size={13} aria-hidden="true" />
-      </button>
-      <LineCommentsContext.Provider value={lineContext}>
-        <Block {...props} />
-      </LineCommentsContext.Provider>
-    </div>
+        <button
+          type="button"
+          data-comment-marker={block.start}
+          aria-expanded={markerExpanded}
+          aria-haspopup={hasOpenThread ? undefined : "dialog"}
+          className={commentMarkerClass(hasComment, isSelected)}
+          aria-label={
+            hasOpenThread
+              ? `${threadExpanded ? "Collapse" : "Show"} comment thread on block starting at line ${block.start}`
+              : hasComment
+                ? `Edit comment on block starting at line ${block.start}`
+                : `Add comment on block starting at line ${block.start}`
+          }
+          title={
+            hasOpenThread
+              ? threadExpanded
+                ? "Collapse thread"
+                : "Show thread"
+              : hasComment
+                ? "Edit comment"
+                : "Add comment"
+          }
+          onClick={(event) => {
+            event.stopPropagation();
+            selectBlock(event.currentTarget);
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <MessageSquare size={13} aria-hidden="true" />
+        </button>
+        <LineCommentsContext.Provider value={lineContext}>
+          <Block {...props} />
+        </LineCommentsContext.Provider>
+      </div>
+      {footer}
+    </>
   );
 };
 
@@ -659,6 +752,12 @@ export interface CommentableMarkdownProps {
     anchorEl: HTMLElement | null,
     align?: CommentPopupAlign,
   ) => void;
+  /** Lines covered by an open Comment Thread anchored to this content. */
+  openThreadLines?: ReadonlySet<number>;
+  /** Open-thread lines whose inline thread is currently expanded. */
+  expandedThreadLines?: ReadonlySet<number>;
+  /** Renders an inline thread panel right below the block it anchors to. */
+  renderBlockFooter?: (block: MarkdownBlock) => ReactNode;
   showCodeLineNumbers?: boolean;
   noteLinkBasePath?: string;
   tokensByLine?: Map<number, ThemedToken[]>;
@@ -670,6 +769,9 @@ export const CommentableMarkdown: React.FC<CommentableMarkdownProps> = ({
   commentedStartLines,
   selectedLine,
   onSelectRange,
+  openThreadLines = NO_LINES,
+  expandedThreadLines = NO_LINES,
+  renderBlockFooter,
   showCodeLineNumbers = true,
   noteLinkBasePath,
   tokensByLine,
@@ -678,26 +780,38 @@ export const CommentableMarkdown: React.FC<CommentableMarkdownProps> = ({
   const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
   const sourceLines = useMemo(() => content.split("\n"), [content]);
   const codeTokens = useCodeBlockTokens(blocks, sourceLines);
+  const effectiveCommentedStartLines = useMemo(() => {
+    if (openThreadLines.size === 0) return commentedStartLines;
+    const merged = new Set(commentedStartLines);
+    for (const line of openThreadLines) merged.add(line);
+    return merged;
+  }, [commentedStartLines, openThreadLines]);
   const contextValue = useMemo<CommentableMarkdownContextValue>(
     () => ({
       blocks,
-      commentedStartLines,
+      commentedStartLines: effectiveCommentedStartLines,
       selectedLine,
+      openThreadLines,
+      expandedThreadLines,
       onSelectRange,
       showCodeLineNumbers,
       sourceLines,
       codeTokens,
       tokensByLine,
+      renderBlockFooter,
     }),
     [
       blocks,
-      commentedStartLines,
+      effectiveCommentedStartLines,
       selectedLine,
+      openThreadLines,
+      expandedThreadLines,
       onSelectRange,
       showCodeLineNumbers,
       sourceLines,
       codeTokens,
       tokensByLine,
+      renderBlockFooter,
     ],
   );
 
