@@ -17,12 +17,15 @@ export interface FileBrowserLocation {
    */
   dir: string;
   file: string | null;
+  /** Optional 1-indexed line to focus once the open file finishes loading. */
+  line?: number;
 }
 
 export interface FileBrowserSearchParams {
   scope?: string | string[];
   dir?: string | string[];
   file?: string | string[];
+  line?: string | string[];
 }
 
 export interface FileBrowserBreadcrumb {
@@ -46,6 +49,18 @@ function param(
   }
   const value = (searchParams as FileBrowserSearchParams)[name];
   return typeof value === "string" ? value : undefined;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+function parseLineParam(raw: string | undefined): number | undefined {
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return undefined;
+  const line = Number(raw);
+  return isPositiveInteger(line) && Number.isSafeInteger(line)
+    ? line
+    : undefined;
 }
 
 /**
@@ -87,12 +102,14 @@ export function parseFileBrowserLocation(
   const scope: FileBrowserScope = rawScope === "tree" ? "tree" : "uncommitted";
   const rawFile = param(searchParams, "file");
   const file = rawFile && isSafeRelativePath(rawFile) ? rawFile : null;
+  const line = file ? parseLineParam(param(searchParams, "line")) : undefined;
+  const withLine = line !== undefined ? { line } : {};
 
   if (scope === "uncommitted") {
-    return { scope, dir: "", file };
+    return { scope, dir: "", file, ...withLine };
   }
   if (file) {
-    return { scope, dir: dirname(file), file };
+    return { scope, dir: dirname(file), file, ...withLine };
   }
   const rawDir = param(searchParams, "dir");
   const dir = rawDir && isSafeRelativePath(rawDir) ? rawDir : "";
@@ -114,6 +131,9 @@ export function fileBrowserLocationSearch(
   if (location.scope === "tree") {
     if (file) {
       params.set("file", file);
+      if (isPositiveInteger(location.line)) {
+        params.set("line", String(location.line));
+      }
     } else {
       const dir =
         location.dir && isSafeRelativePath(location.dir) ? location.dir : "";
@@ -121,6 +141,9 @@ export function fileBrowserLocationSearch(
     }
   } else if (file) {
     params.set("file", file);
+    if (isPositiveInteger(location.line)) {
+      params.set("line", String(location.line));
+    }
   }
   return params.toString();
 }
@@ -136,7 +159,7 @@ function sortedQueryEntries(
     for (const [key, value] of withEntries.entries()) entries.push([key, value]);
   } else {
     const object = input as FileBrowserSearchParams;
-    for (const key of ["scope", "dir", "file"] as const) {
+    for (const key of ["scope", "dir", "file", "line"] as const) {
       const value = object[key];
       if (typeof value === "string") {
         entries.push([key, value]);
@@ -203,11 +226,13 @@ export function fileViewHref(
   project: string,
   sessionId: string,
   path: string,
+  line?: number,
 ): string {
   return fileBrowserLocationHref(project, sessionId, {
     scope: "tree",
     dir: dirname(path),
     file: path,
+    ...(isPositiveInteger(line) ? { line } : {}),
   });
 }
 

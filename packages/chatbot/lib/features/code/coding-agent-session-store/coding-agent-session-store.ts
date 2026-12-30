@@ -14,7 +14,11 @@ import {
   pendingQueuesOf,
 } from "../pending-queues";
 import { turnFilesMapFromRecord } from "../turn-files";
-import { reduceAgentEvent } from "./agent-event-reducer";
+import {
+  deriveCommentTurnUserMessageIdByThreadId,
+  reduceAgentEvent,
+  toolErrorsFromMessages,
+} from "./agent-event-reducer";
 import {
   createSessionLifecycle,
   isAbortError,
@@ -224,7 +228,7 @@ export function createCodingAgentSessionStore(
       : { kind: "idle" },
     error: null,
     renderKeyByMessageId: new Map<string, string>(),
-    toolErrors: new Map<string, true>(),
+    toolErrors: toolErrorsFromMessages(seed?.messages ?? []),
     toolTimings: new Map(),
     turnFiles: turnFilesMapFromRecord(seed?.turnFiles),
     // Rehydration (ticket 04): a reload with an armed message restores the
@@ -235,6 +239,8 @@ export function createCodingAgentSessionStore(
     activeTurnThreadIds: seed?.activeTurnThreadIds
       ? [...seed.activeTurnThreadIds]
       : [],
+    commentTurnUserMessageIdByThreadId:
+      deriveCommentTurnUserMessageIdByThreadId(seed?.commentThreads ?? []),
   };
 
   let snapshot: PublicSnapshot = seeded;

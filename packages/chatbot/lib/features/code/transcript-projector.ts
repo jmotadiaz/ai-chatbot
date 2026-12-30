@@ -13,12 +13,12 @@ import {
 } from "./react-cycles";
 import type { ToolCallGroup } from "./types";
 import type { TurnChangedFile, TurnFilesMap } from "./turn-files";
+import {
+  deriveCommentThreadStatus,
+  type CommentThreadStatus,
+} from "./comment-threads/thread-status";
 
-export type CommentThreadStatus =
-  | "replying"
-  | "no_reply"
-  | "resolved"
-  | "answered";
+export type { CommentThreadStatus };
 
 export interface CommentThreadCard {
   readonly thread: CommentThread;
@@ -34,6 +34,12 @@ export interface ProjectTranscriptArgs {
   turnFiles?: TurnFilesMap;
   commentThreads?: readonly CommentThread[];
   activeTurnThreadIds?: readonly string[];
+  /**
+   * Turn (initial user message id) that owns each thread's latest user
+   * comment, keyed by thread id. Prevents live tool calls from earlier turns
+   * being re-projected into a newer turn.
+   */
+  commentTurnUserMessageIdByThreadId?: Readonly<Record<string, string>>;
   isRunning: boolean;
   project?: string;
   enableResponseComments?: boolean;
@@ -55,6 +61,8 @@ export interface TranscriptProjection {
   readonly turnFilesByBlockId: ReadonlyMap<string, readonly TurnChangedFile[]>;
   /** Persisted threads merged with live `reply_to_comment` replies. */
   readonly commentThreads: readonly CommentThread[];
+  /** Thread ids included in the currently running Turn (empty when idle). */
+  readonly activeTurnThreadIds: readonly string[];
   readonly commentThreadStatus: (thread: CommentThread) => CommentThreadStatus;
   /** One card per thread per Turn that commented on it, keyed by user message id. */
   readonly commentCardsByUserMessageId: ReadonlyMap<
@@ -64,6 +72,7 @@ export interface TranscriptProjection {
 }
 
 const EMPTY_COMMENT_THREADS: readonly CommentThread[] = Object.freeze([]);
+const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
 const EMPTY_COMMENT_CARDS: ReadonlyMap<string, readonly CommentThreadCard[]> =
   new Map();
 
@@ -71,6 +80,7 @@ export const EMPTY_TRANSCRIPT_PROJECTION: TranscriptProjection = {
   blocks: [],
   turnFilesByBlockId: new Map(),
   commentThreads: EMPTY_COMMENT_THREADS,
+  activeTurnThreadIds: EMPTY_STRING_ARRAY,
   commentThreadStatus: () => "answered",
   commentCardsByUserMessageId: EMPTY_COMMENT_CARDS,
 };
@@ -172,6 +182,7 @@ export function projectTranscript(
     turnFiles,
     commentThreads = EMPTY_COMMENT_THREADS,
     activeTurnThreadIds,
+    commentTurnUserMessageIdByThreadId,
     isRunning,
     project,
     enableResponseComments = true,
@@ -179,6 +190,18 @@ export function projectTranscript(
 
   const threadsById = new Map<string, CommentThread>();
   for (const thread of commentThreads) threadsById.set(thread.id, thread);
+  const snapshotToolErrorIds = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "tool") continue;
+    if ((message as Message & { isError?: unknown }).isError !== true) continue;
+    const toolCallId = (message as Message & { toolCallId?: unknown }).toolCallId;
+    if (typeof toolCallId === "string" && toolCallId.length > 0) {
+      snapshotToolErrorIds.add(toolCallId);
+    }
+  }
+  const hasToolError = (toolCallId: string): boolean =>
+    toolErrors?.has(toolCallId) === true ||
+    snapshotToolErrorIds.has(toolCallId);
   const turnNumberByMessageId = new Map<string, number>();
   {
     let preTurnNumber = 0;
@@ -204,8 +227,8 @@ export function projectTranscript(
   const toolGroupsById = new Map<string, ToolCallGroup>();
   let cycle: ReActCycle | null = null;
   let turnNumber = 0;
-  let currentUserMessageId: string | undefined;
-  const turnUserMessageIdByToolCallId = new Map<string, string>();
+  const toolCallMessageIndexById = new Map<string, number>();
+  const userMessageIndexById = new Map<string, number>();
   let candidateResponse: Extract<TranscriptBlock, { kind: "response" }> | null =
     null;
 
@@ -243,7 +266,7 @@ export function projectTranscript(
     candidateResponse = null;
   };
 
-  for (const message of messages) {
+  for (const [messageIndex, message] of messages.entries()) {
     if (message.role === "assistant") {
       const toolGroups: ToolCallGroup[] = (message.toolCalls ?? []).map(
         (tc) => {
@@ -252,9 +275,7 @@ export function projectTranscript(
           const startedAt = timing?.startedAt;
           const finishedAt = timing?.finishedAt;
           const toolName = (tc.function?.name ?? tc.type ?? "tool") as string;
-          if (toolName === "reply_to_comment" && currentUserMessageId) {
-            turnUserMessageIdByToolCallId.set(tc.id, currentUserMessageId);
-          }
+          toolCallMessageIndexById.set(tc.id, messageIndex);
           const anchorLabel = anchorLabelForToolCall(toolName, parsed);
           const desc = describeToolCall(toolName, parsed, {
             project,
@@ -267,7 +288,7 @@ export function projectTranscript(
             args: raw,
             argsParsed: parsed,
             status: finishedAt
-              ? toolErrors?.has(tc.id)
+              ? hasToolError(tc.id)
                 ? "error"
                 : "ok"
               : "running",
@@ -303,7 +324,7 @@ export function projectTranscript(
       const group = id ? toolGroupsById.get(id) : undefined;
       if (id && group) {
         group.result = stringContent(message.content);
-        group.status = toolErrors?.has(id) ? "error" : "ok";
+        group.status = hasToolError(id) ? "error" : "ok";
         const timing = toolTimings?.get(id);
         group.finishedAt = timing?.finishedAt;
         const anchorLabel = anchorLabelForToolCall(
@@ -327,7 +348,7 @@ export function projectTranscript(
     if (message.role === "user") {
       finishTurn();
       turnNumber += 1;
-      currentUserMessageId = message.id;
+      userMessageIndexById.set(message.id, messageIndex);
       flushCycle();
       pushBlock({ kind: "user", id: message.id, message });
       continue;
@@ -357,13 +378,17 @@ export function projectTranscript(
 
   // --- Live `reply_to_comment` replies (spec D5) ---
   // Only successful, completed calls with a tool result project into threads;
-  // rejected calls (`STEP_FINISHED.isError` -> toolErrors) never render.
+  // rejected calls (`STEP_FINISHED.isError` / snapshot `isError` -> tool errors)
+  // never render. A call projects only into the Turn that owns the thread's
+  // latest user comment: an older Turn's tool call keeps its place before the
+  // newer user message and is never re-stamped with a newer userMessageId.
+  const activeTurnIdsForReplies = new Set(activeTurnThreadIds ?? []);
   const liveRepliesByThreadId = new Map<string, CommentThreadMessage[]>();
   for (const group of toolGroupsById.values()) {
     if (group.name !== "reply_to_comment") continue;
     if (group.result === undefined) continue;
     if (group.status !== "ok") continue;
-    if (toolErrors?.has(group.id)) continue;
+    if (hasToolError(group.id)) continue;
     const parsed = group.argsParsed;
     if (!parsed || typeof parsed !== "object") continue;
     const record = parsed as { threadId?: unknown; text?: unknown };
@@ -375,20 +400,37 @@ export function projectTranscript(
     }
     const thread = threadsById.get(record.threadId);
     if (!thread) continue;
-    let userMessageId: string | undefined;
+    let threadLastUserMessageId: string | undefined;
     for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
       const message = thread.messages[index];
       if (message?.author === "user") {
-        userMessageId = message.userMessageId;
+        threadLastUserMessageId = message.userMessageId;
         break;
       }
     }
-    if (!userMessageId) {
-      userMessageId =
-        thread.messages[thread.messages.length - 1]?.userMessageId ??
-        turnUserMessageIdByToolCallId.get(group.id);
+    const turnUserId =
+      commentTurnUserMessageIdByThreadId?.[thread.id] ?? threadLastUserMessageId;
+    if (!turnUserId) continue;
+    let userMessageIndex = userMessageIndexById.get(turnUserId);
+    if (
+      userMessageIndex === undefined &&
+      isRunning &&
+      activeTurnIdsForReplies.has(thread.id)
+    ) {
+      // Optimistic user ids are replaced by the worker UUID on
+      // MESSAGES_SNAPSHOT; if the tool result raced ahead of that binding,
+      // fall back to the latest user message in the transcript.
+      for (let index = messages.length - 1; index >= 0; index -= 1) {
+        if (messages[index]?.role === "user") {
+          userMessageIndex = index;
+          break;
+        }
+      }
     }
-    if (!userMessageId) continue;
+    if (userMessageIndex === undefined) continue;
+    const callIndex = toolCallMessageIndexById.get(group.id);
+    if (callIndex === undefined || callIndex <= userMessageIndex) continue;
+    const userMessageId = turnUserId;
     const reply: CommentThreadMessage = {
       id: replyMessageIdFromResult(group) ?? `reply-${group.id}`,
       author: "agent",
@@ -400,7 +442,8 @@ export function projectTranscript(
       message.id === reply.id ||
       (message.author === "agent" &&
         message.text === reply.text &&
-        message.userMessageId === reply.userMessageId);
+        (message.userMessageId === reply.userMessageId ||
+          message.userMessageId === undefined));
     if (thread.messages.some(matchesExisting)) continue;
     const live = liveRepliesByThreadId.get(thread.id) ?? [];
     if (live.some(matchesExisting)) continue;
@@ -417,38 +460,19 @@ export function projectTranscript(
     });
   }
 
-  const activeTurnIds = new Set(activeTurnThreadIds ?? []);
-  const deriveThreadStatus = (thread: CommentThread): CommentThreadStatus => {
-    if (thread.resolved) return "resolved";
-    if (isRunning && activeTurnIds.has(thread.id)) {
-      let lastUserMessageId: string | undefined;
-      for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
-        const message = thread.messages[index];
-        if (message?.author === "user") {
-          lastUserMessageId = message.userMessageId;
-          break;
-        }
-      }
-      const alreadyReplied = lastUserMessageId
-        ? thread.messages.some(
-            (message) =>
-              message.author === "agent" &&
-              message.userMessageId === lastUserMessageId,
-          )
-        : thread.messages.some((message) => message.author === "agent");
-      if (!alreadyReplied) return "replying";
-    }
-    const lastMessage = thread.messages[thread.messages.length - 1];
-    if (lastMessage?.author === "user") return "no_reply";
-    return "answered";
+  const effectiveActiveTurnThreadIds =
+    activeTurnThreadIds ?? EMPTY_STRING_ARRAY;
+  const statusContext = {
+    isRunning,
+    activeTurnThreadIds: effectiveActiveTurnThreadIds,
   };
-
   const statusById = new Map<string, CommentThreadStatus>();
   for (const thread of effectiveCommentThreads) {
-    statusById.set(thread.id, deriveThreadStatus(thread));
+    statusById.set(thread.id, deriveCommentThreadStatus(thread, statusContext));
   }
   const commentThreadStatus = (thread: CommentThread): CommentThreadStatus =>
-    statusById.get(thread.id) ?? deriveThreadStatus(thread);
+    statusById.get(thread.id) ??
+    deriveCommentThreadStatus(thread, statusContext);
 
   const cardLists = new Map<string, CommentThreadCard[]>();
   for (const thread of effectiveCommentThreads) {
@@ -483,6 +507,7 @@ export function projectTranscript(
     blocks,
     turnFilesByBlockId,
     commentThreads: effectiveCommentThreads,
+    activeTurnThreadIds: effectiveActiveTurnThreadIds,
     commentThreadStatus,
     commentCardsByUserMessageId,
   };

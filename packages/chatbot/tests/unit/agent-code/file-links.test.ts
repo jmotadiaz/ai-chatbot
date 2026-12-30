@@ -40,8 +40,14 @@ describe("view hrefs", () => {
     );
   });
 
-  it("builds file-view deep links", () => {
+  it("builds file-view deep links with an optional anchor line", () => {
     expect(fileViewHref("p", "s1", "src/a.ts")).toBe(
+      "/agent/code/p/s1/files?scope=tree&file=src%2Fa.ts",
+    );
+    expect(fileViewHref("p", "s1", "src/a.ts", 42)).toBe(
+      "/agent/code/p/s1/files?scope=tree&file=src%2Fa.ts&line=42",
+    );
+    expect(fileViewHref("p", "s1", "src/a.ts", 0)).toBe(
       "/agent/code/p/s1/files?scope=tree&file=src%2Fa.ts",
     );
   });
@@ -175,6 +181,38 @@ describe("parseFileBrowserLocation", () => {
     });
   });
 
+  it("parses an optional positive integer line for an open file", () => {
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        file: "src/a.ts",
+        line: "42",
+      }),
+    ).toEqual({
+      scope: "tree",
+      dir: "src",
+      file: "src/a.ts",
+      line: 42,
+    });
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        file: "src/a.ts",
+        line: "0",
+      }),
+    ).toEqual({ scope: "tree", dir: "src", file: "src/a.ts" });
+    expect(
+      parseFileBrowserLocation({
+        scope: "tree",
+        file: "src/a.ts",
+        line: "1.5",
+      }),
+    ).toEqual({ scope: "tree", dir: "src", file: "src/a.ts" });
+    expect(
+      parseFileBrowserLocation({ scope: "tree", line: "42" }),
+    ).toEqual({ scope: "tree", dir: "", file: null });
+  });
+
   it("ignores dir in uncommitted scope", () => {
     expect(
       parseFileBrowserLocation({
@@ -266,6 +304,7 @@ describe("canonical File Browser URLs", () => {
       { scope: "tree" as const, dir: "", file: null },
       { scope: "tree" as const, dir: "src/lib", file: null },
       { scope: "tree" as const, dir: "src/lib", file: "src/lib/a.ts" },
+      { scope: "tree" as const, dir: "src", file: "src/a.ts", line: 12 },
     ];
     for (const location of locations) {
       const href = fileBrowserLocationHref("p", "s1", location);

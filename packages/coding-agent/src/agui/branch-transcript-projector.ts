@@ -268,6 +268,7 @@ function projectMessageInto(
         : typeof msg.content === "string"
           ? msg.content
           : "",
+      ...(msg.isError === true ? { isError: true } : {}),
     });
   }
   // All other message roles (including Pi 1.10+ `role: "system"`,

@@ -17,6 +17,10 @@ import {
 } from "@/lib/features/code/transcript-projector";
 import { useAgentConversationScroll } from "@/lib/features/code/hooks/use-agent-conversation-scroll";
 import {
+  findAssistantMessageElement,
+  scrollToAndHighlightElement,
+} from "@/lib/features/code/assistant-message-scroll";
+import {
   ConversationBody,
   ConversationContainer,
 } from "@/components/chat/conversation-container";
@@ -69,22 +73,6 @@ export interface AgentConversationProps {
   ) => Promise<boolean>;
   /** Ticket 06 hook; defaults to scrolling/highlighting the response block. */
   onShowInResponse?: (anchor: CommentAnchor, threadId?: string) => void;
-}
-
-function findAssistantMessageElement(messageId: string): HTMLElement | null {
-  if (typeof document === "undefined") return null;
-  return (
-    Array.from(
-      document.querySelectorAll<HTMLElement>('[data-role="assistant"]'),
-    ).find((element) => element.getAttribute("data-message-id") === messageId) ??
-    null
-  );
-}
-
-function flashElement(element: HTMLElement): void {
-  element.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  element.setAttribute("data-highlighted", "true");
-  window.setTimeout(() => element.removeAttribute("data-highlighted"), 1600);
 }
 
 /**
@@ -257,7 +245,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
         resolvedThreadId = match?.id;
       }
       const messageElement = findAssistantMessageElement(anchor.messageId);
-      if (messageElement) flashElement(messageElement);
+      if (messageElement) scrollToAndHighlightElement(messageElement);
       if (enableCommentThreads && resolvedThreadId) {
         setResponseThreadExpanded(resolvedThreadId, true);
       }
@@ -291,7 +279,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
         ) ?? null;
     }
     if (!target) target = findAssistantMessageElement(anchor.messageId);
-    if (target) flashElement(target);
+    if (target) scrollToAndHighlightElement(target);
   }, [pendingResponseReveal]);
   const showLatestThreadCard = React.useCallback(
     (threadId: string) => {
@@ -307,9 +295,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
         document.querySelectorAll<HTMLElement>("[data-card-key]"),
       ).find((element) => element.dataset.cardKey === cardKey);
       if (!target) return;
-      target.scrollIntoView?.({ behavior: "smooth", block: "center" });
-      target.setAttribute("data-highlighted", "true");
-      window.setTimeout(() => target.removeAttribute("data-highlighted"), 1600);
+      scrollToAndHighlightElement(target);
     },
     [latestCardUserMessageIdByThreadId],
   );
@@ -395,9 +381,9 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                           ? expandedResponseThreadIds
                           : undefined
                       }
-                      commentThreadStatus={
+                      activeTurnThreadIds={
                         enableCommentThreads && block.kind === "response"
-                          ? projection.commentThreadStatus
+                          ? (projection.activeTurnThreadIds ?? [])
                           : undefined
                       }
                       isRunning={

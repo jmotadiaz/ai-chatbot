@@ -107,7 +107,11 @@ function sortMessages(messages: CommentThread["messages"]): CommentThread["messa
 /**
  * Idempotent merge for `coding_agent_comment_threads_turn_started`: replaying
  * the same (or an older) event must never duplicate messages, drop newer live
- * replies already present in the snapshot, or regress a resolved thread.
+ * replies already present in the snapshot, or regress a newer resolution.
+ *
+ * A turn event that introduces new user messages is authoritative for that
+ * Turn's reopen (`resolved: false`). A replayed older event with only messages
+ * already known keeps the local resolution flag.
  */
 function mergeCommentThreads(
   existing: readonly CommentThread[],
@@ -127,29 +131,19 @@ function mergeCommentThreads(
       continue;
     }
     const prev = next[existingIndex]!;
-    const incomingIds = new Set(incomingThread.messages.map((m) => m.id));
-    const existingIds = new Set(prev.messages.map((m) => m.id));
-    let missingIncoming = false;
-    for (const message of incomingThread.messages) {
-      if (!existingIds.has(message.id)) {
-        missingIncoming = true;
-        break;
-      }
-    }
-    const messages = missingIncoming
+    const prevMessageIds = new Set(prev.messages.map((m) => m.id));
+    const hasNewMessages = incomingThread.messages.some(
+      (message) => !prevMessageIds.has(message.id),
+    );
+    const messages = hasNewMessages
       ? sortMessages([
           ...prev.messages,
-          ...incomingThread.messages.filter((m) => !existingIds.has(m.id)),
+          ...incomingThread.messages.filter((m) => !prevMessageIds.has(m.id)),
         ])
       : prev.messages;
-    // Keep local resolution when the existing thread already has evidence the
-    // replayed payload lacks (resolved, an agent reply, or messages not in the
-    // incoming copy); otherwise accept the incoming flag.
-    const hasEvidence =
-      prev.resolved ||
-      prev.messages.some((message) => message.author === "agent") ||
-      prev.messages.some((message) => !incomingIds.has(message.id));
-    const resolved = hasEvidence ? prev.resolved : incomingThread.resolved;
+    const resolved = hasNewMessages
+      ? incomingThread.resolved
+      : prev.resolved;
     if (messages !== prev.messages || resolved !== prev.resolved) {
       next[existingIndex] = {
         ...prev,
@@ -162,6 +156,63 @@ function mergeCommentThreads(
     }
   }
   return changed ? next : existing;
+}
+
+/**
+ * Derive each thread's owning Turn user message id from its latest user
+ * message. Used for snapshot hydration and as the fallback when a live event
+ * has not populated the map yet.
+ */
+export function deriveCommentTurnUserMessageIdByThreadId(
+  threads: readonly CommentThread[],
+): Readonly<Record<string, string>> {
+  const map: Record<string, string> = {};
+  for (const thread of threads) {
+    for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
+      const message = thread.messages[index];
+      if (message?.author === "user" && message.userMessageId) {
+        map[thread.id] = message.userMessageId;
+        break;
+      }
+    }
+  }
+  return map;
+}
+
+/** Tool call ids whose projected `tool` message carries `isError: true`. */
+export function toolErrorsFromMessages(
+  messages: readonly Message[],
+): ReadonlyMap<string, true> {
+  const errors = new Map<string, true>();
+  for (const message of messages) {
+    if (message.role !== "tool") continue;
+    if ((message as Message & { isError?: unknown }).isError !== true) continue;
+    const toolCallId = (message as Message & { toolCallId?: unknown }).toolCallId;
+    if (typeof toolCallId === "string" && toolCallId.length > 0) {
+      errors.set(toolCallId, true);
+    }
+  }
+  return errors;
+}
+
+/** Union existing tool errors with those marked on snapshot tool messages. */
+export function mergeToolErrorsFromMessages(
+  existing: ReadonlyMap<string, true>,
+  messages: readonly Message[],
+): ReadonlyMap<string, true> {
+  const fromMessages = toolErrorsFromMessages(messages);
+  if (fromMessages.size === 0) return existing;
+  let changed = false;
+  for (const id of fromMessages.keys()) {
+    if (!existing.has(id)) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return existing;
+  const merged = new Map(existing);
+  for (const id of fromMessages.keys()) merged.set(id, true);
+  return merged;
 }
 
 export interface CommentThreadsTurnStarted {
@@ -243,12 +294,28 @@ export function reduceAgentEvent(
   // --- Comment threads turn started (CUSTOM, idempotent on replay) ---
   const turnStarted = commentThreadsTurnStartedFromEvent(event);
   if (turnStarted) {
+    const activeTurnThreadIds = uniqueStrings(turnStarted.activeTurnThreadIds);
+    const turnMap = {
+      ...snapshot.commentTurnUserMessageIdByThreadId,
+    };
+    if (turnStarted.userMessageId) {
+      const activeIds = new Set(activeTurnThreadIds);
+      for (const thread of turnStarted.threads) {
+        if (activeIds.has(thread.id)) {
+          turnMap[thread.id] = turnStarted.userMessageId;
+        }
+      }
+      for (const threadId of activeTurnThreadIds) {
+        turnMap[threadId] = turnStarted.userMessageId;
+      }
+    }
     patchSnapshot({
       commentThreads: mergeCommentThreads(
         snapshot.commentThreads,
         turnStarted.threads,
       ),
-      activeTurnThreadIds: uniqueStrings(turnStarted.activeTurnThreadIds),
+      activeTurnThreadIds,
+      commentTurnUserMessageIdByThreadId: turnMap,
     });
     forceSync = true;
   }
@@ -275,7 +342,8 @@ export function reduceAgentEvent(
     patchSnapshot({
       isRunning: true,
       error: null,
-      toolErrors: new Map<string, true>(),
+      // toolCallIds are unique across Turns: keep accumulated errors so a
+      // rejected call from an earlier Turn never resurrects as a valid reply.
       toolTimings: new Map(),
     });
     forceSync = true;
@@ -334,6 +402,7 @@ export function reduceAgentEvent(
       messages: [...messages],
       renderKeyByMessageId,
       turnFiles: pruneTurnFilesMap(snapshot.turnFiles, survivingIds),
+      toolErrors: mergeToolErrorsFromMessages(snapshot.toolErrors, messages),
       error: null,
     });
     forceSync = true;
@@ -346,6 +415,20 @@ export function reduceAgentEvent(
   }
 
   // --- Tool timings and errors ---
+  if (event.type === EventType.TOOL_CALL_RESULT) {
+    const result = event as {
+      isError?: boolean;
+      rawEvent?: { isError?: boolean };
+    };
+    const id = (event as { toolCallId?: string }).toolCallId;
+    if (id && (result.isError === true || result.rawEvent?.isError === true)) {
+      const errors = new Map(snapshot.toolErrors);
+      if (!errors.has(id)) {
+        errors.set(id, true);
+        patchSnapshot({ toolErrors: errors });
+      }
+    }
+  }
   if (
     event.type === EventType.STEP_STARTED ||
     event.type === EventType.STEP_FINISHED

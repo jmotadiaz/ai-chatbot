@@ -4,10 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { Check, ChevronRight, MessageSquare, RotateCcw } from "lucide-react";
 import type { CommentAnchor, CommentThread } from "coding-agent/protocol";
+import { ThreadStatusBadge } from "./thread-status-badge";
 import type {
   CommentThreadCard,
   CommentThreadStatus,
 } from "@/lib/features/code/transcript-projector";
+import { scrollToAssistantMessage } from "@/lib/features/code/assistant-message-scroll";
 import { Response } from "@/components/chat/response";
 import { Button } from "@/components/ui/button";
 import { fileViewHref } from "@/lib/features/code/file-browser/file-links";
@@ -36,19 +38,6 @@ function anchorRowLabel(anchor: CommentAnchor): string {
   return `Response ${anchorLines(anchor)}`;
 }
 
-function statusLabel(status: CommentThreadStatus): string | null {
-  switch (status) {
-    case "replying":
-      return "Replying…";
-    case "no_reply":
-      return "No reply";
-    case "resolved":
-      return "Resolved";
-    default:
-      return null;
-  }
-}
-
 function latestSummaryText(card: CommentThreadCard): string {
   const exchange = card.exchange;
   for (let index = exchange.length - 1; index >= 0; index -= 1) {
@@ -58,45 +47,6 @@ function latestSummaryText(card: CommentThreadCard): string {
     }
   }
   return "";
-}
-
-function scrollToResponseMessage(messageId: string): void {
-  if (typeof document === "undefined") return;
-  const target = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-role="assistant"]'),
-  ).find((element) => element.getAttribute("data-message-id") === messageId);
-  if (!target) return;
-  target.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  target.setAttribute("data-highlighted", "true");
-  window.setTimeout(() => target.removeAttribute("data-highlighted"), 1600);
-}
-
-function ThreadStatusBadge({
-  status,
-}: {
-  status: CommentThreadStatus;
-}) {
-  const label = statusLabel(status);
-  if (!label) return null;
-  const tone =
-    status === "no_reply"
-      ? "border-amber-500/40 text-amber-700 dark:text-amber-300"
-      : status === "replying"
-        ? "border-blue-500/40 text-blue-700 dark:text-blue-300"
-        : "border-border text-muted-foreground";
-  return (
-    <span
-      data-testid="thread-status"
-      data-status={status}
-      role={status === "replying" ? "status" : undefined}
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-xs font-medium",
-        tone,
-      )}
-    >
-      {label}
-    </span>
-  );
 }
 
 export interface CommentThreadCardsProps {
@@ -187,7 +137,7 @@ const CommentThreadCardView: React.FC<{
               {summary}
             </span>
           )}
-          <ThreadStatusBadge status={status} />
+          <ThreadStatusBadge status={status} testId="thread-status" />
           <ChevronRight
             size={14}
             aria-hidden="true"
@@ -205,6 +155,7 @@ const CommentThreadCardView: React.FC<{
                     sessionIds.project,
                     sessionIds.sessionId,
                     anchor.path,
+                    anchor.startLine,
                   )
                 : "#"
             }
@@ -218,7 +169,7 @@ const CommentThreadCardView: React.FC<{
             onClick={() =>
               onShowInResponse
                 ? onShowInResponse(anchor, thread.id)
-                : scrollToResponseMessage(anchor.messageId)
+                : scrollToAssistantMessage(anchor.messageId)
             }
             className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
           >

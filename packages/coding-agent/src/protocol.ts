@@ -211,6 +211,139 @@ export type OutgoingComment =
   | { threadId: string; text: string }
   | { anchor: CommentAnchor; text: string };
 
+/** Structural ceilings shared by the Bridge and the Worker (spec D2). */
+export const MAX_COMMENTS_PER_SEND = 25;
+export const MAX_COMMENT_TEXT_LENGTH = 8_000;
+export const MAX_COMMENT_EXCERPT_LENGTH = 4_000;
+export const MAX_COMMENT_EXCERPT_LINES = 120;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPositiveIntegerLine(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+function validateCommentAnchorStructure(
+  anchor: unknown,
+  index: number,
+): string | null {
+  const prefix = `comments[${index}].anchor`;
+  if (!isPlainRecord(anchor)) {
+    return `${prefix} must be an object`;
+  }
+  if (anchor.kind !== "file" && anchor.kind !== "response") {
+    return `${prefix}.kind must be 'file' or 'response'`;
+  }
+  const startLine = anchor.startLine;
+  const endLine = anchor.endLine;
+  if (
+    !isPositiveIntegerLine(startLine) ||
+    !isPositiveIntegerLine(endLine) ||
+    startLine > endLine
+  ) {
+    return `${prefix} requires integers 1 <= startLine <= endLine`;
+  }
+  const excerpt = anchor.excerpt;
+  if (typeof excerpt !== "string") {
+    return `${prefix}.excerpt must be a string`;
+  }
+  if (excerpt.length > MAX_COMMENT_EXCERPT_LENGTH) {
+    return `${prefix}.excerpt must be at most ${MAX_COMMENT_EXCERPT_LENGTH} characters`;
+  }
+  if (excerpt.split(/\r\n|\r|\n/).length > MAX_COMMENT_EXCERPT_LINES) {
+    return `${prefix}.excerpt must be at most ${MAX_COMMENT_EXCERPT_LINES} lines`;
+  }
+  if (anchor.kind === "file") {
+    if (
+      typeof anchor.path !== "string" ||
+      !isSafeRelativePath(anchor.path)
+    ) {
+      return `${prefix}.path must be a safe project-relative path`;
+    }
+    return null;
+  }
+  if (typeof anchor.messageId !== "string" || anchor.messageId.length === 0) {
+    return `${prefix}.messageId must be a non-empty string`;
+  }
+  return null;
+}
+
+/**
+ * Pure structural validation of one outgoing comment (`OutgoingComment`).
+ *
+ * Shared by the Chatbot Bridge (which rejects malformed requests before any
+ * Worker call) and the Worker (which keeps the branch-dependent checks:
+ * thread existence, duplicate threadIds, response anchors and open overlaps).
+ * Keeping limits and path rules in this isomorphic module prevents drift.
+ */
+export function validateOutgoingCommentStructure(
+  raw: unknown,
+  index = 0,
+): { ok: true } | { ok: false; error: string } {
+  if (!isPlainRecord(raw)) {
+    return { ok: false, error: `comments[${index}] must be an object` };
+  }
+  const text = raw.text;
+  if (typeof text !== "string" || text.trim().length === 0) {
+    return {
+      ok: false,
+      error: `comments[${index}].text must be a non-empty string`,
+    };
+  }
+  if (text.length > MAX_COMMENT_TEXT_LENGTH) {
+    return {
+      ok: false,
+      error: `comments[${index}].text must be at most ${MAX_COMMENT_TEXT_LENGTH} characters`,
+    };
+  }
+  const hasThreadId = raw.threadId !== undefined;
+  const hasAnchor = raw.anchor !== undefined;
+  if (hasThreadId === hasAnchor) {
+    return {
+      ok: false,
+      error: `comments[${index}] must provide either threadId or anchor`,
+    };
+  }
+  if (hasThreadId) {
+    if (typeof raw.threadId !== "string" || raw.threadId.length === 0) {
+      return {
+        ok: false,
+        error: `comments[${index}].threadId must be a non-empty string`,
+      };
+    }
+    return { ok: true };
+  }
+  const anchorError = validateCommentAnchorStructure(raw.anchor, index);
+  return anchorError ? { ok: false, error: anchorError } : { ok: true };
+}
+
+export type OutgoingCommentsValidation =
+  | { ok: true; comments: OutgoingComment[] | undefined }
+  | { ok: false; error: string };
+
+/** Validate the full `comments` array (an absent value means no comments). */
+export function validateOutgoingCommentsStructure(
+  raw: unknown,
+): OutgoingCommentsValidation {
+  if (raw === undefined) return { ok: true, comments: undefined };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "comments must be an array" };
+  }
+  if (raw.length > MAX_COMMENTS_PER_SEND) {
+    return {
+      ok: false,
+      error: `comments must contain at most ${MAX_COMMENTS_PER_SEND} comments`,
+    };
+  }
+  for (let index = 0; index < raw.length; index += 1) {
+    const result = validateOutgoingCommentStructure(raw[index], index);
+    if (!result.ok) return result;
+  }
+  return { ok: true, comments: raw as OutgoingComment[] };
+}
+
 /**
  * One normalized comment input persisted on the initial `user` message of a
  * Turn (`message.commentInputs`). Every new thread and every message id is

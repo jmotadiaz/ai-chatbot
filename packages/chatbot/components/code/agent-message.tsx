@@ -17,6 +17,7 @@ export interface AgentMessageProps {
   responseComments?: readonly ResponsePendingComment[];
   responseThreads?: readonly CommentThread[];
   expandedResponseThreadIds?: ReadonlySet<string>;
+  activeTurnThreadIds?: readonly string[];
   commentThreadStatus?: (thread: CommentThread) => CommentThreadStatus;
   isRunning?: boolean;
   onToggleResponseThread?: (threadId: string) => void;
@@ -45,6 +46,20 @@ function responseThreadsEqual(
   if (previousLength !== nextLength) return false;
   if (previousLength === 0) return true;
   return previous!.every((thread, index) => thread === next![index]);
+}
+
+function stringArraysEqual(
+  previous: readonly string[] | undefined,
+  next: readonly string[] | undefined,
+): boolean {
+  if (previous === next) return true;
+  const previousLength = previous?.length ?? 0;
+  const nextLength = next?.length ?? 0;
+  if (previousLength !== nextLength) return false;
+  for (let index = 0; index < previousLength; index += 1) {
+    if (previous![index] !== next![index]) return false;
+  }
+  return true;
 }
 
 function setsEqual(
@@ -92,6 +107,10 @@ const areEqual = (prevProps: AgentMessageProps, nextProps: AgentMessageProps) =>
     prevProps.commentCount !== nextProps.commentCount ||
     prevProps.onEditUserMessage !== nextProps.onEditUserMessage ||
     prevProps.commentThreadStatus !== nextProps.commentThreadStatus ||
+    !stringArraysEqual(
+      prevProps.activeTurnThreadIds,
+      nextProps.activeTurnThreadIds,
+    ) ||
     prevProps.isRunning !== nextProps.isRunning ||
     prevProps.onToggleResponseThread !== nextProps.onToggleResponseThread ||
     prevProps.onSetResponseThreadExpanded !==
@@ -136,6 +155,7 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
     responseComments,
     responseThreads,
     expandedResponseThreadIds,
+    activeTurnThreadIds,
     commentThreadStatus,
     isRunning,
     onToggleResponseThread,
@@ -184,6 +204,7 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
             responseComments={responseComments}
             responseThreads={responseThreads}
             expandedThreadIds={expandedResponseThreadIds}
+            activeTurnThreadIds={activeTurnThreadIds}
             commentThreadStatus={commentThreadStatus}
             isRunning={isRunning}
             onToggleResponseThread={onToggleResponseThread}

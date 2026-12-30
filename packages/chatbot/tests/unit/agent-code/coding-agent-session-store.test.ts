@@ -604,7 +604,15 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
         excerpt: "x",
       },
       resolved: false,
-      messages: [],
+      messages: [
+        {
+          id: "m1",
+          author: "user" as const,
+          text: "why?",
+          userMessageId: "u1",
+          timestamp: 1,
+        },
+      ],
     };
     const transport = new FakeTransport();
     const seeded = createCodingAgentSessionStore(
@@ -621,8 +629,23 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
     );
     expect(seeded.getSnapshot().commentThreads).toEqual([seededThread]);
     expect(seeded.getSnapshot().activeTurnThreadIds).toEqual(["t1"]);
+    expect(seeded.getSnapshot().commentTurnUserMessageIdByThreadId).toEqual({
+      t1: "u1",
+    });
 
-    const loadedThread = { ...seededThread, id: "t2" };
+    const loadedThread = {
+      ...seededThread,
+      id: "t2",
+      messages: [
+        {
+          id: "m2",
+          author: "user" as const,
+          text: "why?",
+          userMessageId: "u2",
+          timestamp: 1,
+        },
+      ],
+    };
     const { fetchImpl } = makeFetch((url) => {
       if (url === "/api/agent/code/sessions/s/snapshot") {
         return jsonResponse({
@@ -644,6 +667,67 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
       expect(loaded.getSnapshot().commentThreads).toEqual([loadedThread]),
     );
     expect(loaded.getSnapshot().activeTurnThreadIds).toEqual(["t2"]);
+    expect(
+      loaded.getSnapshot().commentTurnUserMessageIdByThreadId,
+    ).toEqual({ t2: "u2" });
+    stop();
+  });
+
+  it("hydrates toolErrors from snapshot tool messages and keeps rejected calls errored across RUN_STARTED", async () => {
+    const rejectedMessages: Message[] = [
+      { id: "u1", role: "user", content: "review" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "tc-rejected",
+            type: "function",
+            function: {
+              name: "reply_to_comment",
+              arguments: JSON.stringify({ threadId: "t1", text: "nope" }),
+            },
+          },
+        ],
+      } as Message,
+      {
+        id: "r1",
+        role: "tool",
+        toolCallId: "tc-rejected",
+        content: "Rejected",
+        isError: true,
+      } as Message,
+    ];
+    const transport = new FakeTransport();
+    const { fetchImpl } = makeFetch((url) => {
+      if (url === "/api/agent/code/sessions/s/snapshot") {
+        return jsonResponse({
+          messages: rejectedMessages,
+          cursor: null,
+          running: false,
+          commentThreads: [],
+          activeTurnThreadIds: [],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    const store = createCodingAgentSessionStore(
+      { project: "p", sessionId: "s", modelId: "m" },
+      { transport, fetch: fetchImpl },
+    );
+    const stop = store.start();
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().isLoading).toBe(false),
+    );
+    expect(store.getSnapshot().toolErrors.get("tc-rejected")).toBe(true);
+
+    transport.emit({
+      type: EventType.RUN_STARTED,
+      threadId: "s",
+      runId: "r2",
+    } as BaseEvent);
+    expect(store.getSnapshot().toolErrors.get("tc-rejected")).toBe(true);
     stop();
   });
 

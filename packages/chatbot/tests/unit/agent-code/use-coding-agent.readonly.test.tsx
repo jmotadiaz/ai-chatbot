@@ -114,6 +114,7 @@ describe("useCodingAgent readonly overload", () => {
         blocks: [],
         turnFilesByBlockId: new Map(),
         commentThreads: [],
+        activeTurnThreadIds: [],
         commentThreadStatus: () => "answered",
         commentCardsByUserMessageId: new Map(),
       },

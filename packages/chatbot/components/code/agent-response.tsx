@@ -16,30 +16,23 @@ import {
   type CommentPopupAlign,
 } from "./file-browser/comment-composer";
 import { usePendingComments } from "./comments/pending-comments-provider";
+import { ThreadStatusBadge } from "./comments/thread-status-badge";
 import type {
   LineRange,
   ResponsePendingComment,
 } from "@/lib/features/code/pending-comments/types";
 import type { CommentThreadStatus } from "@/lib/features/code/transcript-projector";
+import { deriveCommentThreadStatus } from "@/lib/features/code/comment-threads/thread-status";
 import {
   parseMarkdownBlocks,
   type MarkdownBlock,
 } from "@/lib/features/code/markdown-comment-blocks";
 import { Response } from "@/components/chat/response";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils/helpers";
 
 const COMPONENTS = { a: CodingAgentMarkdownAnchor };
 const NO_COMMENTS: readonly ResponsePendingComment[] = [];
 const NO_THREADS: readonly CommentThread[] = [];
-
-function fallbackCommentThreadStatus(
-  thread: CommentThread,
-): CommentThreadStatus {
-  if (thread.resolved) return "resolved";
-  const lastMessage = thread.messages[thread.messages.length - 1];
-  return lastMessage?.author === "user" ? "no_reply" : "answered";
-}
 
 function anchorRangeLabel(thread: CommentThread): string {
   const { startLine, endLine } = thread.anchor;
@@ -47,42 +40,6 @@ function anchorRangeLabel(thread: CommentThread): string {
     ? `Response · L${startLine}`
     : `Response · L${startLine}–${endLine}`;
 }
-
-const InlineThreadStatusBadge: React.FC<{
-  status: CommentThreadStatus;
-  resolved: boolean;
-}> = ({ status, resolved }) => {
-  const label = resolved
-    ? "Resolved"
-    : status === "replying"
-      ? "Replying…"
-      : status === "no_reply"
-        ? "No reply"
-        : status === "resolved"
-          ? "Resolved"
-          : null;
-  if (!label) return null;
-  const effectiveStatus = resolved ? "resolved" : status;
-  const tone =
-    effectiveStatus === "no_reply"
-      ? "border-amber-500/40 text-amber-700 dark:text-amber-300"
-      : effectiveStatus === "replying"
-        ? "border-blue-500/40 text-blue-700 dark:text-blue-300"
-        : "border-border text-muted-foreground";
-  return (
-    <span
-      data-testid="inline-thread-status"
-      data-status={effectiveStatus}
-      role={effectiveStatus === "replying" ? "status" : undefined}
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-xs font-medium",
-        tone,
-      )}
-    >
-      {label}
-    </span>
-  );
-};
 
 interface InlineThreadPanelProps {
   thread: CommentThread;
@@ -145,9 +102,9 @@ const InlineThreadPanel: React.FC<InlineThreadPanelProps> = ({
         <span className="font-mono text-xs text-muted-foreground">
           {anchorRangeLabel(thread)}
         </span>
-        <InlineThreadStatusBadge
-          status={status}
-          resolved={thread.resolved}
+        <ThreadStatusBadge
+          status={thread.resolved ? "resolved" : status}
+          testId="inline-thread-status"
         />
         <Button
           type="button"
@@ -253,6 +210,7 @@ interface CommentableResponseProps {
   responseComments?: readonly ResponsePendingComment[];
   responseThreads?: readonly CommentThread[];
   expandedThreadIds?: ReadonlySet<string>;
+  activeTurnThreadIds?: readonly string[];
   commentThreadStatus?: (thread: CommentThread) => CommentThreadStatus;
   isRunning?: boolean;
   onToggleResponseThread?: (threadId: string) => void;
@@ -274,6 +232,7 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
   responseComments,
   responseThreads,
   expandedThreadIds,
+  activeTurnThreadIds,
   commentThreadStatus,
   isRunning = false,
   onToggleResponseThread,
@@ -515,7 +474,16 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
     }
     return map;
   }, [expandedThreads, markdownBlocks]);
-  const statusOf = commentThreadStatus ?? fallbackCommentThreadStatus;
+  const statusOf = useCallback(
+    (thread: CommentThread): CommentThreadStatus =>
+      commentThreadStatus
+        ? commentThreadStatus(thread)
+        : deriveCommentThreadStatus(thread, {
+            isRunning,
+            activeTurnThreadIds,
+          }),
+    [commentThreadStatus, isRunning, activeTurnThreadIds],
+  );
   const renderBlockFooter = useCallback(
     function renderBlockFooter(block: MarkdownBlock): ReactNode {
       if (panelsByBlockStart.size === 0) return null;
@@ -571,6 +539,7 @@ export interface AgentResponseProps {
   responseComments?: readonly ResponsePendingComment[];
   responseThreads?: readonly CommentThread[];
   expandedThreadIds?: ReadonlySet<string>;
+  activeTurnThreadIds?: readonly string[];
   commentThreadStatus?: (thread: CommentThread) => CommentThreadStatus;
   isRunning?: boolean;
   onToggleResponseThread?: (threadId: string) => void;
@@ -592,6 +561,7 @@ export const AgentResponse: React.FC<AgentResponseProps> = ({
   responseComments,
   responseThreads,
   expandedThreadIds,
+  activeTurnThreadIds,
   commentThreadStatus,
   isRunning,
   onToggleResponseThread,
@@ -607,6 +577,7 @@ export const AgentResponse: React.FC<AgentResponseProps> = ({
         responseComments={responseComments}
         responseThreads={responseThreads}
         expandedThreadIds={expandedThreadIds}
+        activeTurnThreadIds={activeTurnThreadIds}
         commentThreadStatus={commentThreadStatus}
         isRunning={isRunning}
         onToggleResponseThread={onToggleResponseThread}

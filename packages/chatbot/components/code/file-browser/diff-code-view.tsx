@@ -24,6 +24,7 @@ export interface DiffCodeViewProps {
   commentThreads?: readonly CommentThread[];
   isRunning?: boolean;
   activeTurnThreadIds?: readonly string[];
+  focusLine?: number | null;
   onResolveThread?: (threadId: string, resolved: boolean) => void;
   resolveError?: string | null;
   onDismissResolveError?: () => void;
@@ -45,6 +46,7 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
   commentThreads,
   isRunning,
   activeTurnThreadIds,
+  focusLine,
   onResolveThread,
   resolveError,
   onDismissResolveError,
@@ -148,6 +150,7 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
       commentThreads={commentThreads}
       isRunning={isRunning}
       activeTurnThreadIds={activeTurnThreadIds}
+      focusLine={focusLine}
       onResolveThread={onResolveThread}
       resolveError={resolveError}
       onDismissResolveError={onDismissResolveError}

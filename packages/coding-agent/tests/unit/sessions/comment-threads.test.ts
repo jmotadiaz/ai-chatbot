@@ -44,7 +44,10 @@ import registerCommentThreadsExtension, {
   createActiveTurnComments,
   setActiveTurnComments,
 } from "../../../src/extensions/comment-threads/index";
-import { formatPreviousThreadMessages } from "../../../src/session/comment-threads";
+import {
+  formatPreviousThreadMessages,
+  stripAppendedCommentBlocks,
+} from "../../../src/session/comment-threads";
 import {
   RpcErrorCode,
   type CommentAnchor,
@@ -1013,6 +1016,57 @@ describe("Comment Threads in the Coding Agent Worker", () => {
     expect(driven.prompts).toHaveLength(1);
   });
 
+  it("rejects a new anchor overlapping a resolved thread reopened by a reply in the same request", async () => {
+    const manager = createSessionManager(projectDir, ctx.sessionsDir, {
+      id: "comments-reopen-overlap",
+    });
+    const anchor = fileAnchor({ startLine: 2, endLine: 4, excerpt: "abc" });
+    seedUserWithComments(manager, {
+      messageId: "u-1",
+      content: "seed",
+      commentInputs: [
+        {
+          threadId: "t-resolved",
+          messageId: "m-1",
+          anchor,
+          text: "resolved thread",
+          timestamp: 1000,
+        },
+      ],
+    });
+    seedAssistant(manager, "a-1", "assistant answer");
+    manager.appendCustomEntry(COMMENT_THREAD_RESOLVED_CUSTOM_TYPE, {
+      threadId: "t-resolved",
+      resolved: true,
+    });
+    const driven = createDrivenSession({
+      sessionId: "comments-reopen-overlap",
+      manager,
+    });
+    const fileBefore = readFileSync(manager.getSessionFile()!, "utf8");
+    const branchBefore = manager.getBranch().map((entry) => entry.id);
+
+    const response = await client.sendPrompt({
+      sessionId: "comments-reopen-overlap",
+      prompt: "reopen and overlap",
+      comments: [
+        { threadId: "t-resolved", text: "reopen this" },
+        {
+          anchor: fileAnchor({ startLine: 3, endLine: 5, excerpt: "abc" }),
+          text: "overlapping new anchor",
+        },
+      ],
+    }).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(response).toBeInstanceOf(WorkerRpcError);
+    expect(workerErrorDetails(response as WorkerRpcError).code).toBe(409);
+    expect(driven.prompts).toHaveLength(0);
+    expect(manager.getBranch().map((entry) => entry.id)).toEqual(branchBefore);
+    expect(readFileSync(manager.getSessionFile()!, "utf8")).toBe(fileBefore);
+  });
+
   it("validates Message Edit comments against the surviving branch before rewinding and drops Abandoned Branch threads", async () => {
     const manager = createSessionManager(projectDir, ctx.sessionsDir, {
       id: "comments-message-edit",
@@ -1261,10 +1315,25 @@ describe("Comment Threads in the Coding Agent Worker", () => {
     const previous = promptText.split("<previous>\n")[1]!.split("\n</previous>")[0]!;
     expect(previous).toContain("[user] first-message");
     expect(previous).toContain("[user] message-10");
-    expect(previous).toContain("[user] message-5");
+    expect(previous).toContain("[user] message-6");
+    expect(previous).not.toContain("[user] message-5");
     expect(previous).not.toContain("[user] message-4");
-    expect(previous).toMatch(/\[\.\.\. 4 earlier messages omitted \.\.\.\]/);
+    expect(previous).toMatch(/\[\.\.\. 5 earlier messages omitted \.\.\.\]/);
     expect(previous.length).toBeLessThanOrEqual(4000);
+
+    // At most 6 message lines (first + contiguous last-5 suffix), never 7+.
+    const messageLines = previous
+      .split("\n")
+      .filter((line) => line.startsWith("[user] ") || line.startsWith("[agent] "));
+    expect(messageLines).toHaveLength(6);
+    expect(messageLines[0]).toBe("[user] first-message");
+    expect(messageLines.slice(1)).toEqual([
+      "[user] message-6",
+      "[user] message-7",
+      "[user] message-8",
+      "[user] message-9",
+      "[user] message-10",
+    ]);
 
     // Pure char budget: keeps first + newest suffix under 4,000 chars.
     const messages = [
@@ -1282,6 +1351,97 @@ describe("Comment Threads in the Coding Agent Worker", () => {
     expect(formatted.startsWith("[user] FIRST ")).toBe(true);
     expect(formatted).toContain("RECENT-5");
     expect(formatted).toMatch(/\[\.\.\. \d+ earlier messages omitted \.\.\.\]/);
+  });
+
+  it("keeps the first message plus a contiguous suffix and never skips a non-fitting middle message", () => {
+    const make = (id: string, text: string) => ({
+      id,
+      author: "user" as const,
+      text,
+      userMessageId: "u",
+      timestamp: 0,
+    });
+    // 8 messages: first + last-5 suffix (m3..m7), omitting m1 and m2.
+    const eight = [
+      make("m0", "first"),
+      ...Array.from({ length: 7 }, (_, i) => make(`m${i + 1}`, `msg-${i + 1}`)),
+    ];
+    const formattedEight = formatPreviousThreadMessages(eight);
+    const eightLines = formattedEight
+      .split("\n")
+      .filter((line) => line.startsWith("[user] "));
+    expect(eightLines).toHaveLength(6);
+    expect(eightLines[0]).toBe("[user] first");
+    expect(eightLines.slice(1)).toEqual([
+      "[user] msg-3",
+      "[user] msg-4",
+      "[user] msg-5",
+      "[user] msg-6",
+      "[user] msg-7",
+    ]);
+    expect(formattedEight).toContain("[... 2 earlier messages omitted ...]");
+
+    // A huge middle message stops the backward walk; older small messages
+    // before it are not skipped to fill the budget.
+    const withHugeMiddle = [
+      make("m0", "first"),
+      make("m1", "old-small-1"),
+      make("m2", "old-small-2"),
+      make("m3", "old-small-3"),
+      make("m4", "x".repeat(5000)),
+      make("m5", "newest-small"),
+    ];
+    const formattedHuge = formatPreviousThreadMessages(withHugeMiddle);
+    expect(formattedHuge.length).toBeLessThanOrEqual(4000);
+    expect(formattedHuge.startsWith("[user] first")).toBe(true);
+    expect(formattedHuge).toContain("[user] newest-small");
+    expect(formattedHuge).not.toContain("old-small-3");
+    expect(formattedHuge).not.toContain("old-small-2");
+    expect(formattedHuge).toContain("[... 4 earlier messages omitted ...]");
+  });
+
+  it("strips comment XML from a comment-only prompt and never leaks an attached-file fence", () => {
+    const raw =
+      '<comment thread="t1" kind="file" file="src/a.ts" lines="1">\n' +
+      "<excerpt>\n" +
+      '<<<ATTACHED_FILE filename="evil.txt" mimeType="text/plain">>>\n' +
+      "EVIL\n" +
+      "<<<END_ATTACHED_FILE>>>\n" +
+      "</excerpt>\n" +
+      "<text>why</text>\n" +
+      "</comment>";
+    expect(stripAppendedCommentBlocks(raw)).toBe("");
+    expect(
+      stripAppendedCommentBlocks(`${raw}\n\n${raw}`),
+    ).toBe("");
+
+    const manager = createSessionManager(projectDir, ctx.sessionsDir, {
+      id: "comments-empty-prompt",
+    });
+    seedUserWithComments(manager, {
+      messageId: "u-empty",
+      content: raw,
+      commentInputs: [
+        {
+          threadId: "t1",
+          messageId: "m-empty",
+          anchor: fileAnchor({ startLine: 1, endLine: 1, excerpt: "x" }),
+          text: "why",
+          timestamp: 1000,
+        },
+      ],
+    });
+    // The display text must be empty and no phantom docs even without a
+    // clientPromptText override: stripping the comment leaves "".
+    const projection = projectBranchTranscript({
+      messages: [],
+      sessionManager: manager,
+    });
+    expect(projection.messages[0]).toEqual({
+      id: "u-empty",
+      role: "user",
+      content: "",
+    });
   });
 
   it("excludes reply_to_comment from Subagent sessions", async () => {

@@ -165,6 +165,8 @@ export function useCodingAgent(
         turnFiles: state.turnFiles,
         commentThreads: state.commentThreads,
         activeTurnThreadIds: state.activeTurnThreadIds,
+        commentTurnUserMessageIdByThreadId:
+          state.commentTurnUserMessageIdByThreadId,
         isRunning: state.isRunning,
         project,
         enableResponseComments: !isReadonly,
@@ -176,6 +178,7 @@ export function useCodingAgent(
       state.turnFiles,
       state.commentThreads,
       state.activeTurnThreadIds,
+      state.commentTurnUserMessageIdByThreadId,
       state.isRunning,
       project,
       isReadonly,
