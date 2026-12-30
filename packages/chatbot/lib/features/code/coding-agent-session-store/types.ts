@@ -42,6 +42,12 @@ export interface PublicSnapshot {
   pendingQueues: PendingQueues;
   commentThreads: readonly CommentThread[];
   activeTurnThreadIds: readonly string[];
+  /**
+   * Initial user message id of the Turn that owns each thread's latest user
+   * comment. Survives RUN_FINISHED so an old Turn's tool call is never
+   * re-projected into a newer Turn.
+   */
+  commentTurnUserMessageIdByThreadId: Readonly<Record<string, string>>;
 }
 
 /**

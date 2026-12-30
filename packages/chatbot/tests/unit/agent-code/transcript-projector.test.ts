@@ -950,6 +950,116 @@ describe("projectTranscript comment threads (live replies)", () => {
   });
 });
 
+describe("projectTranscript multi-turn live replies and rejected calls", () => {
+  it("never re-projects an earlier Turn's reply into a newer Turn and keeps Replying… / No reply accurate", () => {
+    const multiTurnThread = commentThread({
+      id: "t1",
+      messages: [
+        threadMessage({ id: "m1", text: "first question", userMessageId: "u1" }),
+        threadMessage({
+          id: "m2",
+          author: "agent",
+          text: "Resp 1",
+          userMessageId: "u1",
+          timestamp: 2,
+        }),
+        threadMessage({
+          id: "m3",
+          text: "second question",
+          userMessageId: "u2",
+          timestamp: 3,
+        }),
+      ],
+    });
+    const messages = [
+      userMsg("u1", "/comment"),
+      assistantMsg("a1", "", [replyCall("tc1", "t1", "Resp 1")]),
+      toolMsg("r1", "tc1", "Reply recorded"),
+      userMsg("u2", "/comment"),
+      assistantMsg("a2", "", []),
+    ];
+    const turn2 = project(messages, {
+      commentThreads: [multiTurnThread],
+      activeTurnThreadIds: ["t1"],
+      commentTurnUserMessageIdByThreadId: { t1: "u2" },
+      isRunning: true,
+    });
+
+    // The Turn-1 reply keeps its original u1 association; no duplicate appears
+    // in the Turn-2 exchange.
+    expect(turn2.commentThreads[0]?.messages.map((m) => m.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+    ]);
+    expect(
+      turn2.commentCardsByUserMessageId.get("u2")?.[0]?.exchange.map((m) => m.id),
+    ).toEqual(["m3"]);
+    expect(turn2.commentThreadStatus(multiTurnThread)).toBe("replying");
+
+    // Turn 2 ends without its own reply: the thread stays unanswered.
+    const noReply = project(messages, {
+      commentThreads: [multiTurnThread],
+      activeTurnThreadIds: [],
+      commentTurnUserMessageIdByThreadId: { t1: "u2" },
+      isRunning: false,
+    });
+    expect(noReply.commentThreads[0]?.messages.map((m) => m.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+    ]);
+    expect(noReply.commentThreadStatus(multiTurnThread)).toBe("no_reply");
+
+    // Turn 2's own reply projects under u2.
+    const withReply = project(
+      [
+        ...messages,
+        assistantMsg("a3", "", [replyCall("tc2", "t1", "Resp 2")]),
+        toolMsg("r2", "tc2", "Reply recorded"),
+      ],
+      {
+        commentThreads: [multiTurnThread],
+        activeTurnThreadIds: ["t1"],
+        commentTurnUserMessageIdByThreadId: { t1: "u2" },
+        isRunning: true,
+      },
+    );
+    const reply = withReply.commentThreads[0]?.messages.find(
+      (m) => m.id === "reply-tc2",
+    );
+    expect(reply).toMatchObject({
+      author: "agent",
+      text: "Resp 2",
+      userMessageId: "u2",
+    });
+    expect(withReply.commentThreadStatus(multiTurnThread)).toBe("answered");
+  });
+
+  it("treats a snapshot tool message with isError=true as an errored call and never projects it as a reply", () => {
+    const thread = commentThread();
+    const projection = project([
+      userMsg("u1"),
+      assistantMsg("a1", "", [replyCall("tc1", "t1", "Rejected")]),
+      {
+        id: "r1",
+        role: "tool",
+        toolCallId: "tc1",
+        content: "Comment thread is not part of the active turn.",
+        isError: true,
+      } as Message,
+    ], {
+      commentThreads: [thread],
+      activeTurnThreadIds: ["t1"],
+      isRunning: true,
+    });
+    expect(projection.commentThreads[0]?.messages).toHaveLength(1);
+    const step = onlyCycle(projection).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.status).toBe("error");
+  });
+});
+
 describe("selectAbandonedBranch", () => {
   it("reports nothing abandoned without an edit or a matching user block", () => {
     const projection = project([userMsg("u1"), assistantMsg("a1", "answer")]);

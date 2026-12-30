@@ -403,7 +403,7 @@ describe("Comment Thread cards under user messages", () => {
       const fileCard = cardFor("t-file");
       const link = within(fileCard).getByRole("link", { name: "Open file" });
       expect(link.getAttribute("href")).toBe(
-        "/agent/code/p/s/files?scope=tree&file=src%2Fa.ts",
+        "/agent/code/p/s/files?scope=tree&file=src%2Fa.ts&line=87",
       );
 
       const responseCard = cardFor("t-response");

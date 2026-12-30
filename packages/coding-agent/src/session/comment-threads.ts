@@ -1,22 +1,29 @@
 import {
   ConflictError,
   InvalidParamsError,
+  MAX_COMMENTS_PER_SEND,
+  MAX_COMMENT_EXCERPT_LENGTH,
+  MAX_COMMENT_EXCERPT_LINES,
+  MAX_COMMENT_TEXT_LENGTH,
   SessionNotFoundError,
-  isSafeRelativePath,
+  validateOutgoingCommentsStructure,
   type CommentAnchor,
   type CommentInput,
   type CommentThread,
   type CommentThreadMessage,
+  type OutgoingComment,
 } from "../protocol";
-import type { OutgoingComment } from "../protocol";
+
+export {
+  MAX_COMMENTS_PER_SEND,
+  MAX_COMMENT_EXCERPT_LENGTH,
+  MAX_COMMENT_EXCERPT_LINES,
+  MAX_COMMENT_TEXT_LENGTH,
+};
 
 export const COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE =
   "Cannot resolve a comment thread while the agent is running";
 
-export const MAX_COMMENTS_PER_SEND = 25;
-export const MAX_COMMENT_TEXT_LENGTH = 8_000;
-export const MAX_COMMENT_EXCERPT_LENGTH = 4_000;
-export const MAX_COMMENT_EXCERPT_LINES = 120;
 export const MAX_PREVIOUS_THREAD_MESSAGES = 6;
 export const MAX_PREVIOUS_THREAD_CHARS = 4_000;
 
@@ -117,85 +124,6 @@ export function parseCommentAnchor(raw: unknown): CommentAnchor | undefined {
   return undefined;
 }
 
-function excerptLineCount(excerpt: string): number {
-  return excerpt.split(/\r\n|\r|\n/).length;
-}
-
-function validateExcerpt(raw: unknown): string {
-  if (typeof raw !== "string") {
-    throw new InvalidParamsError("Comment excerpt must be a string");
-  }
-  if (raw.length > MAX_COMMENT_EXCERPT_LENGTH) {
-    throw new InvalidParamsError(
-      `Comment excerpt must be at most ${MAX_COMMENT_EXCERPT_LENGTH} characters`,
-    );
-  }
-  if (excerptLineCount(raw) > MAX_COMMENT_EXCERPT_LINES) {
-    throw new InvalidParamsError(
-      `Comment excerpt must be at most ${MAX_COMMENT_EXCERPT_LINES} lines`,
-    );
-  }
-  return raw;
-}
-
-function validateAnchorForNewThread(
-  raw: unknown,
-  context: CommentPlanningContext,
-): CommentAnchor {
-  if (!isRecord(raw)) {
-    throw new InvalidParamsError("Comment anchor must be an object");
-  }
-  if (raw.kind !== "file" && raw.kind !== "response") {
-    throw new InvalidParamsError("Comment anchor kind must be 'file' or 'response'");
-  }
-  const startLine = raw.startLine;
-  const endLine = raw.endLine;
-  if (
-    !isInteger(startLine) ||
-    !isInteger(endLine) ||
-    startLine < 1 ||
-    startLine > endLine
-  ) {
-    throw new InvalidParamsError(
-      "Comment anchor requires integers 1 <= startLine <= endLine",
-    );
-  }
-  const excerpt = validateExcerpt(raw.excerpt);
-  if (raw.kind === "file") {
-    const path = raw.path;
-    if (typeof path !== "string" || !isSafeRelativePath(path)) {
-      throw new InvalidParamsError(
-        "Comment anchor path must be a safe project-relative path",
-      );
-    }
-    return { kind: "file", path, startLine, endLine, excerpt };
-  }
-  const messageId = raw.messageId;
-  if (typeof messageId !== "string" || messageId.length === 0) {
-    throw new InvalidParamsError(
-      "Response comment anchor requires an assistant messageId",
-    );
-  }
-  if (!context.assistantMessageIds.has(messageId)) {
-    throw new InvalidParamsError(
-      `Comment anchor messageId "${messageId}" is not an assistant message in the active branch`,
-    );
-  }
-  return { kind: "response", messageId, startLine, endLine, excerpt };
-}
-
-function validateCommentText(raw: unknown): string {
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    throw new InvalidParamsError("Comment text must be a non-empty string");
-  }
-  if (raw.length > MAX_COMMENT_TEXT_LENGTH) {
-    throw new InvalidParamsError(
-      `Comment text must be at most ${MAX_COMMENT_TEXT_LENGTH} characters`,
-    );
-  }
-  return raw;
-}
-
 /** Two anchors overlap when they target the same file/response and their line ranges intersect. */
 export function commentAnchorsOverlap(
   a: CommentAnchor,
@@ -246,41 +174,36 @@ export function planComments(
   rawComments: readonly unknown[],
   context: CommentPlanningContext,
 ): PlannedComment[] {
-  if (rawComments.length > MAX_COMMENTS_PER_SEND) {
-    throw new InvalidParamsError(
-      `At most ${MAX_COMMENTS_PER_SEND} comments are allowed per request`,
-    );
+  const validation = validateOutgoingCommentsStructure(rawComments);
+  if (!validation.ok) {
+    throw new InvalidParamsError(validation.error);
   }
+  const comments = validation.comments ?? [];
 
   const planned: PlannedComment[] = [];
   const seenReplyThreadIds = new Set<string>();
   const newThreadAnchors: CommentAnchor[] = [];
+  // Every reply reopens its target thread for the resulting branch state, so
+  // a new anchor in the same request must not overlap any thread that will be
+  // open after applying all replies (order-independent).
+  const repliedThreadIds = new Set<string>();
+  for (const comment of comments) {
+    if ("threadId" in comment) repliedThreadIds.add(comment.threadId);
+  }
 
-  for (const raw of rawComments) {
-    if (!isRecord(raw)) {
-      throw new InvalidParamsError("Comment must be an object");
-    }
-    const text = validateCommentText(raw.text);
-    const hasThreadId = raw.threadId !== undefined;
-    const hasAnchor = raw.anchor !== undefined;
-    if (hasThreadId === hasAnchor) {
-      throw new InvalidParamsError(
-        "Comment must provide either threadId (reply) or anchor (new thread)",
-      );
-    }
-
-    if (hasThreadId) {
-      const threadId = nonEmptyString(raw.threadId);
-      if (!threadId) {
-        throw new InvalidParamsError("Comment threadId must be a non-empty string");
-      }
+  for (const comment of comments) {
+    const text = comment.text;
+    if ("threadId" in comment) {
+      const threadId = comment.threadId;
       if (seenReplyThreadIds.has(threadId)) {
         throw new InvalidParamsError(
           `Duplicate comment threadId "${threadId}" in the same request`,
         );
       }
       seenReplyThreadIds.add(threadId);
-      const thread = context.existingThreads.find((candidate) => candidate.id === threadId);
+      const thread = context.existingThreads.find(
+        (candidate) => candidate.id === threadId,
+      );
       if (!thread) {
         throw new SessionNotFoundError(
           `Comment thread "${threadId}" not found in the active session branch`,
@@ -304,16 +227,31 @@ export function planComments(
       continue;
     }
 
-    const anchor = validateAnchorForNewThread(raw.anchor, context);
+    const rawAnchor = comment.anchor;
+    let anchor: CommentAnchor;
+    if (rawAnchor.kind === "file") {
+      anchor = cloneAnchor(rawAnchor);
+    } else {
+      if (!context.assistantMessageIds.has(rawAnchor.messageId)) {
+        throw new InvalidParamsError(
+          `Comment anchor messageId "${rawAnchor.messageId}" is not an assistant message in the active branch`,
+        );
+      }
+      anchor = cloneAnchor(rawAnchor);
+    }
     for (const thread of context.existingThreads) {
-      if (thread.resolved) continue;
+      if (thread.resolved && !repliedThreadIds.has(thread.id)) continue;
       if (commentAnchorsOverlap(thread.anchor, anchor)) {
         throw new ConflictError(
           "A comment thread is already open on an overlapping range",
         );
       }
     }
-    if (newThreadAnchors.some((existing) => commentAnchorsOverlap(existing, anchor))) {
+    if (
+      newThreadAnchors.some((existing) =>
+        commentAnchorsOverlap(existing, anchor),
+      )
+    ) {
       throw new ConflictError(
         "Two new comments in the same request have overlapping ranges",
       );
@@ -380,49 +318,97 @@ export function formatPreviousThreadMessages(
   messages: readonly CommentThreadMessage[],
 ): string {
   if (messages.length === 0) return "";
-  const lineOf = (message: CommentThreadMessage) =>
-    `[${message.author}] ${escapeCommentContent(message.text)}`;
+  const MAX = MAX_PREVIOUS_THREAD_CHARS;
+  const lineOfIndex = (index: number): string =>
+    `[${messages[index]!.author}] ${escapeCommentContent(messages[index]!.text)}`;
 
-  let firstLine = lineOf(messages[0]!);
-  if (firstLine.length > MAX_PREVIOUS_THREAD_CHARS) {
-    firstLine = `${firstLine.slice(0, MAX_PREVIOUS_THREAD_CHARS - 1)}…`;
+  const clip = (line: string, maxLength: number): string => {
+    if (line.length <= maxLength) return line;
+    if (maxLength <= 0) return "";
+    if (maxLength === 1) return "…";
+    return `${line.slice(0, maxLength - 1)}…`;
+  };
+
+  const markerFor = (omitted: number): string =>
+    omitted > 0 ? `[... ${omitted} earlier messages omitted ...]` : "";
+
+  // ≤6 messages total: the thread's first message plus the contiguous tail.
+  // The tail keeps the last 5 messages when over the window, never 7+.
+  let candidateIndices: number[];
+  if (messages.length <= MAX_PREVIOUS_THREAD_MESSAGES) {
+    candidateIndices = Array.from({ length: messages.length }, (_, i) => i);
+  } else {
+    const tailStart = messages.length - (MAX_PREVIOUS_THREAD_MESSAGES - 1);
+    candidateIndices = [
+      0,
+      ...Array.from(
+        { length: MAX_PREVIOUS_THREAD_MESSAGES - 1 },
+        (_, offset) => tailStart + offset,
+      ),
+    ];
   }
 
-  const recentStart = Math.max(1, messages.length - MAX_PREVIOUS_THREAD_MESSAGES);
-  let used = firstLine.length;
-  const chosenRecent: number[] = [];
-  for (let index = messages.length - 1; index >= recentStart; index -= 1) {
-    const line = lineOf(messages[index]!);
-    if (used + 1 + line.length <= MAX_PREVIOUS_THREAD_CHARS) {
-      chosenRecent.unshift(index);
-      used += 1 + line.length;
+  const tailIndices = candidateIndices.slice(1);
+  const rawFirstLine = lineOfIndex(0);
+  if (tailIndices.length === 0) {
+    return clip(rawFirstLine, MAX);
+  }
+
+  let firstLine = clip(rawFirstLine, MAX);
+  let selectedStart = tailIndices.length; // index into tailIndices
+
+  const totalFor = (start: number): number => {
+    const omitted = tailIndices[start]! - 1;
+    const marker = markerFor(omitted);
+    let total = firstLine.length;
+    if (marker) total += 1 + marker.length;
+    for (let index = start; index < tailIndices.length; index += 1) {
+      total += 1 + lineOfIndex(tailIndices[index]!).length;
+    }
+    return total;
+  };
+
+  // Walk backwards from the newest message; stop at the first one that does
+  // not fit so the suffix stays contiguous (never skip a big middle message).
+  for (let start = tailIndices.length - 1; start >= 0; start -= 1) {
+    if (totalFor(start) <= MAX) {
+      selectedStart = start;
+    } else {
+      break;
     }
   }
 
-  let omitted = messages.length - 1 - chosenRecent.length;
-  let marker = omitted > 0 ? `[... ${omitted} earlier messages omitted ...]` : "";
-  while (
-    chosenRecent.length > 0 &&
-    used + 1 + marker.length > MAX_PREVIOUS_THREAD_CHARS
-  ) {
-    const dropped = chosenRecent.shift()!;
-    used -= 1 + lineOf(messages[dropped]!).length;
-    omitted += 1;
-    marker = `[... ${omitted} earlier messages omitted ...]`;
-  }
-
-  let firstOut = firstLine;
-  if (marker && used + 1 + marker.length > MAX_PREVIOUS_THREAD_CHARS) {
-    const available = MAX_PREVIOUS_THREAD_CHARS - 1 - marker.length;
-    if (available > 1 && firstOut.length > available) {
-      firstOut = `${firstOut.slice(0, available - 1)}…`;
+  if (selectedStart === tailIndices.length) {
+    // Even the newest message alone (with the full first line) exceeds the
+    // budget: keep the newest suffix but truncate oversized text segments.
+    const newestIndex = tailIndices[tailIndices.length - 1]!;
+    const omitted = newestIndex - 1;
+    const marker = markerFor(omitted);
+    const markerCost = marker ? 1 + marker.length : 0;
+    const rawNewest = lineOfIndex(newestIndex);
+    const newestBudget = Math.max(
+      1,
+      Math.min(rawNewest.length, Math.floor(MAX / 2)),
+    );
+    const maxFirstLen = Math.max(1, MAX - markerCost - 1 - 1 - newestBudget);
+    if (firstLine.length > maxFirstLen) {
+      firstLine = clip(firstLine, maxFirstLen);
     }
+    const availableForNewest = MAX - firstLine.length - markerCost - 1;
+    const newestLine = clip(rawNewest, availableForNewest);
+    const lines = [firstLine];
+    if (marker) lines.push(marker);
+    lines.push(newestLine);
+    return lines.join("\n");
   }
 
-  const lines = [firstOut];
+  const startOriginalIndex = tailIndices[selectedStart]!;
+  const omitted = startOriginalIndex - 1;
+  const marker = markerFor(omitted);
+  const lines = [firstLine];
   if (marker) lines.push(marker);
-  for (const index of chosenRecent) {
-    lines.push(lineOf(messages[index]!));
+  for (let index = selectedStart; index < tailIndices.length; index += 1) {
+    lines.push(lineOfIndex(tailIndices[index]!));
   }
   return lines.join("\n");
 }
@@ -472,9 +458,27 @@ export function appendCommentBlocks(
 export function stripAppendedCommentBlocks(rawText: string): string {
   let text = rawText;
   while (text.endsWith("</comment>")) {
-    const markerIndex = text.lastIndexOf("\n\n<comment ");
-    if (markerIndex === -1) break;
-    text = text.slice(0, markerIndex);
+    // Find the opening tag of the trailing block at the start (comment-only
+    // send) or at a line start, skipping any literal `<comment ` in content.
+    let openIndex = -1;
+    let searchEnd = text.length;
+    while (searchEnd > 0) {
+      const candidate = text.lastIndexOf("<comment ", searchEnd - 1);
+      if (candidate === -1) break;
+      if (candidate === 0 || text[candidate - 1] === "\n") {
+        openIndex = candidate;
+        break;
+      }
+      searchEnd = candidate;
+    }
+    if (openIndex === -1) break;
+    let before = text.slice(0, openIndex);
+    if (before === "") return "";
+    // Strip the separator added by `appendCommentBlocks` (or any single
+    // trailing newline left by a previous block).
+    if (before.endsWith("\n\n")) before = before.slice(0, -2);
+    else if (before.endsWith("\n")) before = before.slice(0, -1);
+    text = before;
   }
   return text;
 }
@@ -622,9 +626,9 @@ export function applyCommentResolution(
  * rejecting anything that is not an array when present.
  */
 export function assertOutgoingComments(value: unknown): OutgoingComment[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) {
-    throw new InvalidParamsError("sendPrompt comments must be an array");
+  const validation = validateOutgoingCommentsStructure(value);
+  if (!validation.ok) {
+    throw new InvalidParamsError(validation.error);
   }
-  return value as OutgoingComment[];
+  return validation.comments ?? [];
 }

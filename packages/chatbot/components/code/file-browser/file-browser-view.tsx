@@ -368,6 +368,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
               changedRanges={activeRanges}
               project={project}
               sessionId={sessionId}
+              focusLine={location.line ?? null}
               {...threadViewProps}
             />
           )}

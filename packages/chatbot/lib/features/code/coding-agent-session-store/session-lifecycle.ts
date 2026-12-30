@@ -4,6 +4,10 @@ import {
   pendingQueuesOf,
 } from "../pending-queues";
 import { turnFilesMapFromRecord } from "../turn-files";
+import {
+  deriveCommentTurnUserMessageIdByThreadId,
+  toolErrorsFromMessages,
+} from "./agent-event-reducer";
 import type {
   CodingAgentTransport,
   ControlState,
@@ -228,25 +232,28 @@ export function createSessionLifecycle(
           pendingTerminalCursor: null,
           shouldReconnect: snapshot.running,
         });
+        const commentThreads = snapshot.commentThreads
+          ? [...snapshot.commentThreads]
+          : [];
         applySnapshotPatch({
           messages: [...agent.messages],
           isLoading: false,
           isRunning: snapshot.running,
           status: snapshot.running ? { kind: "thinking" } : { kind: "idle" },
           error: null,
-          toolErrors: new Map(),
+          toolErrors: toolErrorsFromMessages(snapshot.messages),
           toolTimings: new Map(),
           turnFiles: turnFilesMapFromRecord(snapshot.turnFiles),
           // Rehydration (ticket 04): seed the queues from the worker's
           // surviving queues (follow-up or promoted steering); the connect
           // stream's queue-updates sync them from here on.
           pendingQueues: pendingQueuesOf(snapshot.pending),
-          commentThreads: snapshot.commentThreads
-            ? [...snapshot.commentThreads]
-            : [],
+          commentThreads,
           activeTurnThreadIds: snapshot.activeTurnThreadIds
             ? [...snapshot.activeTurnThreadIds]
             : [],
+          commentTurnUserMessageIdByThreadId:
+            deriveCommentTurnUserMessageIdByThreadId(commentThreads),
         });
         if (snapshot.running && snapshot.cursor) {
           // Do not await the full SSE stream here: callers (including the

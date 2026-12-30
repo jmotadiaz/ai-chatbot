@@ -272,6 +272,32 @@ describe("BranchTranscriptProjector", () => {
     expect(projection.turnFiles).toEqual({});
   });
 
+  it("marks projected tool messages with isError only when the persisted toolResult failed", () => {
+    const manager = SessionManager.inMemory("/tmp/branch-projector-is-error");
+    manager.appendMessage(assistant(1000, "done", { messageId: "pk-a1" }));
+    manager.appendMessage({
+      role: "toolResult",
+      toolCallId: "call-ok",
+      content: [{ type: "text", text: "ok" }],
+      timestamp: 1001,
+      messageId: "pk-tool-ok",
+    } as never);
+    manager.appendMessage({
+      role: "toolResult",
+      toolCallId: "call-err",
+      content: [{ type: "text", text: "failed" }],
+      isError: true,
+      timestamp: 1002,
+      messageId: "pk-tool-err",
+    } as never);
+
+    const projection = projectBranchTranscript({ messages: [], sessionManager: manager });
+    const ok = projection.messages.find((m) => m.id === "pk-tool-ok");
+    const err = projection.messages.find((m) => m.id === "pk-tool-err");
+    expect(ok).not.toHaveProperty("isError");
+    expect(err).toMatchObject({ role: "tool", toolCallId: "call-err", isError: true });
+  });
+
   it("countBranchMessages counts only message entries on the active branch", () => {
     const manager = SessionManager.inMemory("/tmp/branch-projector-count");
     manager.appendMessage(user(1000, "q1", { messageId: "u1" }));

@@ -19,6 +19,7 @@ import {
 } from "@/components/code/comments/pending-comments-provider";
 import { CodingAgentSessionIdsProvider } from "@/components/code/session-ids-context";
 import { fileViewHref } from "@/lib/features/code/file-browser/file-links";
+import { pendingCommentsStorageKey } from "@/lib/features/code/pending-comments/types";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -124,6 +125,7 @@ interface RenderFrameOptions {
   threads?: readonly CommentThread[];
   isRunning?: boolean;
   activeTurnThreadIds?: readonly string[];
+  focusLine?: number | null;
   onResolveThread?: (threadId: string, resolved: boolean) => void;
   resolveError?: string | null;
   onDismissResolveError?: () => void;
@@ -144,6 +146,7 @@ function renderFrame(options: RenderFrameOptions) {
           commentThreads={options.threads}
           isRunning={options.isRunning}
           activeTurnThreadIds={options.activeTurnThreadIds}
+          focusLine={options.focusLine}
           onResolveThread={options.onResolveThread}
           resolveError={options.resolveError}
           onDismissResolveError={options.onDismissResolveError}
@@ -476,10 +479,112 @@ describe("CodeViewFrame Comment Threads", () => {
       view.getByRole("button", { name: "Line 4" }),
     );
     expect(line4.getAttribute("data-commented")).toBe("true");
-    fireEvent.doubleClick(line4);
+    expect(line4.getAttribute("data-thread-open")).toBe("true");
+    const marker = view.getByRole("button", {
+      name: "Show comment thread on line 4",
+    });
+    expect(marker.getAttribute("title")).toBe("Show thread");
+    fireEvent.click(marker);
     expect(
       view.getByRole("dialog", { name: "Comment thread on line 4" }),
     ).toBeTruthy();
     expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+    cleanup();
+
+    // A single click on a covered block opens the floating panel too.
+    const blockThread = makeThread({
+      path: "docs/guide.md",
+      startLine: 1,
+      endLine: 1,
+      excerpt: "# Doc",
+    });
+    const blockView = renderFrame({
+      path: "docs/guide.md",
+      load: readyLoad(markdown, "docs/guide.md"),
+      threads: [blockThread],
+    });
+    const blockMarker = await waitFor(() =>
+      blockView.getByRole("button", {
+        name: "Show comment thread on block starting at line 1",
+      }),
+    );
+    expect(blockMarker.getAttribute("title")).toBe("Show thread");
+    fireEvent.click(blockMarker);
+    expect(
+      blockView.getByRole("dialog", { name: "Comment thread on line 1" }),
+    ).toBeTruthy();
+  });
+
+  it("scrolls to focusLine once the file is ready and highlights it", () => {
+    const scrollSpy = vi.fn();
+    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    try {
+      const view = renderFrame({
+        load: readyLoad(CONTENT),
+        focusLine: 3,
+      });
+      expect(scrollSpy).toHaveBeenCalled();
+      const line3 = view.container.querySelector<HTMLElement>(
+        '[data-line-number="3"]',
+      );
+      expect(line3?.getAttribute("data-highlighted")).toBe("true");
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScroll;
+    }
+  });
+
+  it("resets the reply draft when switching between thread panels and prefills saved drafts", async () => {
+    const threadA = makeThread({
+      id: "t-a",
+      startLine: 2,
+      endLine: 2,
+      excerpt: "const b = 2;",
+    });
+    const threadB = makeThread({
+      id: "t-b",
+      startLine: 4,
+      endLine: 4,
+      excerpt: "const d = 4;",
+    });
+    window.localStorage.setItem(
+      pendingCommentsStorageKey("s"),
+      JSON.stringify([
+        {
+          id: "draft-b",
+          kind: "file",
+          file: "src/a.ts",
+          threadId: "t-b",
+          startLine: 4,
+          endLine: 4,
+          lineText: "const d = 4;",
+          text: "saved draft for B",
+          createdAt: 1,
+        },
+      ]),
+    );
+    const view = renderFrame({
+      load: readyLoad(CONTENT),
+      threads: [threadA, threadB],
+    });
+
+    fireEvent.click(
+      view.getByRole("button", { name: "Open comment thread on line 2" }),
+    );
+    let textarea = view.getByPlaceholderText("Reply…") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("");
+    fireEvent.change(textarea, { target: { value: "typed for A" } });
+    expect(textarea.value).toBe("typed for A");
+
+    fireEvent.click(
+      view.getByRole("button", { name: "Open comment thread on line 4" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.getByRole("dialog", { name: "Comment thread on line 4" }),
+      ).toBeTruthy(),
+    );
+    textarea = view.getByPlaceholderText("Reply…") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("saved draft for B");
   });
 });

@@ -115,6 +115,11 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   const { byMessageId, upsert } = usePendingComments();
 
+  const projectionRef = useRef(projection);
+  useEffect(() => {
+    projectionRef.current = projection;
+  });
+
   const editContextRef = useRef({
     isRunning,
     hasPending,
@@ -250,12 +255,12 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
         kind: "response",
         messageId: thread.anchor.messageId,
         turnNumber: responseTurnNumberForMessage(
-          projection,
+          projectionRef.current,
           thread.anchor.messageId,
         ),
       });
     },
-    [upsert, projection],
+    [upsert],
   );
 
   const hasConversation = projection.blocks.length > 0;

@@ -16,6 +16,7 @@ export interface FileCodeViewProps {
   commentThreads?: readonly CommentThread[];
   isRunning?: boolean;
   activeTurnThreadIds?: readonly string[];
+  focusLine?: number | null;
   onResolveThread?: (threadId: string, resolved: boolean) => void;
   resolveError?: string | null;
   onDismissResolveError?: () => void;
@@ -29,6 +30,7 @@ export const FileCodeView: React.FC<FileCodeViewProps> = ({
   commentThreads,
   isRunning,
   activeTurnThreadIds,
+  focusLine,
   onResolveThread,
   resolveError,
   onDismissResolveError,
@@ -98,6 +100,7 @@ export const FileCodeView: React.FC<FileCodeViewProps> = ({
       commentThreads={commentThreads}
       isRunning={isRunning}
       activeTurnThreadIds={activeTurnThreadIds}
+      focusLine={focusLine}
       onResolveThread={onResolveThread}
       resolveError={resolveError}
       onDismissResolveError={onDismissResolveError}

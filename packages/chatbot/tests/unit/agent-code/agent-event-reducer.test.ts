@@ -25,6 +25,7 @@ function snapshot(overrides: Partial<PublicSnapshot> = {}): PublicSnapshot {
     pendingQueues: { steering: [], followUp: [] },
     commentThreads: [],
     activeTurnThreadIds: [],
+    commentTurnUserMessageIdByThreadId: {},
     ...overrides,
   };
 }
@@ -151,7 +152,7 @@ describe("reduceAgentEvent", () => {
     expect(finished.defer).toBe(false);
   });
 
-  it("patches RUN_STARTED with reconnect flag and reset tool state", () => {
+  it("patches RUN_STARTED with reconnect flag, resets timings and preserves accumulated tool errors", () => {
     const initial = snapshot({
       isRunning: false,
       error: "old",
@@ -168,7 +169,9 @@ describe("reduceAgentEvent", () => {
       isRunning: true,
       error: null,
     });
-    expect(result.snapshotPatch?.toolErrors?.size).toBe(0);
+    // toolCallIds are unique across Turns: an earlier Turn's rejected call
+    // must stay errored after the next RUN_STARTED.
+    expect(result.snapshotPatch?.toolErrors).toBeUndefined();
     expect(result.snapshotPatch?.toolTimings?.size).toBe(0);
     expect(result.defer).toBe(false);
   });
@@ -326,6 +329,131 @@ describe("reduceAgentEvent", () => {
     expect(replay.snapshotPatch?.commentThreads?.[0]?.messages).toHaveLength(2);
   });
 
+  it("records tool errors from TOOL_CALL_RESULT and snapshot tool messages", () => {
+    const fromResult = reduceAgentEvent(
+      {
+        type: EventType.TOOL_CALL_RESULT,
+        toolCallId: "t1",
+        content: "rejected",
+        isError: true,
+      } as BaseEvent,
+      snapshot(),
+      control(),
+    );
+    expect(fromResult.snapshotPatch?.toolErrors?.get("t1")).toBe(true);
+
+    const fromSnapshot = reduceAgentEvent(
+      {
+        type: EventType.MESSAGES_SNAPSHOT,
+        messages: [
+          { id: "r1", role: "tool", toolCallId: "t2", content: "no", isError: true },
+        ],
+      } as BaseEvent,
+      snapshot({ toolErrors: new Map([["t1", true]]) }),
+      control(),
+    );
+    expect(fromSnapshot.snapshotPatch?.toolErrors?.get("t1")).toBe(true);
+    expect(fromSnapshot.snapshotPatch?.toolErrors?.get("t2")).toBe(true);
+  });
+
+  it("tracks each thread's owning Turn userMessageId and preserves it across RUN_FINISHED", () => {
+    const turn = reduceAgentEvent(
+      turnStartedEvent({
+        userMessageId: "u2",
+        threads: [
+          thread({
+            messages: [
+              ...thread().messages,
+              {
+                id: "m2",
+                author: "user",
+                text: "follow-up",
+                userMessageId: "u2",
+                timestamp: 3,
+              },
+            ],
+          }),
+          thread({ id: "t-other" }),
+        ],
+        activeTurnThreadIds: ["t1"],
+      }),
+      snapshot(),
+      control(),
+    );
+    expect(turn.snapshotPatch?.commentTurnUserMessageIdByThreadId).toEqual({
+      t1: "u2",
+    });
+
+    const finished = reduceAgentEvent(
+      { type: EventType.RUN_FINISHED } as BaseEvent,
+      snapshot({
+        isRunning: true,
+        commentTurnUserMessageIdByThreadId: { t1: "u2" },
+      }),
+      control(),
+    );
+    expect(
+      finished.snapshotPatch?.commentTurnUserMessageIdByThreadId,
+    ).toBeUndefined();
+  });
+
+  it("reopens a resolved thread when a reply adds a new message and ignores older replayed events", () => {
+    const resolved = [
+      thread({
+        resolved: true,
+        messages: [
+          ...thread().messages,
+          {
+            id: "m2",
+            author: "agent",
+            text: "done",
+            userMessageId: "u1",
+            timestamp: 2,
+          },
+        ],
+      }),
+    ];
+    const reopened = reduceAgentEvent(
+      turnStartedEvent({
+        userMessageId: "u2",
+        threads: [
+          thread({
+            resolved: false,
+            messages: [
+              ...resolved[0]!.messages,
+              {
+                id: "m3",
+                author: "user",
+                text: "reopen please",
+                userMessageId: "u2",
+                timestamp: 3,
+              },
+            ],
+          }),
+        ],
+        activeTurnThreadIds: ["t1"],
+      }),
+      snapshot({ commentThreads: resolved }),
+      control(),
+    );
+    const reopenedThread = reopened.snapshotPatch?.commentThreads?.[0];
+    expect(reopenedThread?.resolved).toBe(false);
+    expect(reopenedThread?.messages.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+
+    // Replaying an older event containing only known messages keeps the newer
+    // local resolution.
+    const replay = reduceAgentEvent(
+      turnStartedEvent({
+        userMessageId: "u1",
+        threads: [thread({ resolved: false })],
+        activeTurnThreadIds: ["t1"],
+      }),
+      snapshot({ commentThreads: [thread({ resolved: true })] }),
+      control(),
+    );
+    expect(replay.snapshotPatch?.commentThreads?.[0]?.resolved).toBe(true);
+  });
+
   it("does not regress resolved threads on replayed turn-started events", () => {
     const resolved = [thread({ resolved: true })];
     const replayed = reduceAgentEvent(
@@ -341,8 +469,22 @@ describe("reduceAgentEvent", () => {
 
     const newlyResolved = reduceAgentEvent(
       turnStartedEvent({
-        userMessageId: "u1",
-        threads: [thread({ resolved: true })],
+        userMessageId: "u2",
+        threads: [
+          thread({
+            resolved: true,
+            messages: [
+              ...thread().messages,
+              {
+                id: "m-new",
+                author: "user",
+                text: "resolved on a newer turn",
+                userMessageId: "u2",
+                timestamp: 3,
+              },
+            ],
+          }),
+        ],
         activeTurnThreadIds: ["t1"],
       }),
       snapshot({ commentThreads: [thread({ resolved: false })] }),

@@ -242,6 +242,10 @@ export class PiToAguiTranslator {
               toolCallId,
               role: "tool",
               content,
+              ...((event.message as { isError?: boolean } | undefined)?.isError ===
+              true
+                ? { isError: true }
+                : {}),
               timestamp: this.now(),
             });
           }
@@ -481,6 +485,7 @@ export class PiToAguiTranslator {
             toolCallId: finalId,
             role: "tool",
             content,
+            ...(event.isError ? { isError: true } : {}),
             timestamp: this.now(),
           });
         } else {

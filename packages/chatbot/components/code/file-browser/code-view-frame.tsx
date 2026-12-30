@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -77,6 +77,8 @@ export interface CodeViewFrameProps {
   /** Whether a Turn is currently running (disables Resolve/Reopen). */
   isRunning?: boolean;
   activeTurnThreadIds?: readonly string[];
+  /** Optional 1-indexed line to scroll to once the file is ready. */
+  focusLine?: number | null;
   onResolveThread?: (threadId: string, resolved: boolean) => void;
   resolveError?: string | null;
   onDismissResolveError?: () => void;
@@ -117,6 +119,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   commentThreads = NO_THREADS,
   isRunning = false,
   activeTurnThreadIds = NO_TURN_THREAD_IDS,
+  focusLine = null,
   onResolveThread,
   resolveError = null,
   onDismissResolveError,
@@ -143,6 +146,32 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
     null,
   );
   const codeContainerRef = useRef<HTMLDivElement>(null);
+  const focusedLineRef = useRef<string | null>(null);
+
+  // Deep link from a chat card's "Open file": scroll to the anchored line once
+  // the file resolves, exactly once per path/line (URL stays source of truth).
+  useEffect(() => {
+    if (load.status !== "ready") return;
+    if (focusLine === null || !Number.isInteger(focusLine) || focusLine < 1) {
+      return;
+    }
+    const key = `${path}:${focusLine}`;
+    if (focusedLineRef.current === key) return;
+    const container = codeContainerRef.current;
+    if (!container) return;
+    const lineEl = container.querySelector<HTMLElement>(
+      `[data-line-number="${focusLine}"]`,
+    );
+    if (!lineEl) return;
+    focusedLineRef.current = key;
+    lineEl.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    lineEl.setAttribute("data-highlighted", "true");
+    const timeout = window.setTimeout(
+      () => lineEl.removeAttribute("data-highlighted"),
+      1600,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [focusLine, load, path, viewMode]);
 
   const scrollToRange = (index: number) => {
     const container = codeContainerRef.current;
@@ -281,6 +310,24 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
   const selectedLine =
     selectedComposerLine ??
     (selectedThreadRecord ? selectedThreadStartLine : null);
+  const previewExpandedThreadLines = useMemo(() => {
+    const set = new Set<number>();
+    if (
+      !selectedThreadRecord ||
+      selectedThreadStartLine === null ||
+      selectedThreadEndLine === null
+    ) {
+      return set;
+    }
+    for (
+      let line = selectedThreadStartLine;
+      line <= selectedThreadEndLine;
+      line += 1
+    ) {
+      set.add(line);
+    }
+    return set;
+  }, [selectedThreadRecord, selectedThreadStartLine, selectedThreadEndLine]);
 
   // Seeds the Markdown preview's code blocks with the tokens the raw view
   // already computed, so they render immediately while the preview
@@ -581,6 +628,8 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
                   commentedStartLines={commentedStartLines}
                   selectedLine={selectedLine}
                   onSelectRange={handleSelectRange}
+                  openThreadLines={threadedLines}
+                  expandedThreadLines={previewExpandedThreadLines}
                   showCodeLineNumbers
                   noteLinkBasePath={path}
                   tokensByLine={tokensByLine}
@@ -632,6 +681,7 @@ export const CodeViewFrame: React.FC<CodeViewFrameProps> = ({
       {renderCommentComposer()}
       {selectedThreadRecord && selectedThreadStartLine !== null && (
         <CommentThreadPanel
+          key={selectedThreadRecord.id}
           thread={selectedThreadRecord}
           anchorEl={threadAnchorEl}
           anchorStartLine={selectedThreadStartLine}
