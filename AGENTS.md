@@ -171,10 +171,11 @@ HTTP worker wrapping `@earendil-works/pi-coding-agent`. It manages coding sessio
 translates Pi events into AG-UI events and exposes `/rpc` to the chatbot. First-party
 extensions are implemented under `packages/coding-agent/src/extensions/` (the
 `extensions/` files are compatibility entrypoints for the five workspace-capturing
-extensions) and are registered as named in-process `extensionFactories` — five capturing
-the workspace at boot plus `<inline:message-identity>` registered unconditionally in
-`makeCreateRuntime` (ADR 0019); external Pi packages keep `additionalExtensionPaths`
-(jiti is deliberate for them). See `packages/coding-agent/AGENTS.md`.
+extensions) and are registered as named in-process `extensionFactories` — six first-party
+factories built at boot (five workspace-capturing plus `comment-threads`) plus
+`<inline:message-identity>` registered unconditionally in `makeCreateRuntime` (ADR 0019);
+external Pi packages keep `additionalExtensionPaths` (jiti is deliberate for them). See
+`packages/coding-agent/AGENTS.md`.
 
 One boot-time `CodingAgentWorkspace` owns the worker's state (ADR 0017): the frozen
 resolved config, the Gateway catalog (hot reload on every models read), the shared

@@ -22,7 +22,13 @@
  *    never sees another's state.
  */
 
-import { emptyPendingQueues, RpcErrorCode } from "coding-agent/protocol";
+import { CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT } from "coding-agent/agui/event";
+import {
+  emptyPendingQueues,
+  RpcErrorCode,
+  type CommentThread,
+  type OutgoingComment,
+} from "coding-agent/protocol";
 import {
   loggedFrames,
   rpcErrorReply,
@@ -69,14 +75,37 @@ export const MESSAGE_EDIT_REJECTED = "Cannot edit a message while the agent is r
 /** The worker's own stale-cursor refusal, verbatim (ADR 0007/0016). */
 export const CURSOR_EPOCH_MISMATCH = "Cursor epoch mismatch";
 
+/** Prefix of the agent reply written into each commented thread. */
+export const COMMENT_REPLY_PREFIX = "Reply about: ";
+
+/** Final chat summary of a comment turn (kept brief, spec D4). */
+export const COMMENT_SUMMARY_TEXT = "I replied to your comments in their threads.";
+
+/**
+ * Holds the agent reply back so the UI's `Replying…` status is observable,
+ * exactly like a real model thinking between the tool call and its result.
+ */
+export const COMMENT_REPLY_DELAY_MS = 1200;
+
+const COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE =
+  "Cannot resolve a comment thread while the agent is running";
+
 // ---------------------------------------------------------------------------
 // Per-session state
 // ---------------------------------------------------------------------------
 
+interface SnapshotToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
 interface SnapshotMessage {
   id: string;
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "tool";
   content: string;
+  toolCalls?: SnapshotToolCall[];
+  toolCallId?: string;
 }
 
 interface SessionState {
@@ -96,6 +125,10 @@ interface SessionState {
   turns: number;
   /** Restarts simulated for this session; the epoch names the incarnation. */
   restarts: number;
+  /** Active-branch Comment Threads projected for `getSessionSnapshot`. */
+  commentThreads: CommentThread[];
+  /** Monotonic logical clock for thread message timestamps. */
+  clock: number;
 }
 
 const sessions = new Map<string, SessionState>();
@@ -113,9 +146,20 @@ function stateOf(sessionId: string): SessionState {
     messages: [],
     turns: 0,
     restarts: 0,
+    commentThreads: [],
+    clock: 1_700_000_000_000,
   };
   sessions.set(sessionId, created);
   return created;
+}
+
+function nextTimestamp(state: SessionState): number {
+  state.clock += 1;
+  return state.clock;
+}
+
+function cloneThreads(threads: readonly CommentThread[]): CommentThread[] {
+  return threads.map((thread) => structuredClone(thread));
 }
 
 function paramsOf(params: unknown): Record<string, unknown> {
@@ -130,6 +174,166 @@ function sessionIdOf(params: unknown): string {
 function promptOf(params: unknown): string {
   const prompt = paramsOf(params).prompt;
   return typeof prompt === "string" ? prompt : "";
+}
+
+function outgoingCommentsOf(params: unknown): OutgoingComment[] {
+  const comments = paramsOf(params).comments;
+  return Array.isArray(comments) ? (comments as OutgoingComment[]) : [];
+}
+
+/**
+ * One Turn carrying structured comments (spec D2/D4/D5): echoes the user
+ * message in `MESSAGES_SNAPSHOT`, emits the single new `CUSTOM` event, then one
+ * `reply_to_comment` tool call per touched thread and a brief final summary.
+ * Persists the projected threads and messages so reloads answered by
+ * `getSessionSnapshot` agree with the live stream.
+ */
+function commentTurnEvents(
+  state: SessionState,
+  sessionId: string,
+  prompt: string,
+  comments: readonly OutgoingComment[],
+  runId: string,
+  turn: number,
+): Array<{ type: string; [key: string]: unknown }> {
+  const userMessageId = `user-${turn}`;
+  const touched: Array<{ thread: CommentThread; text: string }> = [];
+  const touchedIds: string[] = [];
+
+  comments.forEach((comment, index) => {
+    if ("anchor" in comment) {
+      const threadId = `ct-${userMessageId}-${index}`;
+      const thread: CommentThread = {
+        id: threadId,
+        anchor: structuredClone(comment.anchor),
+        resolved: false,
+        messages: [
+          {
+            id: `cm-${threadId}-0`,
+            author: "user",
+            text: comment.text,
+            userMessageId,
+            timestamp: nextTimestamp(state),
+          },
+        ],
+      };
+      state.commentThreads.push(thread);
+      touched.push({ thread, text: comment.text });
+      touchedIds.push(thread.id);
+      return;
+    }
+    const thread = state.commentThreads.find(
+      (candidate) => candidate.id === comment.threadId,
+    );
+    if (!thread) return;
+    thread.resolved = false;
+    thread.messages.push({
+      id: `cm-${thread.id}-${thread.messages.length}`,
+      author: "user",
+      text: comment.text,
+      userMessageId,
+      timestamp: nextTimestamp(state),
+    });
+    touched.push({ thread, text: comment.text });
+    touchedIds.push(thread.id);
+  });
+
+  const activeTurnThreadIds = Array.from(new Set(touchedIds));
+  const threadsAtStart = cloneThreads(state.commentThreads);
+  state.messages.push({ id: userMessageId, role: "user", content: prompt });
+  const snapshotMessages = structuredClone(state.messages);
+
+  const events: Array<{ type: string; [key: string]: unknown }> = [
+    { type: "RUN_STARTED", threadId: sessionId, runId },
+    { type: "MESSAGES_SNAPSHOT", messages: snapshotMessages },
+    {
+      type: "CUSTOM",
+      name: CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT,
+      value: { userMessageId, threads: threadsAtStart, activeTurnThreadIds },
+    },
+  ];
+
+  const assistantToolsId = `assistant-${turn}-tools`;
+  const summaryId = `assistant-${turn}`;
+  const toolCalls: SnapshotToolCall[] = [];
+  const toolMessages: SnapshotMessage[] = [];
+
+  touched.forEach(({ thread, text }, index) => {
+    const toolCallId = `tc-reply-${turn}-${index}`;
+    const replyText = `${COMMENT_REPLY_PREFIX}${text}`;
+    const args = JSON.stringify({ threadId: thread.id, text: replyText });
+    const stepName = `tool:reply_to_comment:${toolCallId}`;
+    const resultId = `tool-${turn}-${index}`;
+    const confirmation = `Reply recorded for comment thread ${thread.id}.`;
+    events.push(
+      {
+        type: "TOOL_CALL_START",
+        toolCallId,
+        toolCallName: "reply_to_comment",
+        parentMessageId: assistantToolsId,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId, delta: args },
+      { type: "TOOL_CALL_END", toolCallId },
+      { type: "STEP_STARTED", stepName, rawEvent: { toolCallId } },
+      {
+        type: "TOOL_CALL_RESULT",
+        messageId: resultId,
+        toolCallId,
+        role: "tool",
+        content: confirmation,
+      },
+      {
+        type: "STEP_FINISHED",
+        stepName,
+        rawEvent: { toolCallId, isError: false },
+      },
+    );
+    toolCalls.push({
+      id: toolCallId,
+      type: "function",
+      function: { name: "reply_to_comment", arguments: args },
+    });
+    toolMessages.push({
+      id: resultId,
+      role: "tool",
+      content: confirmation,
+      toolCallId,
+    });
+    thread.messages.push({
+      id: `am-${thread.id}-${thread.messages.length}`,
+      author: "agent",
+      text: replyText,
+      userMessageId,
+      timestamp: nextTimestamp(state),
+    });
+  });
+
+  events.push(
+    {
+      type: "TEXT_MESSAGE_CHUNK",
+      messageId: summaryId,
+      role: "assistant",
+      delta: COMMENT_SUMMARY_TEXT,
+    },
+    { type: "RUN_FINISHED", threadId: sessionId, runId },
+  );
+
+  if (toolCalls.length > 0) {
+    state.messages.push({
+      id: assistantToolsId,
+      role: "assistant",
+      content: "",
+      toolCalls,
+    });
+    state.messages.push(...toolMessages);
+  }
+  state.messages.push({
+    id: summaryId,
+    role: "assistant",
+    content: COMMENT_SUMMARY_TEXT,
+  });
+
+  return events;
 }
 
 /** Picks the sequence of AG-UI events of one turn from the prompt's text. */
@@ -244,6 +448,45 @@ export function e2eWorkerResponders(): Record<string, WorkerScenarioResponder> {
         return rpcErrorReply(RpcErrorCode.QUEUE_CONFLICT, MESSAGE_EDIT_REJECTED);
       }
 
+      const comments = outgoingCommentsOf(params);
+      if (comments.length > 0) {
+        for (const comment of comments) {
+          if (
+            "threadId" in comment &&
+            !state.commentThreads.some(
+              (thread) => thread.id === comment.threadId,
+            )
+          ) {
+            return rpcErrorReply(
+              RpcErrorCode.SESSION_NOT_FOUND,
+              `Comment thread "${comment.threadId}" not found in the active session branch`,
+            );
+          }
+        }
+        state.turns += 1;
+        const turn = state.turns;
+        const events = commentTurnEvents(
+          state,
+          sessionId,
+          prompt,
+          comments,
+          `run-${turn}`,
+          turn,
+        );
+        const frames = framesOf(state, events);
+        // Hold the result after the tool call so `Replying…` is visible.
+        const resultIndex = events.findIndex(
+          (event) => event.type === "TOOL_CALL_RESULT",
+        );
+        if (resultIndex >= 0) {
+          frames[resultIndex] = {
+            ...frames[resultIndex]!,
+            delayMs: COMMENT_REPLY_DELAY_MS,
+          };
+        }
+        return rpcStream(frames);
+      }
+
       state.turns += 1;
       const turn = state.turns;
       const events = turnEvents(sessionId, prompt, `run-${turn}`, turn);
@@ -326,15 +569,47 @@ export function e2eWorkerResponders(): Record<string, WorkerScenarioResponder> {
           running: false,
           pending: emptyPendingQueues(),
           turnFiles: {},
+          commentThreads: [],
+          activeTurnThreadIds: [],
         });
       }
       return rpcResult({
-        messages: state.messages.map((message) => ({ ...message })),
+        messages: structuredClone(state.messages),
         cursor: { epoch: state.epoch, seq: state.seq },
         running: state.running,
         pending: emptyPendingQueues(),
         turnFiles: {},
+        commentThreads: cloneThreads(state.commentThreads),
+        // A scenario turn finishes inside its stream; persisted reloads are idle.
+        activeTurnThreadIds: [],
       });
+    },
+
+    setCommentThreadResolved: (params) => {
+      const p = paramsOf(params);
+      const state = sessions.get(sessionIdOf(params));
+      if (!state) {
+        return rpcErrorReply(RpcErrorCode.SESSION_NOT_FOUND, "Session not found");
+      }
+      if (state.running) {
+        return rpcErrorReply(
+          RpcErrorCode.QUEUE_CONFLICT,
+          COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE,
+        );
+      }
+      const threadId = typeof p.threadId === "string" ? p.threadId : "";
+      const resolved = typeof p.resolved === "boolean" ? p.resolved : false;
+      const thread = state.commentThreads.find(
+        (candidate) => candidate.id === threadId,
+      );
+      if (!thread) {
+        return rpcErrorReply(
+          RpcErrorCode.SESSION_NOT_FOUND,
+          `Comment thread "${threadId}" not found in the active session branch`,
+        );
+      }
+      thread.resolved = resolved;
+      return rpcResult({ threadId, resolved });
     },
 
     getSessionStatus: (params) =>

@@ -31,6 +31,8 @@ import { e2eWorkerResponders } from "./profile";
 
 export {
   ARTIFACT_NAME,
+  COMMENT_REPLY_PREFIX,
+  COMMENT_SUMMARY_TEXT,
   CURSOR_EPOCH_MISMATCH,
   HELLO_TEXT,
   LIST_FILES_TOOL_CALLS,
