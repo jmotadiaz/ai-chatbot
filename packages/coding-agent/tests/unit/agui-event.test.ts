@@ -5,6 +5,7 @@ import {
   CODING_AGENT_CURSOR_EVENT,
   AUTO_RETRY_EVENT,
   QUEUE_UPDATE_EVENT,
+  CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT,
   isTerminal,
   deltaKey,
   trackOpen,
@@ -13,6 +14,7 @@ import {
   isCursorCustom,
   isAutoRetryCustom,
   isQueueUpdateCustom,
+  isCommentThreadsTurnStartedCustom,
   assertNever,
   type AguiEvent,
   type KnownAguiEvent,
@@ -116,7 +118,7 @@ describe("agui-event helpers", () => {
     ).toBe(false);
   });
 
-  it("custom event guards discriminate all four CUSTOM variants accurately", () => {
+  it("custom event guards discriminate all five CUSTOM variants accurately", () => {
     const filesEvent: AguiEvent = {
       type: AguiEventType.CUSTOM,
       name: FILES_CHANGED_EVENT,
@@ -141,11 +143,22 @@ describe("agui-event helpers", () => {
       value: { steering: ["s"], followUp: ["f"] },
       timestamp: 1,
     };
+    const commentThreadsEvent: AguiEvent = {
+      type: AguiEventType.CUSTOM,
+      name: CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT,
+      value: {
+        userMessageId: "u1",
+        threads: [],
+        activeTurnThreadIds: [],
+      },
+      timestamp: 1,
+    };
 
     expect(isFilesChangedCustom(filesEvent)).toBe(true);
     expect(isCursorCustom(filesEvent)).toBe(false);
     expect(isAutoRetryCustom(filesEvent)).toBe(false);
     expect(isQueueUpdateCustom(filesEvent)).toBe(false);
+    expect(isCommentThreadsTurnStartedCustom(filesEvent)).toBe(false);
 
     expect(isCursorCustom(cursorEvent)).toBe(true);
     expect(isFilesChangedCustom(cursorEvent)).toBe(false);
@@ -155,6 +168,12 @@ describe("agui-event helpers", () => {
 
     expect(isQueueUpdateCustom(queueEvent)).toBe(true);
     expect(isAutoRetryCustom(queueEvent)).toBe(false);
+
+    expect(isCommentThreadsTurnStartedCustom(commentThreadsEvent)).toBe(true);
+    expect(isFilesChangedCustom(commentThreadsEvent)).toBe(false);
+    expect(isCursorCustom(commentThreadsEvent)).toBe(false);
+    expect(isAutoRetryCustom(commentThreadsEvent)).toBe(false);
+    expect(isQueueUpdateCustom(commentThreadsEvent)).toBe(false);
 
     // Non-custom not matched
     expect(
@@ -205,6 +224,9 @@ describe("agui-event helpers", () => {
           if (isCursorCustom(event)) return `cursor:${event.value.seq}`;
           if (isAutoRetryCustom(event)) return `auto_retry:${event.value.attempt}`;
           if (isQueueUpdateCustom(event)) return `queue_update:${event.value.followUp.length}`;
+          if (isCommentThreadsTurnStartedCustom(event)) {
+            return `comment_threads_turn_started:${event.value.activeTurnThreadIds.length}`;
+          }
           return assertNever(event);
         }
         default:
@@ -242,6 +264,16 @@ describe("agui-event helpers", () => {
         value: { steering: [], followUp: ["next"] },
         timestamp: 1,
       },
+      {
+        type: AguiEventType.CUSTOM,
+        name: CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT,
+        value: {
+          userMessageId: "u1",
+          threads: [],
+          activeTurnThreadIds: ["t1"],
+        },
+        timestamp: 1,
+      },
     ];
 
     expect(cases.map(describeEvent)).toEqual([
@@ -264,6 +296,7 @@ describe("agui-event helpers", () => {
       "cursor:2",
       "auto_retry:1",
       "queue_update:1",
+      "comment_threads_turn_started:1",
     ]);
   });
 

@@ -2,6 +2,10 @@ import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import registerArtifactsExtension from "../extensions/artifacts/index";
 import registerCodegraphExtension from "../extensions/codegraph/index";
 import registerCommitAttributionExtension from "../extensions/commit-attribution/index";
+import {
+  COMMENT_THREADS_EXTENSION_NAME,
+  default as registerCommentThreadsExtension,
+} from "../extensions/comment-threads/index";
 import registerRtkExtension from "../extensions/rtk/index";
 import registerSubagentExtension from "../extensions/subagent/index";
 import { GATEWAY_PROVIDER_ID, type GatewayCatalog } from "../runtime/gateway-catalog";
@@ -31,7 +35,7 @@ export interface ExtensionFactoriesOptions {
 }
 
 /**
- * Named `extensionFactories` for the five first-party extensions, built once at
+ * Named `extensionFactories` for the first-party extensions, built once at
  * boot around the workspace instance (ADR 0017, ticket 02).
  *
  * Pi calls these closures in the worker's own module graph, so the extensions
@@ -60,6 +64,10 @@ export function createExtensionFactories(
       factory: (pi) => registerCommitAttributionExtension(pi),
     },
     {
+      name: COMMENT_THREADS_EXTENSION_NAME,
+      factory: (pi) => registerCommentThreadsExtension(pi),
+    },
+    {
       name: "rtk",
       factory: (pi) => registerRtkExtension(pi),
     },
@@ -85,9 +93,16 @@ export function createExtensionFactories(
  * Assemble the factory list for one session. The SDK builds a fresh
  * `DefaultResourceLoader` per `createAgentSessionServices()` call, but the
  * caller — not the SDK — decides which factories that loader receives.
- * Excluding `subagent` here is the structural anti-recursion guard: a child
- * must never be able to dispatch another Subagent.
+ * Excluding `subagent` here is the structural anti-recursion guard (a child
+ * must never be able to dispatch another Subagent); Subagents are also
+ * read-only with respect to Comment Threads, so `comment-threads` is excluded
+ * from child sessions too.
  */
+const EXCLUDED_IN_SUBAGENT_EXTENSIONS: ReadonlySet<string> = new Set([
+  SUBAGENT_EXTENSION_NAME,
+  COMMENT_THREADS_EXTENSION_NAME,
+]);
+
 export function selectExtensionFactories(
   factories: readonly InlineExtension[],
   options: ExtensionFactoriesOptions = {},
@@ -95,6 +110,7 @@ export function selectExtensionFactories(
   if (options.includeSubagentExtension !== false) return [...factories];
   return factories.filter(
     (extension) =>
-      typeof extension === "function" || extension.name !== SUBAGENT_EXTENSION_NAME,
+      typeof extension === "function" ||
+      !EXCLUDED_IN_SUBAGENT_EXTENSIONS.has(extension.name),
   );
 }

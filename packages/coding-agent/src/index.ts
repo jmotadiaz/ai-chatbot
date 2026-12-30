@@ -1,4 +1,5 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { CommentInput } from "./protocol";
 
 export type { AgentSessionEvent };
 
@@ -36,6 +37,8 @@ export interface CodingAgentMessage {
   clientMessageId?: string;
   /** Original client prompt text before skill/attachment expansion. */
   clientPromptText?: string;
+  /** Normalized comment inputs attached to the initial user message of a Turn. */
+  commentInputs?: CommentInput[];
   role?: string;
   toolCallId?: string;
   content?: string | ContentBlock[];

@@ -14,11 +14,13 @@ import { getTraceLogger } from "tracing";
 import type { ThinkingLevel } from "config";
 import {
   readRpcErrorBody,
+  type CommentThread,
   type Cursor,
   type PendingQueues,
   type RpcErrorObject,
   type RpcRequest,
   type RpcResponse,
+  type SendPromptParams,
   type TurnChangedFile,
 } from "../protocol";
 import { summarizeRpcParams } from "../rpc-trace";
@@ -28,11 +30,17 @@ import { summarizeRpcParams } from "../rpc-trace";
  * are re-exported here so the client stays the single import a consumer needs.
  */
 export type {
+  CommentAnchor,
+  CommentInput,
+  CommentThread,
+  CommentThreadMessage,
   Cursor,
+  OutgoingComment,
   PendingQueues,
   RpcErrorObject,
   RpcRequest,
   RpcResponse,
+  SendPromptParams,
   TurnChangedFile,
   TurnFileStatus,
 } from "../protocol";
@@ -142,6 +150,10 @@ export interface WorkerSessionSnapshot {
   pending?: PendingQueues;
   /** Per-turn changed files keyed by anchored `assistantMessageId`; optional for old workers. */
   turnFiles?: Record<string, TurnChangedFile[]>;
+  /** Comment threads projected from the active branch; optional for old workers. */
+  commentThreads?: CommentThread[];
+  /** Thread ids included in the currently running Turn; optional for old workers. */
+  activeTurnThreadIds?: string[];
 }
 
 export class WorkerClient {
@@ -277,16 +289,9 @@ export class WorkerClient {
     return this.call("initializeSession", params);
   }
 
-  async sendPrompt(params: {
-    sessionId: string;
-    prompt: string;
-    messages?: WorkerSnapshotMessage[];
-    modelId?: string;
-    thinkingLevel?: ThinkingLevel;
-    /** Set by a Message Edit: the worker rewinds to that user message first. */
-    branchFromMessageId?: string;
-    _traceRunId?: string;
-  }): Promise<ReadableStream<Uint8Array>> {
+  async sendPrompt(
+    params: SendPromptParams<WorkerSnapshotMessage, ThinkingLevel>,
+  ): Promise<ReadableStream<Uint8Array>> {
     return this.callForStream("sendPrompt", params);
   }
 

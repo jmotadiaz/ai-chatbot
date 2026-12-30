@@ -72,6 +72,7 @@ describe("first-party factories and external extension paths", () => {
       "artifacts",
       "codegraph",
       "commit-attribution",
+      "comment-threads",
       "rtk",
       "subagent",
     ]);
@@ -167,6 +168,7 @@ describe("subagent runtime resource loading", () => {
       "<inline:commit-attribution>",
       "<inline:rtk>",
     ]);
+    expect(inlinePaths).not.toContain("<inline:comment-threads>");
 
     session.dispose();
   });

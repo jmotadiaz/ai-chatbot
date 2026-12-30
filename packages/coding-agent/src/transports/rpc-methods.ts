@@ -27,7 +27,13 @@
  * session lookup). Both routes end in the same code→status mapping
  * (`rpcErrorHttpStatus`), so a failure can never answer `200`.
  */
-import { InvalidParamsError, type RpcError, type RpcMethod } from "../protocol";
+import {
+  InvalidParamsError,
+  type RpcError,
+  type RpcMethod,
+  type SendPromptParams,
+} from "../protocol";
+export type { SendPromptParams };
 import { RPC_TRACE, type RpcTraceSpec } from "../rpc-trace";
 import type { ThinkingLevel } from "../runtime/gateway-catalog";
 import type { SnapshotMessage } from "../session/turn-collector";
@@ -98,15 +104,10 @@ interface InitializeSessionParams {
   thinkingLevel?: ThinkingLevel;
 }
 
-interface SendPromptParams {
-  sessionId: string;
-  prompt: string;
-  messages?: SnapshotMessage[];
-  modelId?: string;
-  thinkingLevel?: ThinkingLevel;
-  branchFromMessageId?: string;
-  _traceRunId?: string;
-}
+type WorkerSendPromptParams = SendPromptParams<
+  SnapshotMessage,
+  ThinkingLevel
+>;
 
 interface ConnectToSessionParams {
   sessionId: string;
@@ -159,13 +160,20 @@ export function createRpcMethods(
     sendPrompt: {
       ...RPC_TRACE.sendPrompt,
       validate: (params) => {
-        const { branchFromMessageId } = asParams<SendPromptParams>(params);
-        return branchFromMessageId !== undefined &&
+        const { branchFromMessageId, comments } =
+          asParams<WorkerSendPromptParams>(params);
+        if (
+          branchFromMessageId !== undefined &&
           typeof branchFromMessageId !== "string"
-          ? new InvalidParamsError(
-              "sendPrompt branchFromMessageId must be a string",
-            )
-          : null;
+        ) {
+          return new InvalidParamsError(
+            "sendPrompt branchFromMessageId must be a string",
+          );
+        }
+        if (comments !== undefined && !Array.isArray(comments)) {
+          return new InvalidParamsError("sendPrompt comments must be an array");
+        }
+        return null;
       },
       handle: async (params) => {
         const {
@@ -176,12 +184,14 @@ export function createRpcMethods(
           modelId,
           thinkingLevel,
           branchFromMessageId,
-        } = asParams<SendPromptParams>(params);
+          comments,
+        } = asParams<WorkerSendPromptParams>(params);
         return {
           stream: await workspace.sendPrompt(sessionId, prompt, messages, _traceRunId, {
             modelId,
             thinkingLevel,
             branchFromMessageId,
+            comments,
           }),
         };
       },
