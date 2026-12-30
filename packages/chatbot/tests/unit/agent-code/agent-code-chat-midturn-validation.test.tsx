@@ -133,7 +133,7 @@ describe("AgentCodeChat mid-turn submit validation (US8)", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toMatch(
-        /file comments cannot be queued.*plain text only/i,
+        /comments cannot be queued while a turn is running.*wait for the turn/i,
       );
     });
     expect(seam.requests.run).toHaveLength(0);

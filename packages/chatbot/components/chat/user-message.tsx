@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Pencil } from "lucide-react";
+import { MessageSquare, Pencil } from "lucide-react";
 import React, { useState } from "react";
 import { useCollapse } from "react-collapsed";
 import { buttonVariants } from "@/components/ui/button";
@@ -22,6 +22,12 @@ export interface UserMessageProps {
    * hands the message back to the composer. Only the Coding Agent UI passes it.
    */
   onEdit?: () => void;
+  /**
+   * Comment Threads attached to a prompt-less send: renders the compact header
+   * instead of an empty bubble so the message keeps its Edit action and scroll
+   * anchor (`data-role="user"`).
+   */
+  commentCount?: number;
 }
 
 const ACTION_CLASS = cn(
@@ -36,6 +42,7 @@ export const UserMessage: React.FC<UserMessageProps> = ({
   className,
   skills = [],
   onEdit,
+  commentCount = 0,
 }) => {
   const trimmedText = text.trim();
   const isLongMessage = text.length > 350;
@@ -49,7 +56,38 @@ export const UserMessage: React.FC<UserMessageProps> = ({
   });
 
   if (!trimmedText && files.length === 0 && skills.length === 0) {
-    return null;
+    if (commentCount <= 0) return null;
+    return (
+      <div
+        data-testid="user-comment-compact-header"
+        className={cn("group/message mb-4 pt-6", className)}
+      >
+        <div className="ml-auto flex w-fit max-w-[92%] items-center gap-2 lg:max-w-[85%]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1 text-[13px] font-medium text-muted-foreground">
+            <MessageSquare
+              size={14}
+              aria-hidden="true"
+              className="text-blue-700 dark:text-blue-300"
+            />
+            {commentCount} comment{commentCount === 1 ? "" : "s"}
+          </span>
+          {onEdit && (
+            <div className="flex items-center opacity-75 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+              <button
+                type="button"
+                onClick={onEdit}
+                aria-label="Edit message"
+                title="Edit (rewinds the session to this message)"
+                data-testid="edit-user-message"
+                className={ACTION_CLASS}
+              >
+                <Pencil className="size-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   }
 
   const showsFullText = !isLongMessage || isExpanded;

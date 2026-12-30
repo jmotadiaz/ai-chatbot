@@ -10,10 +10,13 @@ import {
 } from "./coding-agent-composer";
 import { PendingCommentsBar } from "./comments/pending-comments-bar";
 import { usePendingComments } from "./comments/pending-comments-provider";
-import { serializeComments } from "@/lib/features/code/pending-comments/serialize-comments";
+import { toOutgoingComments } from "@/lib/features/code/pending-comments/outgoing";
 import { ChatControl } from "@/components/chat/control";
 import { Button } from "@/components/ui/button";
-import type { UseCodingAgentResult } from "@/lib/features/code/hooks/use-coding-agent";
+import type {
+  SendMessageOptions,
+  UseCodingAgentResult,
+} from "@/lib/features/code/hooks/use-coding-agent";
 import type { SessionCapabilities } from "@/lib/features/code/hooks/use-coding-agent-session-capabilities";
 import { usePromptRefiner } from "@/lib/features/meta-prompt/hooks/use-prompt-refiner";
 import type { RefinePromptMessage } from "@/lib/features/meta-prompt/types";
@@ -166,9 +169,22 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     () => selectAbandonedBranch(projection, editingMessageId),
     [projection, editingMessageId],
   );
+  const editedMessageHasComments = useMemo(() => {
+    if (!editingMessageId) return false;
+    const cards = projection.commentCardsByUserMessageId.get(editingMessageId);
+    if (cards && cards.length > 0) return true;
+    return projection.commentThreads.some((thread) =>
+      thread.messages.some(
+        (message) => message.userMessageId === editingMessageId,
+      ),
+    );
+  }, [editingMessageId, projection]);
 
-  const { comments: pendingComments, clear: clearComments } =
-    usePendingComments();
+  const {
+    comments: pendingComments,
+    clear: clearComments,
+    merge: mergeComments,
+  } = usePendingComments();
 
   const refineHistory = useMemo(() => toRefineHistory(messages), [messages]);
 
@@ -238,6 +254,7 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     const orphanedComment = findOrphanedResponseComment(
       projection,
       pendingComments,
+      editingMessageId,
     );
     if (orphanedComment) {
       setAttachmentError(
@@ -245,11 +262,10 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
       );
       return;
     }
-    const message = prependSkillCommands(
-      serializeComments(input, pendingComments),
-      selectedSkills,
-    );
-    if (!message && files.length === 0) return;
+    // Prompt text carries only what the user typed plus leading skills;
+    // comments travel structured in `forwardedProps.comments` (spec D2).
+    const message = prependSkillCommands(input, selectedSkills);
+    if (!message && files.length === 0 && pendingComments.length === 0) return;
     if (totalAttachmentBytes(files) > MAX_TOTAL_ATTACHMENT_BYTES) {
       setAttachmentError(
         `Attachments are too large (max ${Math.round(MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024))}MB total)`,
@@ -262,6 +278,10 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     // optimistically first. The composer clears before the await because
     // `sendMessage` only resolves when the Turn ends.
     const branchFromMessageId = editingMessageId ?? undefined;
+    const outgoingComments = toOutgoingComments(pendingComments);
+    // Snapshot of the exact drafts submitted this send, so a rejection before
+    // RUN_STARTED can merge them back without clobbering newer drafts.
+    const submittedComments = pendingComments;
     // Held to put the composer back if the run never reached the worker: a
     // refusal before the stream exists is only known after the await.
     const submitted = {
@@ -271,8 +291,8 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     if (isRunning) {
       // Mid-turn sends never open a run, and non-text selections never
       // travel with queue operations (plain text v1): an armed skill,
-      // file comment or attachment is a precise visible error with the
-      // draft preserved — no worker call that would reject late (US8).
+      // comment or attachment is a precise visible error with the draft
+      // preserved — no worker call that would reject late (US8).
       // Text-level commands stay in the text and are rejected worker-side
       // with its own precise message, surfaced verbatim in the banner.
       const blocked = midTurnBlockReason({
@@ -294,7 +314,6 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
         setInput("");
         setFiles([]);
         setSelectedSkills([]);
-        clearComments();
       }
       return;
     }
@@ -304,10 +323,18 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     clearComments();
     setParkedDraft(null);
     if (branchFromMessageId) onEditEnd();
-    const { accepted } = await sendMessage(submitted.content, {
-      branchFromMessageId,
-    });
-    if (branchFromMessageId && accepted === false) {
+    const options: SendMessageOptions = {};
+    if (branchFromMessageId) options.branchFromMessageId = branchFromMessageId;
+    if (outgoingComments.length > 0) options.comments = outgoingComments;
+    const result = await sendMessage(submitted.content, options);
+    if (result.rejectedBeforeStart) {
+      // The worker refused before RUN_STARTED: nothing was persisted, so the
+      // rejected comments return to PendingCommentsStore merged with any
+      // newer drafts created meanwhile. Failures after RUN_STARTED never
+      // restore comments (the Worker may already own them).
+      mergeComments(submittedComments);
+    }
+    if (branchFromMessageId && result.accepted === false) {
       // The worker refused the rewind before any stream existed (a session it
       // is still running, ADR 0016 §2). The hook has already put the transcript
       // back, so the edit returns to the composer exactly as it was submitted —
@@ -452,6 +479,11 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
                     ? `${discardedCount} later message${discardedCount === 1 ? "" : "s"} will be discarded on send`
                     : "the session continues from here"}
                   {" · file changes already applied are not reverted"}
+                  {editedMessageHasComments && (
+                    <span data-testid="edit-comments-warning">
+                      {" · This message's comment threads are not restored in the composer and will be discarded if you send this edit."}
+                    </span>
+                  )}
                 </span>
                 <CardAction
                   label="Cancel edit"
@@ -502,7 +534,7 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
                 </div>
               </div>
             )}
-            <PendingCommentsBar disabled={isRunning} />
+            <PendingCommentsBar />
           </>
         }
       />

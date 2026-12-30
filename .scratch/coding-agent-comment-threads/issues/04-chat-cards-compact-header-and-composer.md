@@ -30,4 +30,4 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved

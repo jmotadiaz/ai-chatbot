@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { CodeXml } from "lucide-react";
+import type { CommentAnchor, CommentThread } from "coding-agent/protocol";
+import { CommentThreadCards } from "./comments/comment-thread-cards";
 import { AgentMessage } from "./agent-message";
 import { ReActCycleView } from "./react-cycle";
 import { TurnFilesChanged } from "./turn-files-changed";
@@ -53,6 +55,20 @@ export interface AgentConversationProps {
   editingMessageId?: string | null;
   /** Present only in the editable Coding Agent transcript. */
   onEditUserMessage?: (messageId: string) => void;
+  /**
+   * Comment Thread cards under each user message. Defaults to false so the
+   * read-only Subagent view never renders threads or their actions.
+   */
+  enableCommentThreads?: boolean;
+  /** Add a reply draft to PendingCommentsStore for the next send. */
+  onAddCommentReply?: (thread: CommentThread, text: string) => void;
+  /** Resolve/reopen a thread through the Bridge route. */
+  onResolveCommentThread?: (
+    threadId: string,
+    resolved: boolean,
+  ) => Promise<boolean>;
+  /** Ticket 06 hook; defaults to scrolling/highlighting the response block. */
+  onShowInResponse?: (anchor: CommentAnchor) => void;
 }
 
 /**
@@ -97,8 +113,69 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   responseCommentsByMessageId,
   editingMessageId,
   onEditUserMessage,
+  enableCommentThreads = false,
+  onAddCommentReply,
+  onResolveCommentThread,
+  onShowInResponse,
 }) => {
   const blocks = projection.blocks;
+  const [commentCardOpenOverrides, setCommentCardOpenOverrides] = React.useState<
+    Record<string, boolean>
+  >({});
+  const commentCardsByUserMessageId =
+    projection.commentCardsByUserMessageId;
+  const lastCommentMessageId = React.useMemo(() => {
+    if (!enableCommentThreads) return undefined;
+    for (let index = blocks.length - 1; index >= 0; index -= 1) {
+      const block = blocks[index];
+      if (block?.kind !== "user") continue;
+      const cards = commentCardsByUserMessageId.get(block.message.id);
+      if (cards && cards.length > 0) return block.message.id;
+    }
+    return undefined;
+  }, [blocks, commentCardsByUserMessageId, enableCommentThreads]);
+  const latestCardUserMessageIdByThreadId = React.useMemo(() => {
+    const latest = new Map<string, string>();
+    if (!enableCommentThreads) return latest;
+    for (const block of blocks) {
+      if (block.kind !== "user") continue;
+      const cards = commentCardsByUserMessageId.get(block.message.id);
+      if (!cards) continue;
+      for (const card of cards) {
+        latest.set(card.thread.id, block.message.id);
+      }
+    }
+    return latest;
+  }, [blocks, commentCardsByUserMessageId, enableCommentThreads]);
+  const toggleCommentCard = React.useCallback(
+    (cardKey: string, open: boolean) => {
+      setCommentCardOpenOverrides((current) => ({
+        ...current,
+        [cardKey]: open,
+      }));
+    },
+    [],
+  );
+  const showLatestThreadCard = React.useCallback(
+    (threadId: string) => {
+      const latestUserMessageId =
+        latestCardUserMessageIdByThreadId.get(threadId);
+      if (!latestUserMessageId) return;
+      const cardKey = `${latestUserMessageId}:${threadId}`;
+      setCommentCardOpenOverrides((current) => ({
+        ...current,
+        [cardKey]: true,
+      }));
+      const target = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-card-key]"),
+      ).find((element) => element.dataset.cardKey === cardKey);
+      if (!target) return;
+      target.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      target.setAttribute("data-highlighted", "true");
+      window.setTimeout(() => target.removeAttribute("data-highlighted"), 1600);
+    },
+    [latestCardUserMessageIdByThreadId],
+  );
   const abandonedBranch = React.useMemo(
     () => selectAbandonedBranch(projection, editingMessageId),
     [projection, editingMessageId],
@@ -171,7 +248,34 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                           ? responseCommentsByMessageId?.get(block.message.id)
                           : undefined
                       }
+                      commentCount={
+                        enableCommentThreads && block.kind === "user"
+                          ? (commentCardsByUserMessageId.get(block.message.id)
+                              ?.length ?? 0)
+                          : 0
+                      }
                       onEditUserMessage={onEditUserMessage}
+                    />
+                  )}
+                  {enableCommentThreads && block.kind === "user" && (
+                    <CommentThreadCards
+                      userMessageId={block.message.id}
+                      cards={
+                        commentCardsByUserMessageId.get(block.message.id) ?? []
+                      }
+                      defaultOpen={block.message.id === lastCommentMessageId}
+                      openOverrides={commentCardOpenOverrides}
+                      onToggleCard={toggleCommentCard}
+                      isCardLatestForThread={(threadId) =>
+                        latestCardUserMessageIdByThreadId.get(threadId) ===
+                        block.message.id
+                      }
+                      onShowLatestThreadCard={showLatestThreadCard}
+                      threadStatusOf={projection.commentThreadStatus}
+                      isRunning={isRunning}
+                      onAddReply={onAddCommentReply}
+                      onSetResolved={onResolveCommentThread}
+                      onShowInResponse={onShowInResponse}
                     />
                   )}
                   {changedFiles && <TurnFilesChanged files={changedFiles} />}

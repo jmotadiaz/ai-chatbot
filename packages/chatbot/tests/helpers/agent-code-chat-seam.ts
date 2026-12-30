@@ -90,6 +90,11 @@ export interface AgentCodeChatRequests {
   trace: JsonObject[];
   refine: JsonObject[];
   promptResolve: Array<{ sessionId: string; body: JsonObject }>;
+  resolveThread: Array<{
+    sessionId: string;
+    threadId: string;
+    body: JsonObject;
+  }>;
 }
 
 export type ResponseFactory = () => Response | Promise<Response>;
@@ -106,6 +111,11 @@ export interface AgentCodeChatSeam {
   cancelResponse: ResponseFactory;
   refineResponse: ResponseFactory;
   promptResolveResponse: ResponseFactory;
+  resolveThreadResponse: (params: {
+    sessionId: string;
+    threadId: string;
+    body: JsonObject;
+  }) => Response | Promise<Response>;
   reset(): void;
 }
 
@@ -150,6 +160,18 @@ const defaultRefineResponse: ResponseFactory = () =>
 const defaultPromptResolveResponse: ResponseFactory = () =>
   HttpResponse.json({ text: "resolved text" });
 
+const defaultResolveThreadResponse = ({
+  threadId,
+  body,
+}: {
+  threadId: string;
+  body: JsonObject;
+}) =>
+  HttpResponse.json({
+    threadId,
+    resolved: Boolean(body.resolved),
+  });
+
 /**
  * Installs the Coding Agent BFF seam for `AgentCodeChat` suites with MSW.
  *
@@ -170,6 +192,7 @@ export function setupAgentCodeChatSeam(): AgentCodeChatSeam {
     trace: [],
     refine: [],
     promptResolve: [],
+    resolveThread: [],
   };
 
   const seam: AgentCodeChatSeam = {
@@ -184,6 +207,7 @@ export function setupAgentCodeChatSeam(): AgentCodeChatSeam {
     cancelResponse: defaultCancelResponse,
     refineResponse: defaultRefineResponse,
     promptResolveResponse: defaultPromptResolveResponse,
+    resolveThreadResponse: defaultResolveThreadResponse,
     reset() {
       for (const key of Object.keys(requests) as Array<keyof AgentCodeChatRequests>) {
         (requests[key] as unknown[]).length = 0;
@@ -197,6 +221,7 @@ export function setupAgentCodeChatSeam(): AgentCodeChatSeam {
       seam.cancelResponse = defaultCancelResponse;
       seam.refineResponse = defaultRefineResponse;
       seam.promptResolveResponse = defaultPromptResolveResponse;
+      seam.resolveThreadResponse = defaultResolveThreadResponse;
     },
   };
 
@@ -247,6 +272,16 @@ export function setupAgentCodeChatSeam(): AgentCodeChatSeam {
           body: (await request.json()) as JsonObject,
         });
         return seam.promptResolveResponse();
+      },
+    ),
+    http.post(
+      "*/api/agent/code/sessions/:sessionId/comment-threads/:threadId/resolve",
+      async ({ request, params }) => {
+        const sessionId = String(params.sessionId);
+        const threadId = String(params.threadId);
+        const body = (await request.json()) as JsonObject;
+        requests.resolveThread.push({ sessionId, threadId, body });
+        return seam.resolveThreadResponse({ sessionId, threadId, body });
       },
     ),
   );
