@@ -242,7 +242,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
         createdAt: Date.now(),
       };
       if (thread.anchor.kind === "file") {
-        upsert({ ...base, file: thread.anchor.path });
+        upsert({ ...base, kind: "file", file: thread.anchor.path });
         return;
       }
       upsert({

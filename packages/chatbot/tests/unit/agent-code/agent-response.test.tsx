@@ -1,6 +1,13 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { CommentThread } from "coding-agent/protocol";
 import { AgentResponse } from "@/components/code/agent-response";
 import { TurnFilesChanged } from "@/components/code/turn-files-changed";
 import {
@@ -61,6 +68,95 @@ const CommentsProbe: React.FC = () => {
   const { comments } = usePendingComments();
   return <output data-testid="comments">{JSON.stringify(comments)}</output>;
 };
+
+function responseThread(
+  overrides: Partial<CommentThread> = {},
+): CommentThread {
+  return {
+    id: "t-1",
+    anchor: {
+      kind: "response",
+      messageId: "a-1",
+      startLine: 1,
+      endLine: 2,
+      excerpt: "First line\nsecond line",
+    },
+    resolved: false,
+    messages: [
+      {
+        id: "tm-1",
+        author: "user",
+        text: "why?",
+        userMessageId: "u-1",
+        timestamp: 1,
+      },
+      {
+        id: "tm-2",
+        author: "agent",
+        text: "**Bold** reply",
+        userMessageId: "u-1",
+        timestamp: 2,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+const ConnectedThreadResponse: React.FC<{
+  onAddCommentReply?: (thread: CommentThread, text: string) => void;
+  onResolveCommentThread?: (
+    threadId: string,
+    resolved: boolean,
+  ) => Promise<boolean>;
+}> = ({ onAddCommentReply, onResolveCommentThread }) => {
+  const { upsert } = usePendingComments();
+  return (
+    <AgentResponse
+      messageId="a-1"
+      turnNumber={2}
+      responseThreads={[responseThread()]}
+      onResolveCommentThread={onResolveCommentThread}
+      onAddCommentReply={(thread, text) => {
+        onAddCommentReply?.(thread, text);
+        upsert({
+          id: crypto.randomUUID(),
+          kind: "response",
+          threadId: thread.id,
+          messageId:
+            thread.anchor.kind === "response"
+              ? thread.anchor.messageId
+              : "a-1",
+          turnNumber: 2,
+          startLine: thread.anchor.startLine,
+          endLine: thread.anchor.endLine,
+          lineText: thread.anchor.excerpt,
+          text,
+          createdAt: Date.now(),
+        });
+      }}
+    >
+      {"First line\nsecond line\n\nSecond paragraph"}
+    </AgentResponse>
+  );
+};
+
+const renderThreadResponse = (
+  props: {
+    onAddCommentReply?: (thread: CommentThread, text: string) => void;
+    onResolveCommentThread?: (
+      threadId: string,
+      resolved: boolean,
+    ) => Promise<boolean>;
+  } = {},
+) =>
+  render(
+    wrap(
+      <>
+        <ConnectedThreadResponse {...props} />
+        <CommentsProbe />
+      </>,
+    ),
+  );
 
 function renderResponse(content: string) {
   return render(
@@ -373,6 +469,297 @@ describe("AgentResponse response comments", () => {
       ]);
     });
     expect(storedComments(view)).toHaveLength(1);
+  });
+});
+
+describe("AgentResponse inline response threads", () => {
+  it("keeps the block marked for an open thread and toggles the inline history", async () => {
+    const thread = responseThread({
+      messages: [
+        {
+          id: "tm-1",
+          author: "user",
+          text: "why?",
+          userMessageId: "u-1",
+          timestamp: 1,
+        },
+        {
+          id: "tm-2",
+          author: "agent",
+          text: "**Bold** reply\n\n```ts\nconst x = 1;\n```",
+          userMessageId: "u-1",
+          timestamp: 2,
+        },
+      ],
+    });
+    const view = render(
+      wrap(
+        <AgentResponse
+          messageId="a-1"
+          turnNumber={2}
+          responseThreads={[thread]}
+          commentThreadStatus={() => "answered"}
+        >
+          {"First line\nsecond line\n\nSecond paragraph"}
+        </AgentResponse>,
+      ),
+    );
+
+    const block = await waitFor(() =>
+      view.container.querySelector<HTMLElement>(
+        '[data-comment-block="1"]',
+      ),
+    );
+    expect(block?.getAttribute("data-commented")).toBe("true");
+    expect(block?.getAttribute("data-thread-open")).toBe("true");
+    const marker = view.getByRole("button", {
+      name: "Show comment thread on block starting at line 1",
+    });
+    expect(marker.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(marker);
+
+    const inline = await waitFor(() =>
+      view.getByTestId("inline-comment-thread"),
+    );
+    expect(inline.getAttribute("data-thread-id")).toBe("t-1");
+    expect(inline.getAttribute("data-inline-thread-id")).toBe("t-1");
+    expect(within(inline).getByText("why?")).toBeDefined();
+    await waitFor(() => {
+      expect(
+        inline.querySelector('[data-streamdown="strong"]')?.textContent,
+      ).toBe("Bold");
+      expect(
+        inline.querySelector('[data-streamdown="code-block"]'),
+      ).not.toBeNull();
+    });
+    expect(within(inline).queryByText(/Send now|Resend/)).toBeNull();
+
+    // The marker now reflects the expanded state and collapses on click.
+    const expandedMarker = view.getByRole("button", {
+      name: "Collapse comment thread on block starting at line 1",
+    });
+    expect(expandedMarker.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(expandedMarker);
+    await waitFor(() =>
+      expect(view.queryByTestId("inline-comment-thread")).toBeNull(),
+    );
+    expect(
+      view.container
+        .querySelector('[data-comment-block="1"]')
+        ?.getAttribute("data-commented"),
+    ).toBe("true");
+
+    // Keyboard activation on the block opens the thread too.
+    const reopenedBlock = view.container.querySelector<HTMLElement>(
+      '[data-comment-block="1"]',
+    )!;
+    fireEvent.keyDown(reopenedBlock, { key: "Enter" });
+    await waitFor(() =>
+      expect(view.getByTestId("inline-comment-thread")).toBeDefined(),
+    );
+    expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+  });
+
+  it("shows Replying… with role=status, No reply, and disables Resolve during a Turn", async () => {
+    const onResolve = vi.fn().mockResolvedValue(true);
+    const view = render(
+      wrap(
+        <AgentResponse
+          messageId="a-1"
+          turnNumber={2}
+          responseThreads={[responseThread()]}
+          commentThreadStatus={() => "replying"}
+          isRunning
+          onResolveCommentThread={onResolve}
+        >
+          {"First line\nsecond line"}
+        </AgentResponse>,
+      ),
+    );
+
+    fireEvent.click(
+      await waitFor(() =>
+        view.getByRole("button", {
+          name: "Show comment thread on block starting at line 1",
+        }),
+      ),
+    );
+    const inline = await waitFor(() =>
+      view.getByTestId("inline-comment-thread"),
+    );
+    const badge = within(inline).getByRole("status");
+    expect(badge.textContent).toBe("Replying…");
+    expect(
+      within(inline)
+        .getByRole("button", { name: "Resolve" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+
+    view.rerender(
+      wrap(
+        <AgentResponse
+          messageId="a-1"
+          turnNumber={2}
+          responseThreads={[responseThread()]}
+          commentThreadStatus={() => "no_reply"}
+          isRunning={false}
+          onResolveCommentThread={onResolve}
+        >
+          {"First line\nsecond line"}
+        </AgentResponse>,
+      ),
+    );
+
+    const updated = view.getByTestId("inline-comment-thread");
+    expect(within(updated).getByText("No reply")).toBeDefined();
+    expect(
+      within(updated)
+        .getByRole("button", { name: "Resolve" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("adds replies to PendingCommentsStore with threadId via the button and Cmd/Ctrl+Enter", async () => {
+    const onAddReply = vi.fn();
+    const view = renderThreadResponse({ onAddCommentReply: onAddReply });
+
+    fireEvent.click(
+      await waitFor(() =>
+        view.getByRole("button", {
+          name: "Show comment thread on block starting at line 1",
+        }),
+      ),
+    );
+    const inline = await waitFor(() =>
+      view.getByTestId("inline-comment-thread"),
+    );
+    const replyBox = within(inline).getByPlaceholderText("Reply…");
+    const addButton = within(inline).getByRole("button", {
+      name: "Add to message",
+    });
+    expect(addButton.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.change(replyBox, { target: { value: "follow up" } });
+    fireEvent.click(addButton);
+
+    await waitFor(() => {
+      expect(storedComments(view)).toEqual([
+        expect.objectContaining({
+          kind: "response",
+          messageId: "a-1",
+          turnNumber: 2,
+          threadId: "t-1",
+          startLine: 1,
+          endLine: 2,
+          lineText: "First line\nsecond line",
+          text: "follow up",
+        }),
+      ]);
+    });
+    expect(onAddReply).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "t-1" }),
+      "follow up",
+    );
+    expect((replyBox as HTMLTextAreaElement).value).toBe("");
+
+    fireEvent.change(replyBox, { target: { value: "second reply" } });
+    fireEvent.keyDown(replyBox, { key: "Enter", ctrlKey: true });
+
+    await waitFor(() => {
+      expect(storedComments(view)).toHaveLength(1);
+      expect(storedComments(view)[0]).toEqual(
+        expect.objectContaining({
+          kind: "response",
+          messageId: "a-1",
+          threadId: "t-1",
+          text: "second reply",
+        }),
+      );
+    });
+    expect((replyBox as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("opens the inline thread instead of the composer on marked blocks and code lines", async () => {
+    const view = render(
+      wrap(
+        <AgentResponse
+          messageId="a-1"
+          turnNumber={2}
+          responseThreads={[responseThread()]}
+        >
+          {"First line\nsecond line\n\n```ts\nconst x = 1;\n```"}
+        </AgentResponse>,
+      ),
+    );
+
+    const block = await waitFor(() =>
+      view.container.querySelector<HTMLElement>(
+        '[data-comment-block="1"]',
+      ),
+    );
+    fireEvent.click(block!);
+    await waitFor(() =>
+      expect(view.getByTestId("inline-comment-thread")).toBeDefined(),
+    );
+    expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+    cleanup();
+
+    const codeView = render(
+      wrap(
+        <AgentResponse
+          messageId="a-1"
+          turnNumber={2}
+          responseThreads={[
+            responseThread({
+              id: "t-code",
+              anchor: {
+                kind: "response",
+                messageId: "a-1",
+                startLine: 5,
+                endLine: 5,
+                excerpt: "const x = 1;",
+              },
+            }),
+          ]}
+        >
+          {"First line\nsecond line\n\n```ts\nconst x = 1;\n```"}
+        </AgentResponse>,
+      ),
+    );
+    const codeLine = await waitFor(() =>
+      codeView.getByRole("button", {
+        name: "Show comment thread on line 5",
+      }),
+    );
+    fireEvent.click(codeLine);
+    await waitFor(() =>
+      expect(codeView.getByTestId("inline-comment-thread")).toBeDefined(),
+    );
+    expect(codeView.queryByPlaceholderText("Leave a comment…")).toBeNull();
+  });
+
+  it("invokes onResolveCommentThread and collapses the inline thread on success", async () => {
+    const onResolve = vi.fn().mockResolvedValue(true);
+    const view = renderThreadResponse({
+      onResolveCommentThread: onResolve,
+    });
+
+    fireEvent.click(
+      await waitFor(() =>
+        view.getByRole("button", {
+          name: "Show comment thread on block starting at line 1",
+        }),
+      ),
+    );
+    const inline = await waitFor(() =>
+      view.getByTestId("inline-comment-thread"),
+    );
+    fireEvent.click(within(inline).getByRole("button", { name: "Resolve" }));
+    expect(onResolve).toHaveBeenCalledWith("t-1", true);
+    await waitFor(() =>
+      expect(view.queryByTestId("inline-comment-thread")).toBeNull(),
+    );
   });
 });
 
