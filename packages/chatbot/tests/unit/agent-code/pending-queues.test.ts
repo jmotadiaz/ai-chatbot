@@ -108,10 +108,10 @@ describe("midTurnBlockReason", () => {
     ).toMatch(/skills cannot be queued.*plain text only/i);
   });
 
-  it("blocks pending file comments with a precise error", () => {
+  it("blocks pending comments with a precise error to wait for the turn", () => {
     expect(
       midTurnBlockReason({ skillCount: 0, commentCount: 2, fileCount: 0 }),
-    ).toMatch(/file comments cannot be queued.*plain text only/i);
+    ).toMatch(/comments cannot be queued while a turn is running/i);
   });
 
   it("blocks staged files with a precise error", () => {

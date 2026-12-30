@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CommentThread } from "coding-agent/protocol";
 import type { ModelThinking } from "./agent-code-chat-layout";
 import { AgentConversation } from "./agent-conversation";
 import {
@@ -19,6 +20,7 @@ import { parseLeadingSkillCommands } from "@/lib/features/code/skill-commands";
 import { contentToDisplay } from "@/lib/features/code/attachments";
 import { firstQueueText, pendingQueuesOf } from "@/lib/features/code/pending-queues";
 import { labelFromFirstPrompt } from "@/lib/features/code/session-title";
+import { responseTurnNumberForMessage } from "@/lib/features/code/response-comments";
 import { cn } from "@/lib/utils/helpers";
 
 export interface AgentCodeChatProps {
@@ -73,6 +75,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     isRunning,
     isLoading,
     sendMessage,
+    setCommentThreadResolved,
     pendingQueues,
     enqueueFollowUp,
     clearQueue,
@@ -110,7 +113,7 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
   // turn-scoped config and non-text sources, which only apply next turn.
   const hasPending = steeringPending !== null || waitingMessageText !== null;
 
-  const { byMessageId } = usePendingComments();
+  const { byMessageId, upsert } = usePendingComments();
 
   const editContextRef = useRef({
     isRunning,
@@ -176,10 +179,36 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
 
   const firstPromptLabel = useMemo(() => {
     const first = messages.find((message) => message.role === "user");
-    return first
-      ? labelFromFirstPrompt(contentToDisplay(first.content).text)
-      : undefined;
-  }, [messages]);
+    if (!first) return undefined;
+    const promptText = contentToDisplay(first.content).text;
+    if (promptText.trim()) {
+      return labelFromFirstPrompt(promptText);
+    }
+    // Prompt-less comment send (spec D2/D8): parity with the Bridge, which
+    // labels the session from the first comment of the first Turn.
+    for (const thread of projection.commentThreads) {
+      const message = thread.messages.find(
+        (entry) =>
+          entry.author === "user" &&
+          entry.userMessageId === first.id &&
+          entry.text.trim().length > 0,
+      );
+      if (message) {
+        const label = labelFromFirstPrompt(message.text);
+        if (label) return label;
+      }
+    }
+    for (const thread of projection.commentThreads) {
+      const message = thread.messages.find(
+        (entry) => entry.author === "user" && entry.text.trim().length > 0,
+      );
+      if (message) {
+        const label = labelFromFirstPrompt(message.text);
+        if (label) return label;
+      }
+    }
+    return undefined;
+  }, [messages, projection.commentThreads]);
   useEffect(() => {
     if (firstPromptLabel) onFirstPrompt?.(firstPromptLabel);
   }, [firstPromptLabel, onFirstPrompt]);
@@ -198,6 +227,36 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
     turnPhaseRef.current = turnPhase;
     if (turnPhase !== "sent") onSessionActivity?.();
   }, [turnPhase, onSessionActivity]);
+
+  const handleAddCommentReply = useCallback(
+    (thread: CommentThread, text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const base = {
+        id: crypto.randomUUID(),
+        threadId: thread.id,
+        startLine: thread.anchor.startLine,
+        endLine: thread.anchor.endLine,
+        lineText: thread.anchor.excerpt,
+        text: trimmed,
+        createdAt: Date.now(),
+      };
+      if (thread.anchor.kind === "file") {
+        upsert({ ...base, file: thread.anchor.path });
+        return;
+      }
+      upsert({
+        ...base,
+        kind: "response",
+        messageId: thread.anchor.messageId,
+        turnNumber: responseTurnNumberForMessage(
+          projection,
+          thread.anchor.messageId,
+        ),
+      });
+    },
+    [upsert, projection],
+  );
 
   const hasConversation = projection.blocks.length > 0;
 
@@ -221,6 +280,9 @@ export const AgentCodeChat: React.FC<AgentCodeChatProps> = ({
         onEditUserMessage={
           isRunning || isLoading || hasPending ? undefined : handleEditMessage
         }
+        enableCommentThreads
+        onAddCommentReply={handleAddCommentReply}
+        onResolveCommentThread={setCommentThreadResolved}
       />
       <AgentCodeChatComposer
         sessionId={sessionId}

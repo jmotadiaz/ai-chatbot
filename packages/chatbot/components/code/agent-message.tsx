@@ -13,6 +13,8 @@ export interface AgentMessageProps {
   message: Message;
   responseTurnNumber?: number;
   responseComments?: readonly ResponsePendingComment[];
+  /** Cards attached to a prompt-less user message (compact header count). */
+  commentCount?: number;
   /** Message Edit: present only in the editable Coding Agent transcript. */
   onEditUserMessage?: (messageId: string) => void;
 }
@@ -44,6 +46,7 @@ function responseCommentsEqual(
 const areEqual = (prevProps: AgentMessageProps, nextProps: AgentMessageProps) => {
   if (
     prevProps.responseTurnNumber !== nextProps.responseTurnNumber ||
+    prevProps.commentCount !== nextProps.commentCount ||
     prevProps.onEditUserMessage !== nextProps.onEditUserMessage ||
     !responseCommentsEqual(
       prevProps.responseComments,
@@ -69,17 +72,24 @@ const areEqual = (prevProps: AgentMessageProps, nextProps: AgentMessageProps) =>
  * (`ReActCycleView`), which is what the transcript orders around the responses.
  */
 export const AgentMessage: React.FC<AgentMessageProps> = memo(
-  ({ message, responseTurnNumber, responseComments, onEditUserMessage }) => {
+  ({
+    message,
+    responseTurnNumber,
+    responseComments,
+    commentCount = 0,
+    onEditUserMessage,
+  }) => {
     if (message.role === "user") {
       const { text, files } = contentToDisplay(message.content);
       const parsed = parseLeadingSkillCommands(text);
       return (
-        <div data-role="user">
+        <div data-role="user" data-message-id={message.id}>
           <UserMessage
             text={parsed.text}
             skills={parsed.skills}
             files={files}
             messageId={message.id}
+            commentCount={commentCount}
             onEdit={
               onEditUserMessage
                 ? () => onEditUserMessage(message.id)
@@ -96,7 +106,11 @@ export const AgentMessage: React.FC<AgentMessageProps> = memo(
     if (!text) return null;
 
     return (
-      <div data-role="assistant" className="mb-4">
+      <div
+        data-role="assistant"
+        data-message-id={message.id}
+        className="mb-4 data-[highlighted=true]:rounded-lg data-[highlighted=true]:ring-2 data-[highlighted=true]:ring-amber-400"
+      >
         <div className="max-w-full">
           <AgentResponse
             messageId={responseTurnNumber === undefined ? undefined : message.id}

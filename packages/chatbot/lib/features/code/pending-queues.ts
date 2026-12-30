@@ -91,7 +91,7 @@ export function midTurnBlockReason(selection: MidTurnSelection): string | null {
     return "Skills cannot be queued while a turn is running (plain text only)";
   }
   if (selection.commentCount > 0) {
-    return "File comments cannot be queued while a turn is running (plain text only)";
+    return "Comments cannot be queued while a turn is running. Wait for the turn to end to send them.";
   }
   if (selection.fileCount > 0) {
     return "Attachments cannot be queued while a turn is running (plain text only)";

@@ -103,10 +103,11 @@ describe("AgentCodeChat composer guards (ticket 03)", () => {
     await screen.findByLabelText("Queue follow-up");
     await screen.findByLabelText("Remove comment on src/a.ts line 3");
 
-    // Turn config and non-text sources do not apply until the next turn.
+    // Turn config and non-text sources do not apply until the next turn,
+    // but pending comment drafts stay editable for the next Turn (ticket 04).
     expectDisabled(screen.getByLabelText("Message options"));
     expectDisabled(screen.getByRole("combobox"));
-    expectDisabled(
+    expectEnabled(
       screen.getByLabelText("Remove comment on src/a.ts line 3"),
     );
     // Composing plain text for the follow-up stays possible.
