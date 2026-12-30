@@ -66,6 +66,7 @@ export interface PendingCommentsApi {
   >;
   readonly countByFile: ReadonlyMap<string, number>;
   readonly upsert: (comment: PendingComment) => void;
+  readonly merge: (comments: readonly PendingComment[]) => void;
   readonly remove: (id: string) => void;
   readonly clear: () => void;
 }
@@ -93,6 +94,7 @@ export function usePendingComments(): PendingCommentsApi {
       byFileAndStartLine: snapshot.byFileAndStartLine,
       countByFile: snapshot.countByFile,
       upsert: store.upsert,
+      merge: store.merge,
       remove: store.remove,
       clear: store.clear,
     }),

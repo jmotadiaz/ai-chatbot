@@ -241,6 +241,12 @@ export function createSessionLifecycle(
           // surviving queues (follow-up or promoted steering); the connect
           // stream's queue-updates sync them from here on.
           pendingQueues: pendingQueuesOf(snapshot.pending),
+          commentThreads: snapshot.commentThreads
+            ? [...snapshot.commentThreads]
+            : [],
+          activeTurnThreadIds: snapshot.activeTurnThreadIds
+            ? [...snapshot.activeTurnThreadIds]
+            : [],
         });
         if (snapshot.running && snapshot.cursor) {
           // Do not await the full SSE stream here: callers (including the

@@ -14,6 +14,7 @@ export type {
   PublicSnapshot,
   ReadonlyCodingAgentSessionStoreArgs,
   SendMessageOptions,
+  SendMessageResult,
   ToolTiming,
   TurnConfig,
 } from "./types";

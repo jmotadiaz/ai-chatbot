@@ -56,6 +56,8 @@ function ReadonlyHarness() {
   void result.promoteToSteering?.("nope");
   // @ts-expect-error readonly results expose no cancel
   void result.cancel?.();
+  // @ts-expect-error readonly results expose no setCommentThreadResolved
+  void result.setCommentThreadResolved?.("t1", true);
   return (
     <p data-testid="messages">
       {result.projection.blocks
@@ -102,18 +104,27 @@ describe("useCodingAgent readonly overload", () => {
     expect(observed).not.toHaveProperty("clearQueue");
     expect(observed).not.toHaveProperty("promoteToSteering");
     expect(observed).not.toHaveProperty("cancel");
+    expect(observed).not.toHaveProperty("setCommentThreadResolved");
   });
 
   it("keeps the interactive overload's full result", () => {
     const interactiveResult: UseCodingAgentResult = {
       messages: [],
-      projection: { blocks: [], turnFilesByBlockId: new Map() },
+      projection: {
+        blocks: [],
+        turnFilesByBlockId: new Map(),
+        commentThreads: [],
+        commentThreadStatus: () => "answered",
+        commentCardsByUserMessageId: new Map(),
+      },
       renderKeyByMessageId: new Map(),
       toolErrors: new Map(),
       turnFiles: new Map(),
+      commentThreads: [],
       isRunning: false,
       isLoading: false,
-      sendMessage: async () => true,
+      sendMessage: async () => ({ accepted: true }),
+      setCommentThreadResolved: async () => true,
       pendingQueues: { steering: [], followUp: [] },
       enqueueFollowUp: async () => {},
       clearQueue: async () => {},

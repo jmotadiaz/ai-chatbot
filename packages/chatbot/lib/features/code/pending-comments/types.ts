@@ -10,6 +10,12 @@ interface PendingCommentBase {
   lineText: string; // Source snapshot for context
   text: string;
   createdAt: number;
+  /**
+   * When set, this draft is a reply to an existing Comment Thread instead of
+   * a new pending comment. Absent on legacy localStorage drafts, which remain
+   * valid new comments.
+   */
+  threadId?: string;
 }
 
 export interface FilePendingComment extends PendingCommentBase {

@@ -4,6 +4,7 @@ import type {
   Message,
   RunAgentParameters,
 } from "@ag-ui/client";
+import type { CommentThread, OutgoingComment } from "coding-agent/protocol";
 import type { ConnectableHttpAgentConfig } from "../connectable-http-agent";
 import type { PendingQueues } from "../pending-queues";
 import type { TurnFilesMap } from "../turn-files";
@@ -39,6 +40,8 @@ export interface PublicSnapshot {
   toolTimings: ReadonlyMap<string, ToolTiming>;
   turnFiles: TurnFilesMap;
   pendingQueues: PendingQueues;
+  commentThreads: readonly CommentThread[];
+  activeTurnThreadIds: readonly string[];
 }
 
 /**
@@ -70,6 +73,19 @@ export interface SendMessageOptions {
    * rewinds the Pi session to just before that Message before prompting.
    */
   branchFromMessageId?: string;
+  /** Structured comments submitted alongside the prompt (spec D2). */
+  comments?: OutgoingComment[];
+}
+
+/**
+ * Outcome of `sendMessage`. `rejectedBeforeStart` tells the caller that the
+ * Turn never started (the optimistic message was rolled back) so it can
+ * re-merge rejected comments into `PendingCommentsStore`; failures after
+ * `RUN_STARTED` keep the optimistic message and never restore comments.
+ */
+export interface SendMessageResult {
+  accepted: boolean;
+  rejectedBeforeStart?: boolean;
 }
 
 interface CodingAgentSessionStoreCommonArgs {
@@ -136,13 +152,20 @@ export interface CodingAgentSessionStore {
   start(): () => void;
   setTurnConfig(config: Partial<TurnConfig>): void;
   /**
-   * Send `content`. Resolves true when the worker accepted it (a fresh turn
-   * opened idle, or plain text queued mid-turn) and false when it was
-   * rejected with the reason already in the banner.
+   * Send `content`. Resolves `{ accepted: true }` when the worker accepted it
+   * (a fresh turn opened idle, or plain text queued mid-turn) and
+   * `{ accepted: false }` when it was rejected with the reason already in the
+   * banner. A rejection before `RUN_STARTED` also reports
+   * `rejectedBeforeStart: true` after rolling back the optimistic message.
    */
   sendMessage(
     content: string | InputContent[],
     options?: SendMessageOptions,
+  ): Promise<SendMessageResult>;
+  /** Resolve or reopen a Comment Thread and patch the snapshot on success. */
+  setCommentThreadResolved(
+    threadId: string,
+    resolved: boolean,
   ): Promise<boolean>;
   enqueueFollowUp(text: string): Promise<void>;
   clearQueue(): Promise<void>;

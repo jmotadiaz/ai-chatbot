@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { Message, ToolCall } from "@ag-ui/client";
+import type { CommentThread, CommentThreadMessage } from "coding-agent/protocol";
 import {
   projectTranscript,
   selectAbandonedBranch,
@@ -612,6 +613,340 @@ describe("findOrphanedResponseComment", () => {
         { ...orphan, messageId: "a1" },
       ]),
     ).toBeDefined();
+  });
+});
+
+function replyCall(id: string, threadId: string, text: string): ToolCall {
+  return {
+    id,
+    type: "function",
+    function: {
+      name: "reply_to_comment",
+      arguments: JSON.stringify({ threadId, text }),
+    },
+  } as ToolCall;
+}
+
+function threadMessage(
+  overrides: Partial<CommentThreadMessage> = {},
+): CommentThreadMessage {
+  return {
+    id: "m1",
+    author: "user",
+    text: "why?",
+    userMessageId: "u1",
+    timestamp: 1,
+    ...overrides,
+  };
+}
+
+function commentThread(overrides: Partial<CommentThread> = {}): CommentThread {
+  return {
+    id: "t1",
+    anchor: {
+      kind: "file",
+      path: "packages/chatbot/components/code/tool-call-detail.tsx",
+      startLine: 87,
+      endLine: 87,
+      excerpt: "const x = 1;",
+    },
+    resolved: false,
+    messages: [threadMessage()],
+    ...overrides,
+  };
+}
+
+describe("projectTranscript comment threads (live replies)", () => {
+  it("projects a successful reply_to_comment call into the matching thread", () => {
+    const thread = commentThread();
+    const projection = project(
+      [
+        userMsg("u1", "/comment"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Use the store.")]),
+        toolMsg("r1", "tc1", "Reply recorded for comment thread t1 (tool-call-detail.tsx:87)."),
+      ],
+      {
+        commentThreads: [thread],
+        activeTurnThreadIds: ["t1"],
+        isRunning: true,
+      },
+    );
+
+    expect(projection.commentThreads).toHaveLength(1);
+    expect(projection.commentThreads[0]?.messages.map((m) => m.id)).toEqual([
+      "m1",
+      "reply-tc1",
+    ]);
+    expect(projection.commentThreads[0]?.messages[1]).toEqual({
+      id: "reply-tc1",
+      author: "agent",
+      text: "Use the store.",
+      userMessageId: "u1",
+      timestamp: 0,
+    });
+    expect(projection.commentThreadStatus(thread)).toBe("answered");
+  });
+
+  it("discards calls still running, calls without a result and errored calls", () => {
+    const thread = commentThread();
+    const running = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Pending")]),
+      ],
+      { commentThreads: [thread], isRunning: true },
+    );
+    expect(running.commentThreads[0]?.messages).toHaveLength(1);
+
+    const rejected = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Rejected")]),
+        toolMsg("r1", "tc1", "Comment thread not part of the active turn."),
+      ],
+      {
+        commentThreads: [thread],
+        toolErrors: new Map([["tc1", true]]),
+        isRunning: true,
+      },
+    );
+    expect(rejected.commentThreads[0]?.messages).toHaveLength(1);
+    const step = onlyCycle(rejected).cycle.steps[0];
+    if (step?.kind !== "tool") throw new Error("expected tool step");
+    expect(step.group.status).toBe("error");
+  });
+
+  it("inherits userMessageId from the thread's last user message despite mid-turn Steering", () => {
+    const thread = commentThread();
+    const projection = project(
+      [
+        userMsg("u1", "/comment"),
+        userMsg("u-steer", "steer mid-turn"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Answer")]),
+        toolMsg("r1", "tc1", "Reply recorded"),
+      ],
+      { commentThreads: [thread], isRunning: true },
+    );
+
+    expect(projection.commentThreads[0]?.messages[1]?.userMessageId).toBe(
+      "u1",
+    );
+  });
+
+  it("dedupes live replies against persisted agent messages by id or text", () => {
+    const persistedByText = commentThread({
+      messages: [
+        threadMessage(),
+        threadMessage({
+          id: "persisted-1",
+          author: "agent",
+          text: "Use the store.",
+          timestamp: 2,
+        }),
+      ],
+    });
+    const live = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Use the store.")]),
+        toolMsg("r1", "tc1", "Reply recorded"),
+      ],
+      { commentThreads: [persistedByText], isRunning: true },
+    );
+    expect(live.commentThreads[0]?.messages).toHaveLength(2);
+    expect(live.commentThreads[0]).toBe(persistedByText);
+
+    const persistedById = commentThread({
+      messages: [
+        threadMessage(),
+        threadMessage({
+          id: "reply-tc1",
+          author: "agent",
+          text: "Different text",
+          timestamp: 2,
+        }),
+      ],
+    });
+    const liveById = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Use the store.")]),
+        toolMsg("r1", "tc1", "Reply recorded"),
+      ],
+      { commentThreads: [persistedById], isRunning: true },
+    );
+    expect(liveById.commentThreads[0]?.messages).toHaveLength(2);
+  });
+
+  it("derives D1 statuses without false replying on old no-reply threads", () => {
+    const oldThread = commentThread({
+      id: "t-old",
+      messages: [threadMessage({ userMessageId: "u-old" })],
+    });
+    const activeThread = commentThread({
+      id: "t-active",
+      messages: [threadMessage({ userMessageId: "u-active" })]
+    });
+    const projection = project([userMsg("u-active")], {
+      commentThreads: [oldThread, activeThread],
+      activeTurnThreadIds: ["t-active"],
+      isRunning: true,
+    });
+    expect(projection.commentThreadStatus(oldThread)).toBe("no_reply");
+    expect(projection.commentThreadStatus(activeThread)).toBe("replying");
+
+    const resolved = project([], {
+      commentThreads: [
+        commentThread({ id: "t-resolved", resolved: true }),
+      ],
+      activeTurnThreadIds: ["t-resolved"],
+      isRunning: true,
+    });
+    expect(resolved.commentThreadStatus(resolved.commentThreads[0]!)).toBe(
+      "resolved",
+    );
+
+    // An older agent reply must not hide that the latest user message is
+    // still unanswered in the active Turn.
+    const repliedEarlier = commentThread({
+      id: "t-active",
+      messages: [
+        threadMessage({ id: "mu0", author: "user", userMessageId: "u0" }),
+        threadMessage({
+          id: "ma0",
+          author: "agent",
+          text: "old answer",
+          userMessageId: "u0",
+          timestamp: 2,
+        }),
+        threadMessage({ id: "mu1", author: "user", userMessageId: "u1", timestamp: 3 }),
+      ],
+    });
+    const stillReplying = project([], {
+      commentThreads: [repliedEarlier],
+      activeTurnThreadIds: ["t-active"],
+      isRunning: true,
+    });
+    expect(
+      stillReplying.commentThreadStatus(stillReplying.commentThreads[0]!),
+    ).toBe("replying");
+
+    const stopped = project([], {
+      commentThreads: [activeThread],
+      activeTurnThreadIds: ["t-active"],
+      isRunning: false,
+    });
+    expect(stopped.commentThreadStatus(stopped.commentThreads[0]!)).toBe(
+      "no_reply",
+    );
+
+    const answered = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "", [replyCall("tc1", "t-active", "Done")]),
+        toolMsg("r1", "tc1", "Reply recorded"),
+      ],
+      {
+        commentThreads: [activeThread],
+        activeTurnThreadIds: ["t-active"],
+        isRunning: true,
+      },
+    );
+    expect(answered.commentThreadStatus(answered.commentThreads[0]!)).toBe(
+      "answered",
+    );
+  });
+
+  it("groups cards per user message with the exchange of that Turn only", () => {
+    const first = commentThread({
+      id: "t1",
+      messages: [
+        threadMessage({ id: "m1", userMessageId: "u1", text: "first" }),
+        threadMessage({
+          id: "m2",
+          author: "agent",
+          text: "first reply",
+          userMessageId: "u1",
+          timestamp: 2,
+        }),
+        threadMessage({
+          id: "m3",
+          author: "user",
+          userMessageId: "u2",
+          text: "follow-up",
+          timestamp: 3,
+        }),
+        threadMessage({
+          id: "m4",
+          author: "agent",
+          text: "second reply",
+          userMessageId: "u2",
+          timestamp: 4,
+        }),
+      ],
+    });
+    const second = commentThread({
+      id: "t2",
+      messages: [threadMessage({ id: "n1", userMessageId: "u1", text: "other" })],
+    });
+    const projection = project([], { commentThreads: [first, second] });
+
+    const u1Cards = projection.commentCardsByUserMessageId.get("u1") ?? [];
+    expect(u1Cards.map((card) => card.thread.id)).toEqual(["t1", "t2"]);
+    expect(u1Cards[0]?.userMessageId).toBe("u1");
+    expect(u1Cards[0]?.exchange.map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect(u1Cards[1]?.exchange.map((m) => m.id)).toEqual(["n1"]);
+
+    const u2Cards = projection.commentCardsByUserMessageId.get("u2") ?? [];
+    expect(u2Cards.map((card) => card.thread.id)).toEqual(["t1"]);
+    expect(u2Cards[0]?.exchange.map((m) => m.id)).toEqual(["m3", "m4"]);
+  });
+
+  it("summarizes reply_to_comment as Reply with file and response anchor labels", () => {
+    const fileThread = commentThread();
+    const fileProjection = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "", [replyCall("tc1", "t1", "Use the store.")]),
+        toolMsg("r1", "tc1", "Reply recorded"),
+      ],
+      { commentThreads: [fileThread], isRunning: true },
+    );
+    const fileStep = onlyCycle(fileProjection).cycle.steps[0];
+    if (fileStep?.kind !== "tool") throw new Error("expected tool step");
+    expect(fileStep.group.summary).toBe(
+      "Reply · tool-call-detail.tsx:87",
+    );
+
+    const responseThread = commentThread({
+      id: "t2",
+      anchor: {
+        kind: "response",
+        messageId: "a1",
+        startLine: 7,
+        endLine: 7,
+        excerpt: "answer",
+      },
+      messages: [threadMessage({ id: "m1", userMessageId: "u2" })],
+    });
+    const responseProjection = project(
+      [
+        userMsg("u1"),
+        assistantMsg("a1", "answer"),
+        userMsg("u2"),
+        assistantMsg("a2", "", [replyCall("tc2", "t2", "Clarified")]),
+        toolMsg("r2", "tc2", "Reply recorded"),
+      ],
+      { commentThreads: [responseThread], isRunning: true },
+    );
+    const responseSteps = responseProjection.blocks.filter(
+      (block) => block.kind === "cycle",
+    );
+    const lastStep = responseSteps[responseSteps.length - 1];
+    if (lastStep?.kind !== "cycle") throw new Error("expected cycle");
+    const toolStep = lastStep.cycle.steps[0];
+    if (toolStep?.kind !== "tool") throw new Error("expected tool step");
+    expect(toolStep.group.summary).toBe("Reply · Response 1 · L7");
   });
 });
 

@@ -346,6 +346,44 @@ describe("describeToolCall", () => {
     expect(desc.summary).toBe("ls");
     expect(desc.title).toBeUndefined();
   });
+
+  it("formats reply_to_comment with the file anchor label", () => {
+    const desc = describeToolCall(
+      "reply_to_comment",
+      { threadId: "t1", text: "Use the store." },
+      { anchorLabel: "tool-call-detail.tsx:87" },
+    );
+    expect(desc.summary).toBe("Reply · tool-call-detail.tsx:87");
+  });
+
+  it("formats reply_to_comment with the response anchor label", () => {
+    expect(
+      describeToolCall(
+        "reply_to_comment",
+        { threadId: "t1", text: "Clarified" },
+        { anchorLabel: "Response 1 · L7" },
+      ).summary,
+    ).toBe("Reply · Response 1 · L7");
+  });
+
+  it("parses the anchor label out of the tool result content and falls back", () => {
+    expect(
+      describeToolCall(
+        "reply_to_comment",
+        { threadId: "t1", text: "Use the store." },
+        {
+          result:
+            "Reply recorded for comment thread t1 (tool-call-detail.tsx:87).",
+        },
+      ).summary,
+    ).toBe("Reply · tool-call-detail.tsx:87");
+    expect(
+      describeToolCall("reply_to_comment", {
+        threadId: "t1",
+        text: "Use the store.",
+      }).summary,
+    ).toBe("Reply");
+  });
 });
 
 describe("truncate", () => {

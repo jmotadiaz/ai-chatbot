@@ -16,6 +16,7 @@ import {
   type InteractiveCodingAgentSessionStoreArgs,
   type ReadonlyCodingAgentSessionStoreArgs,
   type SendMessageOptions,
+  type SendMessageResult,
 } from "@/lib/features/code/coding-agent-session-store";
 
 export {
@@ -27,6 +28,7 @@ export {
 export type {
   AgentStatus,
   SendMessageOptions,
+  SendMessageResult,
   InteractiveCodingAgentSessionStoreArgs,
   ReadonlyCodingAgentSessionStoreArgs,
 } from "@/lib/features/code/coding-agent-session-store";
@@ -48,17 +50,28 @@ export interface UseCodingAgentResult {
   toolErrors: ReadonlyMap<string, true>;
   /** Per-turn changed files, keyed by the turn's last assistant message id. */
   turnFiles: TurnFilesMap;
+  /** Persisted Comment Threads merged with live replies from the active Turn. */
+  commentThreads: TranscriptProjection["commentThreads"];
   isRunning: boolean;
   isLoading: boolean;
   /**
-   * Send `content`. Resolves true when the worker accepted it (a fresh turn
-   * opened idle, or plain text queued mid-turn) and false when it was
-   * rejected with the reason already in the banner — the caller keeps its
-   * draft on false instead of clearing the composer.
+   * Send `content`. Resolves `{ accepted: true }` when the worker accepted it
+   * (a fresh turn opened idle, or plain text queued mid-turn) and
+   * `{ accepted: false }` when it was rejected with the reason already in the
+   * banner. A rejection before RUN_STARTED also reports
+   * `rejectedBeforeStart: true` so the caller can re-merge rejected comments.
    */
   sendMessage: (
     content: string | InputContent[],
     options?: SendMessageOptions,
+  ) => Promise<SendMessageResult>;
+  /**
+   * Resolve or reopen a Comment Thread through the Bridge route and patch the
+   * store snapshot on success. Resolves false on any rejection/error.
+   */
+  setCommentThreadResolved: (
+    threadId: string,
+    resolved: boolean,
   ) => Promise<boolean>;
   /**
    * The worker's two pending queues, stored raw: the queue-update event and
@@ -91,6 +104,7 @@ export interface UseCodingAgentResult {
 export type ReadonlyCodingAgentResult = Omit<
   UseCodingAgentResult,
   | "sendMessage"
+  | "setCommentThreadResolved"
   | "enqueueFollowUp"
   | "clearQueue"
   | "promoteToSteering"
@@ -149,6 +163,8 @@ export function useCodingAgent(
         toolErrors: state.toolErrors,
         toolTimings: state.toolTimings,
         turnFiles: state.turnFiles,
+        commentThreads: state.commentThreads,
+        activeTurnThreadIds: state.activeTurnThreadIds,
         isRunning: state.isRunning,
         project,
         enableResponseComments: !isReadonly,
@@ -158,6 +174,8 @@ export function useCodingAgent(
       state.toolErrors,
       state.toolTimings,
       state.turnFiles,
+      state.commentThreads,
+      state.activeTurnThreadIds,
       state.isRunning,
       project,
       isReadonly,
@@ -170,6 +188,7 @@ export function useCodingAgent(
     renderKeyByMessageId: state.renderKeyByMessageId,
     toolErrors: state.toolErrors,
     turnFiles: state.turnFiles,
+    commentThreads: projection.commentThreads,
     isRunning: state.isRunning,
     isLoading: state.isLoading,
     pendingQueues: state.pendingQueues,
@@ -182,6 +201,7 @@ export function useCodingAgent(
   return {
     ...observed,
     sendMessage: store.sendMessage,
+    setCommentThreadResolved: store.setCommentThreadResolved,
     enqueueFollowUp: store.enqueueFollowUp,
     clearQueue: store.clearQueue,
     promoteToSteering: store.promoteToSteering,

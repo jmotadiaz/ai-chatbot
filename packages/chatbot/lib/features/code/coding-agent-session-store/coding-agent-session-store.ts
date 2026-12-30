@@ -4,6 +4,7 @@ import {
   type InputContent,
   type Message,
 } from "@ag-ui/client";
+import type { OutgoingComment } from "coding-agent/protocol";
 import { ConnectableHttpAgent } from "../connectable-http-agent";
 import { writeClientTrace } from "../client-trace";
 import { contentAttachmentCounts, contentTextLength } from "../attachments";
@@ -29,6 +30,7 @@ import type {
   PageWindowTarget,
   PublicSnapshot,
   SendMessageOptions,
+  SendMessageResult,
   TurnConfig,
 } from "./types";
 
@@ -46,6 +48,7 @@ export type {
   PublicSnapshot,
   ReadonlyCodingAgentSessionStoreArgs,
   SendMessageOptions,
+  SendMessageResult,
   ToolTiming,
   TurnConfig,
 } from "./types";
@@ -228,6 +231,10 @@ export function createCodingAgentSessionStore(
     // chip straight from the snapshot — no queue-update needed first.
     // Queue-update events keep it in sync from here on.
     pendingQueues: pendingQueuesOf(seed?.pending),
+    commentThreads: seed?.commentThreads ? [...seed.commentThreads] : [],
+    activeTurnThreadIds: seed?.activeTurnThreadIds
+      ? [...seed.activeTurnThreadIds]
+      : [],
   };
 
   let snapshot: PublicSnapshot = seeded;
@@ -430,6 +437,7 @@ export function createCodingAgentSessionStore(
           status: { kind: "idle" },
           error: err.message,
           messages: [...agent.messages],
+          activeTurnThreadIds: [],
         });
       },
       onMessagesChanged: () => {
@@ -520,8 +528,8 @@ export function createCodingAgentSessionStore(
   const sendMessage = async (
     content: string | InputContent[],
     options?: SendMessageOptions,
-  ): Promise<boolean> => {
-    if (isReadonly) return false;
+  ): Promise<SendMessageResult> => {
+    if (isReadonly) return { accepted: false };
     const current = snapshot;
     if (current.isRunning) {
       // Message Edit is a rewind of a finished history: it cannot run
@@ -530,39 +538,38 @@ export function createCodingAgentSessionStore(
         applySnapshotPatch({
           error: "A message cannot be edited while a turn is running",
         });
-        return false;
+        return { accepted: false, rejectedBeforeStart: true };
       }
       // Submit duality (ticket 03): with an active turn there is no new
       // turn to open — a second concurrent prompt would only earn the
       // worker's "Session is already running". Plain text goes through
       // the ticket-01 followUp path instead; anything else is a visible
       // error, never a silent enqueue of something the queue rejects.
-      // False keeps the caller's draft (ticket 04): the composer only
-      // clears after the worker accepted the text.
+      // Plain text only mid-turn: structured comments are never queued.
       const text = queueablePlainText(content);
       if (text === null) {
         applySnapshotPatch({
           error:
             "Attachments cannot be queued while a turn is running (plain text only)",
         });
-        return false;
+        return { accepted: false, rejectedBeforeStart: true };
       }
       try {
         await enqueueFollowUp(text);
-        return true;
+        return { accepted: true };
       } catch {
         // Error already in the banner; the caller keeps its draft.
-        return false;
+        return { accepted: false, rejectedBeforeStart: true };
       }
     }
     if (current.isLoading) {
       applySnapshotPatch({ error: "Coding agent session is still loading" });
-      return false;
+      return { accepted: false, rejectedBeforeStart: true };
     }
     const modelId = turnConfig.modelId;
     if (!modelId) {
       applySnapshotPatch({ error: "No model selected" });
-      return false;
+      return { accepted: false, rejectedBeforeStart: true };
     }
     const runId = crypto.randomUUID();
     trace({
@@ -583,6 +590,7 @@ export function createCodingAgentSessionStore(
     });
     applyControlPatch({ shouldReconnect: true });
     const branchFromMessageId = options?.branchFromMessageId;
+    const comments: OutgoingComment[] | undefined = options?.comments;
     // Held only for a Message Edit, to put the transcript back if the run
     // never reaches the worker (see the catch below).
     const displacedMessages = branchFromMessageId
@@ -593,7 +601,10 @@ export function createCodingAgentSessionStore(
     // from the return value and keeps its draft, exactly as with the queue
     // operations. The reason is already in the banner (`onRunFailed`).
     let accepted = true;
+    let rejectedBeforeStart = false;
     let runStarted = false;
+    let runErrored = false;
+    let runErroredBeforeStart = false;
     if (branchFromMessageId) {
       // Message Edit (ADR 0015): the abandoned branch disappears in the same
       // frame as the submit. The run's MESSAGES_SNAPSHOT is the authority on
@@ -616,7 +627,33 @@ export function createCodingAgentSessionStore(
     // the UI does not depend on the transport notifying onMessagesChanged
     // synchronously.
     applySnapshotPatch({ messages: [...agent.messages] });
+
+    // A rejection before RUN_STARTED means the worker never accepted the
+    // Turn: drop the optimistic message (or restore the Message Edit
+    // transcript) and tell the caller to re-merge rejected comments.
+    const rollbackBeforeStart = () => {
+      applyControlPatch({ pendingOptimisticId: null });
+      if (displacedMessages) {
+        agent.setMessages(displacedMessages);
+      } else {
+        agent.setMessages(
+          agent.messages.filter((message) => message.id !== optimisticId),
+        );
+      }
+      applySnapshotPatch({
+        messages: [...agent.messages],
+        activeTurnThreadIds: [],
+      });
+    };
+
     try {
+      const forwardedProps: Record<string, unknown> = {};
+      if (branchFromMessageId) {
+        forwardedProps.branchFromMessageId = branchFromMessageId;
+      }
+      if (comments && comments.length > 0) {
+        forwardedProps.comments = comments;
+      }
       await agent.runAgent(
         {
           runId,
@@ -633,13 +670,15 @@ export function createCodingAgentSessionStore(
                 ]
               : []),
           ],
-          forwardedProps: branchFromMessageId
-            ? { branchFromMessageId }
-            : {},
+          forwardedProps,
         },
         {
           onRunStartedEvent: () => {
             runStarted = true;
+          },
+          onRunErrorEvent: () => {
+            runErrored = true;
+            if (!runStarted) runErroredBeforeStart = true;
           },
           onRunFailed: ({ error: err }) => {
             if (!runStarted && !isAbortError(err)) {
@@ -668,11 +707,19 @@ export function createCodingAgentSessionStore(
         sessionId: args.sessionId,
         eventName: "client.run.complete",
       });
+      if (runErroredBeforeStart && !runStarted) {
+        applyControlPatch({ shouldReconnect: false });
+        rollbackBeforeStart();
+        accepted = false;
+        rejectedBeforeStart = true;
+      } else if (runErrored) {
+        // The stream failed after RUN_STARTED: the Worker already accepted the
+        // prompt/comments, so the optimistic message stays and nothing is
+        // restored to pending comments.
+        accepted = false;
+      }
     } catch (err) {
       applyControlPatch({ pendingOptimisticId: null });
-      if (!runStarted && !isAbortError(err)) {
-        applyControlPatch({ shouldReconnect: false });
-      }
       trace({
         runId,
         sessionId: args.sessionId,
@@ -682,17 +729,48 @@ export function createCodingAgentSessionStore(
           message: err instanceof Error ? err.message : String(err),
         },
       });
-      // A Message Edit is the only run whose optimistic client state diverges
-      // from the worker when the request never lands: the transcript was
-      // already truncated locally. Put it back as it was — the worker's own
-      // history is the next snapshot's business.
-      if (displacedMessages) {
-        agent.setMessages(displacedMessages);
-        applySnapshotPatch({ messages: [...agent.messages] });
+      if (!runStarted) {
+        if (!isAbortError(err)) {
+          applyControlPatch({ shouldReconnect: false });
+        }
+        rollbackBeforeStart();
+        rejectedBeforeStart = true;
       }
       accepted = false;
     }
-    return accepted;
+    return rejectedBeforeStart
+      ? { accepted, rejectedBeforeStart: true }
+      : { accepted };
+  };
+
+  const setCommentThreadResolved = async (
+    threadId: string,
+    resolved: boolean,
+  ): Promise<boolean> => {
+    if (isReadonly) return false;
+    let response: Response;
+    try {
+      response = await fetchImpl(
+        `/api/agent/code/sessions/${encodeURIComponent(args.sessionId)}/comment-threads/${encodeURIComponent(threadId)}/resolve`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resolved }),
+        },
+      );
+    } catch {
+      return false;
+    }
+    if (!response.ok) return false;
+    const existing = snapshot.commentThreads;
+    if (existing.some((thread) => thread.id === threadId)) {
+      applySnapshotPatch({
+        commentThreads: existing.map((thread) =>
+          thread.id === threadId ? { ...thread, resolved } : thread,
+        ),
+      });
+    }
+    return true;
   };
 
   const clearQueue = async (): Promise<void> => {
@@ -789,6 +867,7 @@ export function createCodingAgentSessionStore(
     },
     setTurnConfig,
     sendMessage,
+    setCommentThreadResolved,
     enqueueFollowUp,
     clearQueue,
     promoteToSteering,
