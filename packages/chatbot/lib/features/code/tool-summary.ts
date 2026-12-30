@@ -174,6 +174,35 @@ export interface ToolSummaryOptions extends CompactPathOptions {
   rawArgs?: string;
   result?: string;
   status?: string;
+  /** Human-readable anchor label for `reply_to_comment` (thread/projector). */
+  anchorLabel?: string;
+}
+
+function replyAnchorLabelFromResult(result?: string): string | undefined {
+  if (!result) return undefined;
+  const trimmed = result.trim();
+  // The extension's success content is
+  // `Reply recorded for comment thread <id> (<anchorLabel>).`
+  const match = /^Reply recorded for comment thread\s+\S+\s+\((.+)\)\.?$/.exec(
+    trimmed,
+  );
+  if (match?.[1]?.trim()) return match[1].trim();
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed && typeof parsed === "object") {
+      const record = parsed as { details?: unknown };
+      const details = (record.details ?? parsed) as {
+        anchorLabel?: unknown;
+        messageId?: unknown;
+      };
+      if (typeof details.anchorLabel === "string" && details.anchorLabel.trim()) {
+        return details.anchorLabel.trim();
+      }
+    }
+  } catch {
+    // Not JSON: plain-text content without an anchor label.
+  }
+  return undefined;
 }
 
 export interface ToolDescription {
@@ -306,6 +335,23 @@ export function describeToolCall(
         : extractStreamingArg(options?.rawArgs, "path");
       const title = a?.name && rawPath ? `${a.name} (${rawPath})` : undefined;
       return { summary, title };
+    }
+    case "reply_to_comment": {
+      const explicit =
+        typeof options?.anchorLabel === "string"
+          ? options.anchorLabel.trim()
+          : "";
+      const label =
+        replyAnchorLabelFromResult(options?.result) || explicit || "";
+      const summary = truncate(label ? `Reply · ${label}` : "Reply");
+      const replyText =
+        typeof a?.text === "string" && a.text.trim().length > 0
+          ? a.text.trim()
+          : undefined;
+      return {
+        summary,
+        title: replyText && summary !== replyText ? replyText : undefined,
+      };
     }
     case "subagent": {
       const description =

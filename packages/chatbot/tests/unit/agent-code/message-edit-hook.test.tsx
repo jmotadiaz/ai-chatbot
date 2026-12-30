@@ -74,7 +74,7 @@ function Harness() {
           void sendMessage("edited second question", {
             branchFromMessageId: "u2",
           }).then((result) => {
-            accepted = result;
+            accepted = result.accepted;
           });
         }}
       >

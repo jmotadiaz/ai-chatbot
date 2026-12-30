@@ -1,4 +1,9 @@
 import type { Message } from "@ag-ui/client";
+import type {
+  CommentAnchor,
+  CommentThread,
+  CommentThreadMessage,
+} from "coding-agent/protocol";
 import { describeToolCall } from "./tool-summary";
 import { safeStringify } from "./json";
 import {
@@ -9,11 +14,26 @@ import {
 import type { ToolCallGroup } from "./types";
 import type { TurnChangedFile, TurnFilesMap } from "./turn-files";
 
+export type CommentThreadStatus =
+  | "replying"
+  | "no_reply"
+  | "resolved"
+  | "answered";
+
+export interface CommentThreadCard {
+  readonly thread: CommentThread;
+  readonly userMessageId: string;
+  /** Messages of this thread exchanged in the Turn that owns `userMessageId`. */
+  readonly exchange: readonly CommentThreadMessage[];
+}
+
 export interface ProjectTranscriptArgs {
   messages: readonly Message[];
   toolErrors?: ReadonlyMap<string, true>;
   toolTimings?: ReadonlyMap<string, { startedAt: number; finishedAt?: number }>;
   turnFiles?: TurnFilesMap;
+  commentThreads?: readonly CommentThread[];
+  activeTurnThreadIds?: readonly string[];
   isRunning: boolean;
   project?: string;
   enableResponseComments?: boolean;
@@ -33,11 +53,26 @@ export interface TranscriptProjection {
   readonly blocks: readonly TranscriptBlock[];
   /** Changed files resolved to the block that hosts their card. */
   readonly turnFilesByBlockId: ReadonlyMap<string, readonly TurnChangedFile[]>;
+  /** Persisted threads merged with live `reply_to_comment` replies. */
+  readonly commentThreads: readonly CommentThread[];
+  readonly commentThreadStatus: (thread: CommentThread) => CommentThreadStatus;
+  /** One card per thread per Turn that commented on it, keyed by user message id. */
+  readonly commentCardsByUserMessageId: ReadonlyMap<
+    string,
+    readonly CommentThreadCard[]
+  >;
 }
+
+const EMPTY_COMMENT_THREADS: readonly CommentThread[] = Object.freeze([]);
+const EMPTY_COMMENT_CARDS: ReadonlyMap<string, readonly CommentThreadCard[]> =
+  new Map();
 
 export const EMPTY_TRANSCRIPT_PROJECTION: TranscriptProjection = {
   blocks: [],
   turnFilesByBlockId: new Map(),
+  commentThreads: EMPTY_COMMENT_THREADS,
+  commentThreadStatus: () => "answered",
+  commentCardsByUserMessageId: EMPTY_COMMENT_CARDS,
 };
 
 export interface AbandonedBranch {
@@ -84,6 +119,44 @@ function contentText(message: Message): string {
   return typeof message.content === "string" ? message.content : "";
 }
 
+function formatAnchorLines(anchor: CommentAnchor): string {
+  return anchor.startLine === anchor.endLine
+    ? String(anchor.startLine)
+    : `${anchor.startLine}-${anchor.endLine}`;
+}
+
+function formatAnchorLabel(
+  anchor: CommentAnchor,
+  turnNumberByMessageId: ReadonlyMap<string, number>,
+): string {
+  const lines = formatAnchorLines(anchor);
+  if (anchor.kind === "file") {
+    const base = anchor.path.split("/").pop() || anchor.path;
+    return `${base}:${lines}`;
+  }
+  const ordinal = turnNumberByMessageId.get(anchor.messageId) ?? 1;
+  return `Response ${ordinal} · L${lines}`;
+}
+
+function replyMessageIdFromResult(group: ToolCallGroup): string | undefined {
+  if (!group.result) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(group.result);
+    if (parsed && typeof parsed === "object") {
+      const record = parsed as { details?: unknown; messageId?: unknown };
+      const details = (record.details ?? parsed) as {
+        messageId?: unknown;
+      };
+      if (typeof details.messageId === "string" && details.messageId) {
+        return details.messageId;
+      }
+    }
+  } catch {
+    // Plain-text tool result (the normal live AG-UI shape).
+  }
+  return undefined;
+}
+
 /**
  * Project AG-UI Messages into the transcript the Coding Agent UI renders in a
  * single pass: tool pairing, ReAct Cycles, response comment eligibility and
@@ -97,16 +170,42 @@ export function projectTranscript(
     toolErrors,
     toolTimings,
     turnFiles,
+    commentThreads = EMPTY_COMMENT_THREADS,
+    activeTurnThreadIds,
     isRunning,
     project,
     enableResponseComments = true,
   } = args;
+
+  const threadsById = new Map<string, CommentThread>();
+  for (const thread of commentThreads) threadsById.set(thread.id, thread);
+  const turnNumberByMessageId = new Map<string, number>();
+  {
+    let preTurnNumber = 0;
+    for (const message of messages) {
+      if (message.role === "user") preTurnNumber += 1;
+      else if (message.role === "assistant" && preTurnNumber > 0) {
+        turnNumberByMessageId.set(message.id, preTurnNumber);
+      }
+    }
+  }
+  const anchorLabelForToolCall = (toolName: string, parsed: unknown) => {
+    if (toolName !== "reply_to_comment") return undefined;
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const threadId = (parsed as { threadId?: unknown }).threadId;
+    if (typeof threadId !== "string") return undefined;
+    const thread = threadsById.get(threadId);
+    if (!thread) return undefined;
+    return formatAnchorLabel(thread.anchor, turnNumberByMessageId);
+  };
 
   const blocks: TranscriptBlock[] = [];
   const lastBlockIdByAnchor = new Map<string, string>();
   const toolGroupsById = new Map<string, ToolCallGroup>();
   let cycle: ReActCycle | null = null;
   let turnNumber = 0;
+  let currentUserMessageId: string | undefined;
+  const turnUserMessageIdByToolCallId = new Map<string, string>();
   let candidateResponse: Extract<TranscriptBlock, { kind: "response" }> | null =
     null;
 
@@ -153,9 +252,14 @@ export function projectTranscript(
           const startedAt = timing?.startedAt;
           const finishedAt = timing?.finishedAt;
           const toolName = (tc.function?.name ?? tc.type ?? "tool") as string;
+          if (toolName === "reply_to_comment" && currentUserMessageId) {
+            turnUserMessageIdByToolCallId.set(tc.id, currentUserMessageId);
+          }
+          const anchorLabel = anchorLabelForToolCall(toolName, parsed);
           const desc = describeToolCall(toolName, parsed, {
             project,
             rawArgs: raw,
+            ...(anchorLabel ? { anchorLabel } : {}),
           });
           const group: ToolCallGroup = {
             id: tc.id,
@@ -202,11 +306,16 @@ export function projectTranscript(
         group.status = toolErrors?.has(id) ? "error" : "ok";
         const timing = toolTimings?.get(id);
         group.finishedAt = timing?.finishedAt;
+        const anchorLabel = anchorLabelForToolCall(
+          group.name,
+          group.argsParsed,
+        );
         const desc = describeToolCall(group.name, group.argsParsed, {
           project,
           rawArgs: group.args,
           result: group.result,
           status: group.status,
+          ...(anchorLabel ? { anchorLabel } : {}),
         });
         group.summary = desc.summary;
         group.summaryTitle = desc.title;
@@ -218,6 +327,7 @@ export function projectTranscript(
     if (message.role === "user") {
       finishTurn();
       turnNumber += 1;
+      currentUserMessageId = message.id;
       flushCycle();
       pushBlock({ kind: "user", id: message.id, message });
       continue;
@@ -245,7 +355,137 @@ export function projectTranscript(
     }
   }
 
-  return { blocks, turnFilesByBlockId };
+  // --- Live `reply_to_comment` replies (spec D5) ---
+  // Only successful, completed calls with a tool result project into threads;
+  // rejected calls (`STEP_FINISHED.isError` -> toolErrors) never render.
+  const liveRepliesByThreadId = new Map<string, CommentThreadMessage[]>();
+  for (const group of toolGroupsById.values()) {
+    if (group.name !== "reply_to_comment") continue;
+    if (group.result === undefined) continue;
+    if (group.status !== "ok") continue;
+    if (toolErrors?.has(group.id)) continue;
+    const parsed = group.argsParsed;
+    if (!parsed || typeof parsed !== "object") continue;
+    const record = parsed as { threadId?: unknown; text?: unknown };
+    if (typeof record.threadId !== "string" || record.threadId.length === 0) {
+      continue;
+    }
+    if (typeof record.text !== "string" || record.text.trim().length === 0) {
+      continue;
+    }
+    const thread = threadsById.get(record.threadId);
+    if (!thread) continue;
+    let userMessageId: string | undefined;
+    for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
+      const message = thread.messages[index];
+      if (message?.author === "user") {
+        userMessageId = message.userMessageId;
+        break;
+      }
+    }
+    if (!userMessageId) {
+      userMessageId =
+        thread.messages[thread.messages.length - 1]?.userMessageId ??
+        turnUserMessageIdByToolCallId.get(group.id);
+    }
+    if (!userMessageId) continue;
+    const reply: CommentThreadMessage = {
+      id: replyMessageIdFromResult(group) ?? `reply-${group.id}`,
+      author: "agent",
+      text: record.text,
+      userMessageId,
+      timestamp: group.finishedAt ?? group.startedAt ?? 0,
+    };
+    const matchesExisting = (message: CommentThreadMessage) =>
+      message.id === reply.id ||
+      (message.author === "agent" &&
+        message.text === reply.text &&
+        message.userMessageId === reply.userMessageId);
+    if (thread.messages.some(matchesExisting)) continue;
+    const live = liveRepliesByThreadId.get(thread.id) ?? [];
+    if (live.some(matchesExisting)) continue;
+    live.push(reply);
+    liveRepliesByThreadId.set(thread.id, live);
+  }
+
+  let effectiveCommentThreads = commentThreads;
+  if (liveRepliesByThreadId.size > 0) {
+    effectiveCommentThreads = commentThreads.map((thread) => {
+      const replies = liveRepliesByThreadId.get(thread.id);
+      if (!replies || replies.length === 0) return thread;
+      return { ...thread, messages: [...thread.messages, ...replies] };
+    });
+  }
+
+  const activeTurnIds = new Set(activeTurnThreadIds ?? []);
+  const deriveThreadStatus = (thread: CommentThread): CommentThreadStatus => {
+    if (thread.resolved) return "resolved";
+    if (isRunning && activeTurnIds.has(thread.id)) {
+      let lastUserMessageId: string | undefined;
+      for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
+        const message = thread.messages[index];
+        if (message?.author === "user") {
+          lastUserMessageId = message.userMessageId;
+          break;
+        }
+      }
+      const alreadyReplied = lastUserMessageId
+        ? thread.messages.some(
+            (message) =>
+              message.author === "agent" &&
+              message.userMessageId === lastUserMessageId,
+          )
+        : thread.messages.some((message) => message.author === "agent");
+      if (!alreadyReplied) return "replying";
+    }
+    const lastMessage = thread.messages[thread.messages.length - 1];
+    if (lastMessage?.author === "user") return "no_reply";
+    return "answered";
+  };
+
+  const statusById = new Map<string, CommentThreadStatus>();
+  for (const thread of effectiveCommentThreads) {
+    statusById.set(thread.id, deriveThreadStatus(thread));
+  }
+  const commentThreadStatus = (thread: CommentThread): CommentThreadStatus =>
+    statusById.get(thread.id) ?? deriveThreadStatus(thread);
+
+  const cardLists = new Map<string, CommentThreadCard[]>();
+  for (const thread of effectiveCommentThreads) {
+    const seenUserMessageIds = new Set<string>();
+    for (const message of thread.messages) {
+      if (message.author !== "user") continue;
+      if (!message.userMessageId) continue;
+      if (seenUserMessageIds.has(message.userMessageId)) continue;
+      seenUserMessageIds.add(message.userMessageId);
+      const exchange = thread.messages.filter(
+        (candidate) => candidate.userMessageId === message.userMessageId,
+      );
+      const list = cardLists.get(message.userMessageId) ?? [];
+      list.push({ thread, userMessageId: message.userMessageId, exchange });
+      cardLists.set(message.userMessageId, list);
+    }
+  }
+  const commentCardsByUserMessageId: ReadonlyMap<
+    string,
+    readonly CommentThreadCard[]
+  > =
+    cardLists.size > 0
+      ? new Map(
+          [...cardLists.entries()].map(([key, list]) => [
+            key,
+            Object.freeze([...list]),
+          ]),
+        )
+      : EMPTY_COMMENT_CARDS;
+
+  return {
+    blocks,
+    turnFilesByBlockId,
+    commentThreads: effectiveCommentThreads,
+    commentThreadStatus,
+    commentCardsByUserMessageId,
+  };
 }
 
 /**

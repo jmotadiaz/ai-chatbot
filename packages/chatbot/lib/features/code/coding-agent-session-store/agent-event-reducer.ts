@@ -1,5 +1,10 @@
 import { EventType, type BaseEvent, type Message } from "@ag-ui/client";
-import { isCursorCustom, type AguiEvent } from "coding-agent/agui/event";
+import {
+  isCommentThreadsTurnStartedCustom,
+  isCursorCustom,
+  type AguiEvent,
+} from "coding-agent/agui/event";
+import type { CommentThread } from "coding-agent/protocol";
 import {
   pendingQueuesFromEvent,
 } from "../pending-queues";
@@ -80,6 +85,107 @@ export function cursorFromEvent(event: BaseEvent): CursorEvent | null {
     : null;
 }
 
+function uniqueStrings(values: readonly unknown[] | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values ?? []) {
+    if (typeof value === "string" && value.length > 0 && !seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+function sortMessages(messages: CommentThread["messages"]): CommentThread["messages"] {
+  return [...messages].sort((a, b) => {
+    if (a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
+/**
+ * Idempotent merge for `coding_agent_comment_threads_turn_started`: replaying
+ * the same (or an older) event must never duplicate messages, drop newer live
+ * replies already present in the snapshot, or regress a resolved thread.
+ */
+function mergeCommentThreads(
+  existing: readonly CommentThread[],
+  incoming: readonly CommentThread[],
+): readonly CommentThread[] {
+  if (incoming.length === 0) return existing;
+  let changed = false;
+  const next = [...existing];
+  const indexById = new Map(existing.map((thread, index) => [thread.id, index]));
+
+  for (const incomingThread of incoming) {
+    const existingIndex = indexById.get(incomingThread.id);
+    if (existingIndex === undefined) {
+      indexById.set(incomingThread.id, next.length);
+      next.push(incomingThread);
+      changed = true;
+      continue;
+    }
+    const prev = next[existingIndex]!;
+    const incomingIds = new Set(incomingThread.messages.map((m) => m.id));
+    const existingIds = new Set(prev.messages.map((m) => m.id));
+    let missingIncoming = false;
+    for (const message of incomingThread.messages) {
+      if (!existingIds.has(message.id)) {
+        missingIncoming = true;
+        break;
+      }
+    }
+    const messages = missingIncoming
+      ? sortMessages([
+          ...prev.messages,
+          ...incomingThread.messages.filter((m) => !existingIds.has(m.id)),
+        ])
+      : prev.messages;
+    // Keep local resolution when the existing thread already has evidence the
+    // replayed payload lacks (resolved, an agent reply, or messages not in the
+    // incoming copy); otherwise accept the incoming flag.
+    const hasEvidence =
+      prev.resolved ||
+      prev.messages.some((message) => message.author === "agent") ||
+      prev.messages.some((message) => !incomingIds.has(message.id));
+    const resolved = hasEvidence ? prev.resolved : incomingThread.resolved;
+    if (messages !== prev.messages || resolved !== prev.resolved) {
+      next[existingIndex] = {
+        ...prev,
+        // Anchor is immutable for the life of the thread.
+        anchor: prev.anchor,
+        messages,
+        resolved,
+      };
+      changed = true;
+    }
+  }
+  return changed ? next : existing;
+}
+
+export interface CommentThreadsTurnStarted {
+  userMessageId: string;
+  threads: readonly CommentThread[];
+  activeTurnThreadIds: readonly string[];
+}
+
+export function commentThreadsTurnStartedFromEvent(
+  event: BaseEvent,
+): CommentThreadsTurnStarted | null {
+  const aguiEvent = event as unknown as AguiEvent;
+  if (!isCommentThreadsTurnStartedCustom(aguiEvent)) return null;
+  const value = aguiEvent.value;
+  if (!value || typeof value !== "object") return null;
+  return {
+    userMessageId: typeof value.userMessageId === "string" ? value.userMessageId : "",
+    threads: Array.isArray(value.threads) ? value.threads : [],
+    activeTurnThreadIds: Array.isArray(value.activeTurnThreadIds)
+      ? value.activeTurnThreadIds
+      : [],
+  };
+}
+
 function lastAssistantMessageId(messages: readonly Message[]): string | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index]?.role === "assistant") return messages[index]?.id;
@@ -134,6 +240,19 @@ export function reduceAgentEvent(
     forceSync = true;
   }
 
+  // --- Comment threads turn started (CUSTOM, idempotent on replay) ---
+  const turnStarted = commentThreadsTurnStartedFromEvent(event);
+  if (turnStarted) {
+    patchSnapshot({
+      commentThreads: mergeCommentThreads(
+        snapshot.commentThreads,
+        turnStarted.threads,
+      ),
+      activeTurnThreadIds: uniqueStrings(turnStarted.activeTurnThreadIds),
+    });
+    forceSync = true;
+  }
+
   // --- Per-turn changed files (CUSTOM files-changed) ---
   const changed = filesChangedFromEvent(event);
   if (changed && changed.files.length > 0) {
@@ -174,6 +293,7 @@ export function reduceAgentEvent(
       patchSnapshot({
         isRunning: false,
         status: { kind: "idle" },
+        activeTurnThreadIds: [],
         error:
           typeof message === "string" && message.length > 0
             ? message
@@ -183,6 +303,7 @@ export function reduceAgentEvent(
       patchSnapshot({
         isRunning: false,
         status: { kind: "idle" },
+        activeTurnThreadIds: [],
       });
     }
     forceSync = true;

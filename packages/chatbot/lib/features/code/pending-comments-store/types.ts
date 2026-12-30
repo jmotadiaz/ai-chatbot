@@ -32,6 +32,11 @@ export interface PendingCommentsStore {
   getSnapshot: () => PendingCommentsSnapshot;
   getServerSnapshot: () => PendingCommentsSnapshot;
   upsert: (comment: PendingComment) => void;
+  /**
+   * Re-incorporate restored comments (for example after a rejected send)
+   * without clobbering drafts that exist or were edited locally meanwhile.
+   */
+  merge: (comments: readonly PendingComment[]) => void;
   remove: (id: string) => void;
   clear: () => void;
 }

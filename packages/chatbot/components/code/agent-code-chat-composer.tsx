@@ -289,7 +289,7 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
       // acceptance — a worker blip keeps the draft (error in the banner,
       // text preserved) instead of losing it. The follow-up button
       // (handleFollowUp) already works this way.
-      const accepted = await sendMessage(submitted.content);
+      const { accepted } = await sendMessage(submitted.content);
       if (accepted !== false) {
         setInput("");
         setFiles([]);
@@ -304,7 +304,9 @@ export const AgentCodeChatComposer: React.FC<AgentCodeChatComposerProps> = ({
     clearComments();
     setParkedDraft(null);
     if (branchFromMessageId) onEditEnd();
-    const accepted = await sendMessage(submitted.content, { branchFromMessageId });
+    const { accepted } = await sendMessage(submitted.content, {
+      branchFromMessageId,
+    });
     if (branchFromMessageId && accepted === false) {
       // The worker refused the rewind before any stream existed (a session it
       // is still running, ADR 0016 §2). The hook has already put the transcript

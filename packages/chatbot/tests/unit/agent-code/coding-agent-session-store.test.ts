@@ -304,7 +304,7 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
     const stopFirst = store.start();
     expect(transport.connectAgent).not.toHaveBeenCalled();
 
-    expect(await store.sendMessage("hello")).toBe(true);
+    expect(await store.sendMessage("hello")).toEqual({ accepted: true });
     transport.emit(cursorEvent("e1", 6));
     stopFirst();
 
@@ -525,7 +525,7 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
     ]);
 
     store.setTurnConfig({ modelId: "m2", thinkingLevel: "high" });
-    expect(await store.sendMessage("hello")).toBe(false);
+    expect(await store.sendMessage("hello")).toEqual({ accepted: false });
     await store.enqueueFollowUp("queued");
     await store.clearQueue();
     await store.promoteToSteering("steer");
@@ -553,7 +553,7 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
     store.setTurnConfig({ modelId: "m2", thinkingLevel: "high" });
 
     const accepted = await store.sendMessage("hello");
-    expect(accepted).toBe(true);
+    expect(accepted).toEqual({ accepted: true });
     const runParameters = transport.runAgent.mock.calls[0]![0];
     expect(runParameters?.context).toContainEqual({
       description: "modelId",
@@ -591,5 +591,342 @@ describe("createCodingAgentSessionStore (node, fake transport)", () => {
       store.getSnapshot().renderKeyByMessageId.has("another-user"),
     ).toBe(false);
     stop();
+  });
+
+  it("hydrates commentThreads and activeTurnThreadIds from initialSnapshot and loadSnapshot", async () => {
+    const seededThread = {
+      id: "t1",
+      anchor: {
+        kind: "file" as const,
+        path: "src/a.ts",
+        startLine: 2,
+        endLine: 2,
+        excerpt: "x",
+      },
+      resolved: false,
+      messages: [],
+    };
+    const transport = new FakeTransport();
+    const seeded = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot({
+          commentThreads: [seededThread],
+          activeTurnThreadIds: ["t1"],
+        }),
+      },
+      { transport },
+    );
+    expect(seeded.getSnapshot().commentThreads).toEqual([seededThread]);
+    expect(seeded.getSnapshot().activeTurnThreadIds).toEqual(["t1"]);
+
+    const loadedThread = { ...seededThread, id: "t2" };
+    const { fetchImpl } = makeFetch((url) => {
+      if (url === "/api/agent/code/sessions/s/snapshot") {
+        return jsonResponse({
+          messages: [],
+          cursor: null,
+          running: false,
+          commentThreads: [loadedThread],
+          activeTurnThreadIds: ["t2"],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    const loaded = createCodingAgentSessionStore(
+      { project: "p", sessionId: "s", modelId: "m" },
+      { transport: new FakeTransport(), fetch: fetchImpl },
+    );
+    const stop = loaded.start();
+    await vi.waitFor(() =>
+      expect(loaded.getSnapshot().commentThreads).toEqual([loadedThread]),
+    );
+    expect(loaded.getSnapshot().activeTurnThreadIds).toEqual(["t2"]);
+    stop();
+  });
+
+  it("forwards structured comments in forwardedProps", async () => {
+    const transport = new FakeTransport();
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot(),
+      },
+      { transport },
+    );
+    const comments = [
+      { threadId: "t1", text: "reply" },
+      {
+        anchor: {
+          kind: "file" as const,
+          path: "src/a.ts",
+          startLine: 1,
+          endLine: 1,
+          excerpt: "x",
+        },
+        text: "new comment",
+      },
+    ];
+
+    expect(await store.sendMessage("please review", { comments })).toEqual({
+      accepted: true,
+    });
+    expect(transport.runAgent.mock.calls[0]![0]?.forwardedProps).toEqual({
+      comments,
+    });
+  });
+
+  it("rolls back the optimistic message on a normal send rejected before RUN_STARTED", async () => {
+    const transport = new FakeTransport();
+    transport.runAgent.mockRejectedValueOnce(new Error("HTTP 400: bad comments"));
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot(),
+      },
+      { transport },
+    );
+
+    const result = await store.sendMessage("hello", {
+      comments: [{ threadId: "t1", text: "reply" }],
+    });
+
+    expect(result).toEqual({ accepted: false, rejectedBeforeStart: true });
+    expect(store.getSnapshot().messages).toEqual([]);
+    expect(transport.messages).toEqual([]);
+  });
+
+  it("rolls back when the stream emits RUN_ERROR without RUN_STARTED", async () => {
+    const transport = new FakeTransport();
+    transport.runAgent.mockImplementationOnce(async (_params, subscriber) => {
+      const event = {
+        type: EventType.RUN_ERROR,
+        threadId: "s",
+        runId: "r",
+        message: "rejected",
+      } as BaseEvent;
+      transport.emit(event);
+      subscriber?.onRunErrorEvent?.({
+        event: event as never,
+        messages: transport.messages,
+        state: {},
+        agent: transport as never,
+        input: {} as never,
+      });
+      return {};
+    });
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot(),
+      },
+      { transport },
+    );
+    const stop = store.start();
+
+    const result = await store.sendMessage("hello");
+
+    expect(result).toEqual({ accepted: false, rejectedBeforeStart: true });
+    expect(store.getSnapshot().messages).toEqual([]);
+    expect(store.getSnapshot().error).toBe("rejected");
+    stop();
+  });
+
+  it("restores displaced messages when a Message Edit is rejected before RUN_STARTED", async () => {
+    const history: Message[] = [
+      { id: "u1", role: "user", content: "first" },
+      { id: "a1", role: "assistant", content: "answer" },
+      { id: "u2", role: "user", content: "second" },
+    ];
+    const transport = new FakeTransport();
+    transport.runAgent.mockRejectedValueOnce(new Error("HTTP 409: busy"));
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot({ messages: history }),
+      },
+      { transport },
+    );
+    store.start();
+
+    const result = await store.sendMessage("edited", {
+      branchFromMessageId: "u2",
+    });
+
+    expect(result).toEqual({ accepted: false, rejectedBeforeStart: true });
+    expect(store.getSnapshot().messages).toEqual(history);
+    expect(transport.messages).toEqual(history);
+  });
+
+  it("keeps the optimistic message when a run fails after RUN_STARTED", async () => {
+    const transport = new FakeTransport();
+    transport.runAgent.mockImplementationOnce(async (_params, subscriber) => {
+      const event = {
+        type: EventType.RUN_STARTED,
+        threadId: "s",
+        runId: "r",
+      } as BaseEvent;
+      transport.emit(event);
+      subscriber?.onRunStartedEvent?.({
+        event: event as never,
+        messages: transport.messages,
+        state: {},
+        agent: transport as never,
+        input: {} as never,
+      });
+      throw new Error("stream cut");
+    });
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot(),
+      },
+      { transport },
+    );
+
+    const result = await store.sendMessage("hello");
+
+    expect(result).toEqual({ accepted: false });
+    expect(result.rejectedBeforeStart).toBeFalsy();
+    expect(store.getSnapshot().messages).toHaveLength(1);
+    expect(store.getSnapshot().messages[0]!.id).toMatch(/^optimistic-/);
+    expect(transport.messages).toHaveLength(1);
+  });
+
+  it("returns accepted false and keeps the optimistic message on RUN_ERROR after RUN_STARTED", async () => {
+    const transport = new FakeTransport();
+    transport.runAgent.mockImplementationOnce(async (_params, subscriber) => {
+      const started = {
+        type: EventType.RUN_STARTED,
+        threadId: "s",
+        runId: "r",
+      } as BaseEvent;
+      transport.emit(started);
+      subscriber?.onRunStartedEvent?.({
+        event: started as never,
+        messages: transport.messages,
+        state: {},
+        agent: transport as never,
+        input: {} as never,
+      });
+      const error = {
+        type: EventType.RUN_ERROR,
+        threadId: "s",
+        runId: "r",
+        message: "boom",
+      } as BaseEvent;
+      transport.emit(error);
+      subscriber?.onRunErrorEvent?.({
+        event: error as never,
+        messages: transport.messages,
+        state: {},
+        agent: transport as never,
+        input: {} as never,
+      });
+      return {};
+    });
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot(),
+      },
+      { transport },
+    );
+    const stop = store.start();
+
+    const result = await store.sendMessage("hello", {
+      comments: [{ threadId: "t1", text: "reply" }],
+    });
+
+    expect(result).toEqual({ accepted: false });
+    expect(result.rejectedBeforeStart).toBeFalsy();
+    expect(store.getSnapshot().messages).toHaveLength(1);
+    expect(store.getSnapshot().messages[0]!.id).toMatch(/^optimistic-/);
+    stop();
+  });
+
+  it("patches commentThreads on successful resolve and reports failures without mutating", async () => {
+    const thread = {
+      id: "t1",
+      anchor: {
+        kind: "file" as const,
+        path: "src/a.ts",
+        startLine: 1,
+        endLine: 1,
+        excerpt: "x",
+      },
+      resolved: false,
+      messages: [],
+    };
+    let mode: "ok" | "conflict" | "throw" = "ok";
+    const { fetchImpl, fetchMock } = makeFetch((url, _init) => {
+      if (url.endsWith("/comment-threads/t1/resolve")) {
+        if (mode === "throw") throw new Error("offline");
+        if (mode === "conflict") return new Response("busy", { status: 409 });
+        return jsonResponse({ threadId: "t1", resolved: true });
+      }
+      return new Response(null, { status: 404 });
+    });
+    const transport = new FakeTransport();
+    const store = createCodingAgentSessionStore(
+      {
+        project: "p",
+        sessionId: "s",
+        modelId: "m",
+        initialSnapshot: seedSnapshot({ commentThreads: [thread] }),
+      },
+      { transport, fetch: fetchImpl },
+    );
+
+    expect(await store.setCommentThreadResolved("t1", true)).toBe(true);
+    expect(store.getSnapshot().commentThreads[0]?.resolved).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/agent/code/sessions/s/comment-threads/t1/resolve",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ resolved: true }),
+      }),
+    );
+
+    mode = "conflict";
+    expect(await store.setCommentThreadResolved("t1", false)).toBe(false);
+    expect(store.getSnapshot().commentThreads[0]?.resolved).toBe(true);
+
+    mode = "throw";
+    expect(await store.setCommentThreadResolved("t1", false)).toBe(false);
+    expect(store.getSnapshot().commentThreads[0]?.resolved).toBe(true);
+  });
+
+  it("keeps setCommentThreadResolved inert in readonly mode", async () => {
+    const transport = new FakeTransport();
+    const { fetchImpl, fetchMock } = makeFetch(() =>
+      jsonResponse({ messages: [], cursor: null, running: false }),
+    );
+    const store = createCodingAgentSessionStore(
+      {
+        mode: "readonly",
+        project: "p",
+        sessionId: "s",
+        initialSnapshot: seedSnapshot(),
+      },
+      { transport, fetch: fetchImpl },
+    );
+
+    expect(await store.setCommentThreadResolved("t1", true)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

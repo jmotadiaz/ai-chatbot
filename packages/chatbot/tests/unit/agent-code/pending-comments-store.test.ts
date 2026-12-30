@@ -331,6 +331,149 @@ describe("createPendingCommentsStore", () => {
     expect(store.getSnapshot().comments).toEqual([]);
   });
 
+  it("loads legacy drafts without threadId and round-trips threadId replies", () => {
+    const legacy = {
+      id: "legacy-1",
+      file: "src/a.ts",
+      startLine: 3,
+      endLine: 3,
+      lineText: "const x = 1;",
+      text: "legacy draft",
+      createdAt: 1,
+    };
+    const reply = fileComment({
+      id: "reply-1",
+      threadId: "t1",
+      text: "reply draft",
+    });
+    const { storage, values } = memoryStorage({
+      "coding-agent:comments:s1": JSON.stringify([legacy, reply]),
+    });
+
+    const store = createPendingCommentsStore("s1", { storage });
+
+    expect(store.getSnapshot().comments).toEqual([legacy, reply]);
+    expect(store.getSnapshot().comments[0]?.threadId).toBeUndefined();
+    expect(store.getSnapshot().comments[1]?.threadId).toBe("t1");
+    expect(JSON.parse(values.get("coding-agent:comments:s1") ?? "[]")).toEqual([
+      legacy,
+      reply,
+    ]);
+  });
+
+  it("merges restored comments without clobbering newer or edited local drafts", () => {
+    const { storage } = memoryStorage();
+    const store = createPendingCommentsStore("s1", { storage });
+    const editedLocal = fileComment({ id: "c1", text: "edited locally" });
+    const localReply = fileComment({
+      id: "reply-1",
+      threadId: "t1",
+      text: "local reply",
+    });
+    store.upsert(editedLocal);
+    store.upsert(localReply);
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    const restoredNew = fileComment({
+      id: "c2",
+      file: "src/b.ts",
+      startLine: 8,
+      endLine: 8,
+      text: "restored new",
+    });
+    store.merge([
+      fileComment({ id: "c1", text: "stale restored text" }),
+      fileComment({
+        id: "reply-other-id",
+        threadId: "t1",
+        text: "stale restored reply",
+      }),
+      fileComment({
+        id: "c9",
+        file: "src/a.ts",
+        startLine: 3,
+        endLine: 3,
+        text: "same anchor restored",
+      }),
+      restoredNew,
+    ]);
+
+    expect(store.getSnapshot().comments).toEqual([
+      editedLocal,
+      localReply,
+      restoredNew,
+    ]);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // A second merge of the same payload is a true no-op.
+    store.merge([restoredNew]);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts only new pending file comments in countByFile, excluding replies", () => {
+    const { storage } = memoryStorage();
+    const store = createPendingCommentsStore("s1", { storage });
+    store.upsert(fileComment({ id: "new-a", file: "src/a.ts" }));
+    store.upsert(
+      fileComment({
+        id: "reply-a",
+        file: "src/a.ts",
+        startLine: 10,
+        endLine: 10,
+        threadId: "t1",
+      }),
+    );
+    store.upsert(
+      fileComment({
+        id: "reply-b",
+        file: "src/b.ts",
+        startLine: 2,
+        endLine: 2,
+        threadId: "t2",
+      }),
+    );
+
+    expect(store.getSnapshot().countByFile.get("src/a.ts")).toBe(1);
+    expect(store.getSnapshot().countByFile.has("src/b.ts")).toBe(false);
+  });
+
+  it("keeps at most one pending reply per threadId, replacing the older draft", () => {
+    const { storage } = memoryStorage();
+    const store = createPendingCommentsStore("s1", { storage });
+    const first = fileComment({
+      id: "reply-1",
+      threadId: "t1",
+      text: "first draft",
+    });
+    const second = fileComment({
+      id: "reply-2",
+      threadId: "t1",
+      text: "second draft",
+    });
+
+    store.upsert(first);
+    store.upsert(second);
+
+    expect(store.getSnapshot().comments).toEqual([second]);
+  });
+
+  it("replaces overlapping new comments on the same anchor", () => {
+    const { storage } = memoryStorage();
+    const store = createPendingCommentsStore("s1", { storage });
+    store.upsert(fileComment({ id: "a", startLine: 3, endLine: 5 }));
+    const overlapping = fileComment({
+      id: "b",
+      startLine: 4,
+      endLine: 6,
+      text: "overlap",
+    });
+
+    store.upsert(overlapping);
+
+    expect(store.getSnapshot().comments).toEqual([overlapping]);
+  });
+
   it("supports an injected storage key override", () => {
     const { storage, values } = memoryStorage({
       "custom:key": JSON.stringify([fileComment({ id: "custom" })]),

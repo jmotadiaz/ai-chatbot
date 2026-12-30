@@ -1,4 +1,5 @@
 import { EventType, type BaseEvent, type Message } from "@ag-ui/client";
+import type { CommentThread } from "coding-agent/protocol";
 import { describe, it, expect } from "vitest";
 import {
   reduceAgentEvent,
@@ -22,6 +23,8 @@ function snapshot(overrides: Partial<PublicSnapshot> = {}): PublicSnapshot {
     toolTimings: new Map(),
     turnFiles: new Map(),
     pendingQueues: { steering: [], followUp: [] },
+    commentThreads: [],
+    activeTurnThreadIds: [],
     ...overrides,
   };
 }
@@ -64,6 +67,41 @@ const filesChangedEvent = (value: {
     name: "coding_agent_files_changed",
     value,
   }) as BaseEvent;
+
+const turnStartedEvent = (value: {
+  userMessageId: string;
+  threads: CommentThread[];
+  activeTurnThreadIds: string[];
+}): BaseEvent =>
+  ({
+    type: EventType.CUSTOM,
+    name: "coding_agent_comment_threads_turn_started",
+    value,
+  }) as BaseEvent;
+
+function thread(overrides: Partial<CommentThread> = {}): CommentThread {
+  return {
+    id: "t1",
+    anchor: {
+      kind: "file",
+      path: "src/a.ts",
+      startLine: 3,
+      endLine: 3,
+      excerpt: "const x = 1;",
+    },
+    resolved: false,
+    messages: [
+      {
+        id: "m1",
+        author: "user",
+        text: "why?",
+        userMessageId: "u1",
+        timestamp: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
 
 describe("reduceAgentEvent", () => {
   it("returns only a control patch for a cursor-only event", () => {
@@ -252,6 +290,83 @@ describe("reduceAgentEvent", () => {
       "u1",
     ]);
     expect(result.defer).toBe(false);
+  });
+
+  it("merges comment threads turn-started events idempotently and dedupes active ids", () => {
+    const event = turnStartedEvent({
+      userMessageId: "u1",
+      threads: [thread()],
+      activeTurnThreadIds: ["t1", "t2", "t1"],
+    });
+    const first = reduceAgentEvent(event, snapshot(), control());
+    expect(first.snapshotPatch?.commentThreads).toEqual([thread()]);
+    expect(first.snapshotPatch?.activeTurnThreadIds).toEqual(["t1", "t2"]);
+    expect(first.defer).toBe(false);
+
+    const existing = [
+      thread({
+        messages: [
+          ...thread().messages,
+          {
+            id: "a1",
+            author: "agent",
+            text: "because",
+            userMessageId: "u1",
+            timestamp: 2,
+          },
+        ],
+      }),
+    ];
+    const replay = reduceAgentEvent(
+      event,
+      snapshot({ commentThreads: existing }),
+      control(),
+    );
+    expect(replay.snapshotPatch?.commentThreads).toEqual(existing);
+    expect(replay.snapshotPatch?.commentThreads?.[0]?.messages).toHaveLength(2);
+  });
+
+  it("does not regress resolved threads on replayed turn-started events", () => {
+    const resolved = [thread({ resolved: true })];
+    const replayed = reduceAgentEvent(
+      turnStartedEvent({
+        userMessageId: "u1",
+        threads: [thread({ resolved: false })],
+        activeTurnThreadIds: ["t1"],
+      }),
+      snapshot({ commentThreads: resolved }),
+      control(),
+    );
+    expect(replayed.snapshotPatch?.commentThreads?.[0]?.resolved).toBe(true);
+
+    const newlyResolved = reduceAgentEvent(
+      turnStartedEvent({
+        userMessageId: "u1",
+        threads: [thread({ resolved: true })],
+        activeTurnThreadIds: ["t1"],
+      }),
+      snapshot({ commentThreads: [thread({ resolved: false })] }),
+      control(),
+    );
+    expect(newlyResolved.snapshotPatch?.commentThreads?.[0]?.resolved).toBe(
+      true,
+    );
+  });
+
+  it("clears activeTurnThreadIds on RUN_FINISHED and RUN_ERROR", () => {
+    const finished = reduceAgentEvent(
+      { type: EventType.RUN_FINISHED } as BaseEvent,
+      snapshot({ isRunning: true, activeTurnThreadIds: ["t1"] }),
+      control(),
+    );
+    expect(finished.snapshotPatch?.activeTurnThreadIds).toEqual([]);
+
+    const errored = reduceAgentEvent(
+      { type: EventType.RUN_ERROR, message: "boom" } as BaseEvent,
+      snapshot({ isRunning: true, activeTurnThreadIds: ["t1"] }),
+      control(),
+    );
+    expect(errored.snapshotPatch?.activeTurnThreadIds).toEqual([]);
   });
 
   it("clears pending optimistic state and surfaces RUN_ERROR in the banner", () => {
