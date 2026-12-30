@@ -82,6 +82,7 @@ export const RPC_METHOD_NAMES = [
   "getSessionSkills",
   "getSessionPrompts",
   "resolvePrompt",
+  "setCommentThreadResolved",
 ] as const;
 
 /** A method name the worker dispatches through its RPC table. */
@@ -261,6 +262,20 @@ export interface SendPromptParams<
   _traceRunId?: string;
   /** Structured comments submitted with this prompt. */
   comments?: OutgoingComment[];
+}
+
+/** Parameters of `setCommentThreadResolved`. */
+export interface SetCommentThreadResolvedParams {
+  sessionId: string;
+  project?: string;
+  threadId: string;
+  resolved: boolean;
+}
+
+/** Result of `setCommentThreadResolved`. */
+export interface SetCommentThreadResolvedResult {
+  threadId: string;
+  resolved: boolean;
 }
 
 /* ------------------------------------------------------------------------- *

@@ -4,7 +4,11 @@ import type {
   SessionSummary,
   WorkerSkill,
 } from "coding-agent/client";
-import type { PendingQueues, TurnChangedFile } from "coding-agent/protocol";
+import type {
+  CommentThread,
+  PendingQueues,
+  TurnChangedFile,
+} from "coding-agent/protocol";
 import type { ThinkingLevel } from "@/lib/features/foundation-model/config";
 
 /**
@@ -46,6 +50,13 @@ export interface SessionSnapshot {
    * compatibility with older workers.
    */
   turnFiles?: Record<string, TurnChangedFile[]>;
+  /**
+   * Comment threads projected from the active branch by the worker. Optional
+   * for rollout compatibility with older workers.
+   */
+  commentThreads?: CommentThread[];
+  /** Thread ids included in the currently running Turn (empty when idle). */
+  activeTurnThreadIds?: string[];
 }
 
 /**

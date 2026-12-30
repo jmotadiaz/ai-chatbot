@@ -159,6 +159,64 @@ function seedRunningSession(sessionId: string) {
   } as never);
 }
 
+/** A session with one projected comment thread, optionally with a Turn in flight. */
+function seedCommentThreadSession(
+  sessionId: string,
+  options: { running: boolean },
+) {
+  const branch: Array<Record<string, unknown>> = [
+    {
+      type: "message",
+      id: "e-u1",
+      parentId: null,
+      message: {
+        role: "user",
+        content: "seed",
+        messageId: "pk-u1",
+        commentInputs: [
+          {
+            threadId: "t_comment_1",
+            messageId: "cm-1",
+            anchor: {
+              kind: "file",
+              path: "src/a.ts",
+              startLine: 1,
+              endLine: 1,
+              excerpt: "const a = 1;",
+            },
+            text: "why?",
+            timestamp: 1000,
+          },
+        ],
+      },
+    },
+  ];
+  const sessionManager = {
+    getBranch: () => branch,
+    appendCustomEntry: (customType: string, data: unknown) => {
+      branch.push({
+        type: "custom",
+        id: `e-custom-${branch.length}`,
+        parentId: branch[branch.length - 1]?.id ?? null,
+        customType,
+        data,
+      });
+    },
+  };
+  workspace.getSessionRegistry().set(sessionId, {
+    sessionId,
+    project: "p",
+    runtime: {
+      session: {
+        messages: [],
+        isStreaming: options.running,
+        sessionManager,
+      },
+    } as never,
+    eventLog: new SessionEventLog(),
+  } as never);
+}
+
 const HAPPY_RUN_EVENTS = [
   { type: "agent_start" },
   {
@@ -192,9 +250,17 @@ const REALIZE = {
   "epoch-mismatch": () => seedIdleSession("restarted-session"),
   "session-not-found": () => undefined,
   "message-edit-rejected": () => seedRunningSession("running-session"),
+  "comment-thread-resolved": () =>
+    seedCommentThreadSession("comment-thread-session", { running: false }),
+  "comment-thread-resolve-conflict": () =>
+    seedCommentThreadSession("comment-thread-running-session", { running: true }),
 } satisfies Record<FixtureName, () => unknown>;
 
-type ClientMethod = "sendPrompt" | "connectToSession" | "followUp";
+type ClientMethod =
+  | "sendPrompt"
+  | "connectToSession"
+  | "followUp"
+  | "setCommentThreadResolved";
 
 /** Drives the real client with the fixture's own request. */
 async function callClient(
@@ -433,5 +499,89 @@ describe("conformance: getSessionSnapshot carries JSON-serializable turnFiles", 
     // Unknown session degrades cleanly with empty turnFiles record (matching DEFAULT_SNAPSHOT).
     const missing = await client.getSessionSnapshot({ sessionId: "unknown-session" });
     expect(missing.turnFiles).toEqual({});
+  });
+});
+
+describe("conformance: getSessionSnapshot carries JSON-serializable commentThreads", () => {
+  it("projects comment threads and their resolution state over real HTTP through WorkerClient", async () => {
+    const branch = [
+      {
+        type: "message",
+        id: "e-u1",
+        parentId: null,
+        message: {
+          role: "user",
+          content: "review",
+          messageId: "pk-u1",
+          commentInputs: [
+            {
+              threadId: "t-1",
+              messageId: "cm-1",
+              anchor: {
+                kind: "file",
+                path: "src/a.ts",
+                startLine: 2,
+                endLine: 3,
+                excerpt: "const a = 1;",
+              },
+              text: "why two states?",
+              timestamp: 1000,
+            },
+          ],
+        },
+      },
+      {
+        type: "custom",
+        id: "e-c1",
+        parentId: "e-u1",
+        customType: "comment_thread_resolved",
+        data: { threadId: "t-1", resolved: true },
+      },
+    ];
+    workspace.getSessionRegistry().set("snap-comment-threads", {
+      sessionId: "snap-comment-threads",
+      project: "p",
+      runtime: {
+        session: {
+          messages: [],
+          isStreaming: false,
+          sessionManager: { getBranch: () => branch },
+        },
+      } as never,
+      eventLog: new SessionEventLog(),
+    } as never);
+
+    const client = new WorkerClient(baseUrl);
+    const snapshot = await client.getSessionSnapshot({ sessionId: "snap-comment-threads" });
+    expect(snapshot.commentThreads).toEqual([
+      {
+        id: "t-1",
+        anchor: {
+          kind: "file",
+          path: "src/a.ts",
+          startLine: 2,
+          endLine: 3,
+          excerpt: "const a = 1;",
+        },
+        resolved: true,
+        messages: [
+          {
+            id: "cm-1",
+            author: "user",
+            text: "why two states?",
+            userMessageId: "pk-u1",
+            timestamp: 1000,
+          },
+        ],
+      },
+    ]);
+    expect(snapshot.activeTurnThreadIds).toEqual([]);
+    expect(JSON.parse(JSON.stringify(snapshot.commentThreads))).toEqual(
+      snapshot.commentThreads,
+    );
+
+    const missing = await client.getSessionSnapshot({ sessionId: "unknown-session" });
+    expect(missing.commentThreads).toEqual([]);
+    expect(missing.activeTurnThreadIds).toEqual([]);
   });
 });

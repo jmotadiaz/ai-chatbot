@@ -10,6 +10,9 @@ import {
 } from "../protocol";
 import type { OutgoingComment } from "../protocol";
 
+export const COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE =
+  "Cannot resolve a comment thread while the agent is running";
+
 export const MAX_COMMENTS_PER_SEND = 25;
 export const MAX_COMMENT_TEXT_LENGTH = 8_000;
 export const MAX_COMMENT_EXCERPT_LENGTH = 4_000;
