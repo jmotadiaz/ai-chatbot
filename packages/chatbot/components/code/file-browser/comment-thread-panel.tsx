@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -17,7 +18,10 @@ import {
   type CommentPopupAlign,
   type PopupCoords,
 } from "./comment-composer";
-import { commentThreadActivity } from "@/lib/features/code/comment-threads/thread-status";
+import {
+  deriveCommentThreadStatus,
+  type CommentThreadStatus,
+} from "@/lib/features/code/comment-threads/thread-status";
 import { Button } from "@/components/ui/button";
 import { useKeyboardInset } from "@/components/ui/dropdown";
 import { Textarea as TextareaUI } from "@/components/ui/textarea";
@@ -40,6 +44,10 @@ export interface ThreadConversationProps {
   isRunning: boolean;
   activeTurnThreadIds: readonly string[];
   onResolveThread?: (threadId: string, resolved: boolean) => void;
+  /** Custom reply-to-pending handler (chat cards compute turn metadata). */
+  onAddReply?: (thread: CommentThread, text: string) => void;
+  /** Optional status override when the caller already derived thread status. */
+  status?: CommentThreadStatus;
   className?: string;
 }
 
@@ -52,6 +60,8 @@ export const ThreadConversation: React.FC<ThreadConversationProps> = ({
   isRunning,
   activeTurnThreadIds,
   onResolveThread,
+  onAddReply,
+  status: statusOverride,
   className,
 }) => {
   const { comments, upsert } = usePendingComments();
@@ -60,16 +70,22 @@ export const ThreadConversation: React.FC<ThreadConversationProps> = ({
     [comments, thread.id],
   );
   const [text, setText] = useState(() => existingDraft?.text ?? "");
-  const activity = commentThreadActivity(
-    thread,
-    isRunning,
-    activeTurnThreadIds,
-  );
+  const status =
+    statusOverride ??
+    deriveCommentThreadStatus(thread, {
+      isRunning,
+      activeTurnThreadIds,
+    });
   const trimmed = text.trim();
   const resolveDisabled = isRunning || !onResolveThread;
 
   const submitReply = () => {
     if (!trimmed) return;
+    if (onAddReply) {
+      onAddReply(thread, trimmed);
+      setText("");
+      return;
+    }
     const base = {
       id: existingDraft?.id ?? crypto.randomUUID(),
       threadId: thread.id,
@@ -105,9 +121,9 @@ export const ThreadConversation: React.FC<ThreadConversationProps> = ({
 
   return (
     <div className={cn("space-y-3", className)}>
-      {(activity === "replying" || activity === "no-reply") && (
+      {(status === "replying" || status === "no_reply") && (
         <div className="flex items-center gap-2 text-xs">
-          {activity === "replying" ? (
+          {status === "replying" ? (
             <span
               role="status"
               className="rounded-md bg-secondary px-2 py-0.5 font-medium text-muted-foreground"
@@ -212,6 +228,8 @@ export interface CommentThreadPanelProps {
   isRunning?: boolean;
   activeTurnThreadIds?: readonly string[];
   onResolveThread?: (threadId: string, resolved: boolean) => void;
+  onAddReply?: (thread: CommentThread, text: string) => void;
+  status?: CommentThreadStatus;
   onClose: () => void;
 }
 
@@ -228,8 +246,16 @@ export const CommentThreadPanel: React.FC<CommentThreadPanelProps> = ({
   isRunning = false,
   activeTurnThreadIds = [],
   onResolveThread,
+  onAddReply,
+  status,
   onClose,
 }) => {
+  const closeAndFocusAnchor = useCallback(() => {
+    onClose();
+    if (anchorEl && anchorEl.isConnected) {
+      anchorEl.focus({ preventScroll: true });
+    }
+  }, [anchorEl, onClose]);
   const [isDesktop, setIsDesktop] = useState<boolean>(readIsDesktop);
   const [coords, setCoords] = useState<PopupCoords | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -248,11 +274,11 @@ export const CommentThreadPanel: React.FC<CommentThreadPanelProps> = ({
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      closeAndFocusAnchor();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [closeAndFocusAnchor]);
 
   useLayoutEffect(() => {
     const updatePosition = () => {
@@ -345,7 +371,7 @@ export const CommentThreadPanel: React.FC<CommentThreadPanelProps> = ({
                 <span className="shrink-0 rounded-md bg-input px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                   {rangeCode}
                 </span>
-                {thread.resolved && (
+                {(thread.resolved || status === "resolved") && (
                   <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                     Resolved
                   </span>
@@ -358,7 +384,7 @@ export const CommentThreadPanel: React.FC<CommentThreadPanelProps> = ({
             size="icon"
             type="button"
             aria-label="Close"
-            onClick={onClose}
+            onClick={closeAndFocusAnchor}
             className="absolute top-2.5 right-2.5 size-7"
           >
             <X size={16} aria-hidden="true" />
@@ -371,6 +397,8 @@ export const CommentThreadPanel: React.FC<CommentThreadPanelProps> = ({
             isRunning={isRunning}
             activeTurnThreadIds={activeTurnThreadIds}
             onResolveThread={onResolveThread}
+            onAddReply={onAddReply}
+            status={status}
           />
         </div>
       </motion.div>

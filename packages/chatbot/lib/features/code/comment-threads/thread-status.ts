@@ -15,7 +15,7 @@ export interface CommentThreadStatusContext {
 
 /**
  * The single source of truth for Comment Thread status across the transcript
- * cards, inline response threads and File Browser panel:
+ * cards, response thread panels and File Browser panel:
  *
  * - `resolved` wins over every active/waiting state (spec D1).
  * - `replying` requires a running Turn that includes the thread and no agent

@@ -21,3 +21,7 @@
 **Blocked by:** 04
 
 **Status:** resolved
+
+## Comments
+
+- **2026-12-30 — Corrección de diseño del operador:** la apertura de un hilo desde la marca de un bloque de respuesta del agente (y `"Show in response"` desde una tarjeta) pasa de despliegue en línea a **panel flotante** (reutilizando `CommentThreadPanel`, `role="dialog"`, panel inferior en móvil `<= 820px`, `Escape` devuelve foco al ancla), igual que en el File Browser. Las **tarjetas bajo el mensaje de usuario** se mantienen **en línea** en el flujo del chat. `spec.md` (US 21 y D8) actualizada en consecuencia.

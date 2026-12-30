@@ -4,10 +4,9 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
-  type ReactNode,
 } from "react";
-import { Check, MessageSquare, RotateCcw, X } from "lucide-react";
 import type { CommentThread } from "coding-agent/protocol";
 import { CodingAgentMarkdownAnchor } from "./coding-agent-markdown-anchor";
 import { CommentableMarkdown } from "./commentable-markdown";
@@ -15,188 +14,19 @@ import {
   CommentComposer,
   type CommentPopupAlign,
 } from "./file-browser/comment-composer";
+import { CommentThreadPanel } from "./file-browser/comment-thread-panel";
 import { usePendingComments } from "./comments/pending-comments-provider";
-import { ThreadStatusBadge } from "./comments/thread-status-badge";
 import type {
   LineRange,
   ResponsePendingComment,
 } from "@/lib/features/code/pending-comments/types";
 import type { CommentThreadStatus } from "@/lib/features/code/transcript-projector";
 import { deriveCommentThreadStatus } from "@/lib/features/code/comment-threads/thread-status";
-import {
-  parseMarkdownBlocks,
-  type MarkdownBlock,
-} from "@/lib/features/code/markdown-comment-blocks";
 import { Response } from "@/components/chat/response";
-import { Button } from "@/components/ui/button";
 
 const COMPONENTS = { a: CodingAgentMarkdownAnchor };
 const NO_COMMENTS: readonly ResponsePendingComment[] = [];
 const NO_THREADS: readonly CommentThread[] = [];
-
-function anchorRangeLabel(thread: CommentThread): string {
-  const { startLine, endLine } = thread.anchor;
-  return startLine === endLine
-    ? `Response · L${startLine}`
-    : `Response · L${startLine}–${endLine}`;
-}
-
-interface InlineThreadPanelProps {
-  thread: CommentThread;
-  status: CommentThreadStatus;
-  isRunning: boolean;
-  onCollapse: () => void;
-  onResolveCommentThread?: (threadId: string, resolved: boolean) => Promise<boolean>;
-  onAddCommentReply?: (thread: CommentThread, text: string) => void;
-}
-
-const InlineThreadPanel: React.FC<InlineThreadPanelProps> = ({
-  thread,
-  status,
-  isRunning,
-  onCollapse,
-  onResolveCommentThread,
-  onAddCommentReply,
-}) => {
-  const [replyText, setReplyText] = useState("");
-  const trimmedReply = replyText.trim();
-
-  const submitReply = () => {
-    if (!trimmedReply) return;
-    onAddCommentReply?.(thread, trimmedReply);
-    setReplyText("");
-  };
-
-  const handleResolve = () => {
-    if (!onResolveCommentThread) return;
-    const nextResolved = !thread.resolved;
-    Promise.resolve(onResolveCommentThread(thread.id, nextResolved))
-      .then((ok) => {
-        if (ok && nextResolved) onCollapse();
-      })
-      .catch(() => {
-        // The rejection is surfaced by the session store; keep the thread open.
-      });
-  };
-
-  return (
-    <section
-      data-testid="inline-comment-thread"
-      data-thread-id={thread.id}
-      data-inline-thread-id={thread.id}
-      aria-label={`Comment thread on ${anchorRangeLabel(thread)}`}
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.stopPropagation();
-        onCollapse();
-      }}
-      className="mx-3 mt-1 mb-3 rounded-lg border border-border bg-background shadow-sm"
-    >
-      <header className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <MessageSquare
-          size={13}
-          aria-hidden="true"
-          className="shrink-0 text-blue-700 dark:text-blue-300"
-        />
-        <span className="font-mono text-xs text-muted-foreground">
-          {anchorRangeLabel(thread)}
-        </span>
-        <ThreadStatusBadge
-          status={thread.resolved ? "resolved" : status}
-          testId="inline-thread-status"
-        />
-        <Button
-          type="button"
-          variant="icon"
-          size="icon"
-          aria-label="Collapse thread"
-          title="Collapse thread"
-          onClick={onCollapse}
-          className="ml-auto size-7"
-        >
-          <X size={14} aria-hidden="true" />
-        </Button>
-      </header>
-
-      <div
-        data-testid="inline-thread-messages"
-        className="flex flex-col gap-2 px-3 py-2.5"
-      >
-        {thread.messages.map((message) => (
-          <div
-            key={message.id}
-            data-testid={`inline-thread-message-${message.author}`}
-            data-author={message.author}
-          >
-            <div className="mb-0.5 text-xs font-semibold text-muted-foreground">
-              {message.author === "agent" ? "Coding Agent" : "You"}
-            </div>
-            <div className="text-sm wrap-anywhere">
-              <Response components={COMPONENTS}>{message.text}</Response>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <span className="text-xs text-muted-foreground">Comment thread</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isRunning}
-          onClick={handleResolve}
-          className="h-7 gap-1 px-2 text-xs"
-        >
-          {thread.resolved ? (
-            <RotateCcw className="size-3.5" aria-hidden="true" />
-          ) : (
-            <Check className="size-3.5" aria-hidden="true" />
-          )}
-          {thread.resolved ? "Reopen" : "Resolve"}
-        </Button>
-      </div>
-
-      <div className="border-t border-border px-3 py-2">
-        <div className="rounded-lg border border-border">
-          <textarea
-            value={replyText}
-            onChange={(event) => setReplyText(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                (event.metaKey || event.ctrlKey)
-              ) {
-                event.preventDefault();
-                event.stopPropagation();
-                submitReply();
-              }
-            }}
-            rows={2}
-            placeholder={thread.resolved ? "Reply to reopen…" : "Reply…"}
-            aria-label={thread.resolved ? "Reply to reopen" : "Reply"}
-            className="w-full resize-none rounded-t-lg bg-transparent px-2.5 py-2 text-sm outline-none"
-          />
-          <div className="flex items-center justify-between gap-2 border-t border-border px-2 py-1.5">
-            <span className="text-xs text-muted-foreground">
-              ⌘↵ add to message
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!trimmedReply}
-              onClick={submitReply}
-              className="h-7 px-2 text-xs"
-            >
-              Add to message
-            </Button>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-};
 
 interface SelectedResponseAnchor extends LineRange {
   anchorEl: HTMLElement | null;
@@ -294,8 +124,15 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
       return changed ? next : current;
     });
   }, [openThreads]);
+  // Floating panels do not stack: at most one response thread floats at a time.
   const expandedThreads = useMemo(
-    () => openThreads.filter((thread) => expandedSet.has(thread.id)),
+    () => {
+      const openExpanded = openThreads.filter((thread) =>
+        expandedSet.has(thread.id),
+      );
+      const last = openExpanded.at(-1);
+      return last ? [last] : NO_THREADS;
+    },
     [openThreads, expandedSet],
   );
   const expandedThreadLines = useMemo(() => {
@@ -325,15 +162,12 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
       if (expandedThreadIds !== undefined) return;
       setLocalExpanded((current) => {
         if (expanded) {
-          if (current.has(threadId)) return current;
-          const next = new Set(current);
-          next.add(threadId);
-          return next;
+          return current.has(threadId) && current.size === 1
+            ? current
+            : new Set([threadId]);
         }
         if (!current.has(threadId)) return current;
-        const next = new Set(current);
-        next.delete(threadId);
-        return next;
+        return new Set();
       });
     },
     [onSetResponseThreadExpanded, onToggleResponseThread, expandedThreadIds],
@@ -370,6 +204,40 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
     ],
   );
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [anchorEls, setAnchorEls] = useState<
+    Readonly<Record<string, HTMLElement | null>>
+  >({});
+  const threadAnchorElement = useCallback(
+    (thread: CommentThread, explicit?: HTMLElement | null) =>
+      explicit ??
+      (containerRef.current?.querySelector<HTMLElement>(
+        `[data-comment-marker="${thread.anchor.startLine}"]`,
+      ) ||
+        containerRef.current?.querySelector<HTMLElement>(
+          `[data-comment-block="${thread.anchor.startLine}"]`,
+        ) ||
+        containerRef.current?.querySelector<HTMLElement>(
+          `[data-line-number="${thread.anchor.startLine}"]`,
+        ) ||
+        null),
+    [],
+  );
+  useEffect(() => {
+    setAnchorEls((current) => {
+      let next: Record<string, HTMLElement | null> | null = null;
+      for (const thread of expandedThreads) {
+        const existing = current[thread.id];
+        if (existing && existing.isConnected) continue;
+        const resolved = threadAnchorElement(thread, existing);
+        if (!resolved) continue;
+        if (!next) next = { ...current };
+        next[thread.id] = resolved;
+      }
+      return next ?? current;
+    });
+  }, [expandedThreads, threadAnchorElement]);
+
   const [selectedAnchor, setSelectedAnchor] =
     useState<SelectedResponseAnchor | null>(null);
   const selectedLine = selectedAnchor?.start ?? null;
@@ -391,6 +259,10 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
       );
       if (covered) {
         setSelectedAnchor(null);
+        setAnchorEls((current) => ({
+          ...current,
+          [covered.id]: threadAnchorElement(covered, anchorEl),
+        }));
         toggleThread(covered.id);
         return;
       }
@@ -402,7 +274,7 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
           : { ...range, anchorEl, align },
       );
     },
-    [openThreads, toggleThread],
+    [openThreads, toggleThread, threadAnchorElement],
   );
 
   const saveComment = (text: string) => {
@@ -451,72 +323,22 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
     );
   };
 
-  const markdownBlocks = useMemo(() => parseMarkdownBlocks(children), [children]);
-  const panelsByBlockStart = useMemo(() => {
-    const map = new Map<number, CommentThread[]>();
-    if (expandedThreads.length === 0) return map;
-    const blocks = markdownBlocks.filter(
-      (block): block is MarkdownBlock => block !== null,
-    );
-    for (const thread of expandedThreads) {
-      const line = thread.anchor.startLine;
-      const block =
-        blocks.find((candidate) => candidate.start <= line && line <= candidate.end) ??
-        blocks.find((candidate) => candidate.start >= line) ??
-        blocks[blocks.length - 1];
-      if (!block) continue;
-      const list = map.get(block.start) ?? [];
-      list.push(thread);
-      map.set(block.start, list);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => a.anchor.startLine - b.anchor.startLine);
-    }
-    return map;
-  }, [expandedThreads, markdownBlocks]);
-  const statusOf = useCallback(
-    (thread: CommentThread): CommentThreadStatus =>
-      commentThreadStatus
-        ? commentThreadStatus(thread)
-        : deriveCommentThreadStatus(thread, {
-            isRunning,
-            activeTurnThreadIds,
-          }),
-    [commentThreadStatus, isRunning, activeTurnThreadIds],
-  );
-  const renderBlockFooter = useCallback(
-    function renderBlockFooter(block: MarkdownBlock): ReactNode {
-      if (panelsByBlockStart.size === 0) return null;
-      const threads = panelsByBlockStart.get(block.start);
-      if (!threads || threads.length === 0) return null;
-      return (
-        <>
-          {threads.map((thread) => (
-            <InlineThreadPanel
-              key={thread.id}
-              thread={thread}
-              status={statusOf(thread)}
-              isRunning={isRunning}
-              onCollapse={() => collapseThread(thread.id)}
-              onResolveCommentThread={onResolveCommentThread}
-              onAddCommentReply={onAddCommentReply}
-            />
-          ))}
-        </>
-      );
+  const handlePanelResolve = useCallback(
+    (threadId: string, resolved: boolean) => {
+      if (!onResolveCommentThread) return;
+      Promise.resolve(onResolveCommentThread(threadId, resolved))
+        .then((ok) => {
+          if (ok && resolved) collapseThread(threadId);
+        })
+        .catch(() => {
+          // The rejection is surfaced by the session store; keep the panel open.
+        });
     },
-    [
-      panelsByBlockStart,
-      statusOf,
-      isRunning,
-      collapseThread,
-      onResolveCommentThread,
-      onAddCommentReply,
-    ],
+    [onResolveCommentThread, collapseThread],
   );
 
   return (
-    <>
+    <div ref={containerRef} className="contents">
       <CommentableMarkdown
         content={children}
         commentedStartLines={commentedStartLines}
@@ -524,11 +346,33 @@ const CommentableResponse: React.FC<CommentableResponseProps> = ({
         onSelectRange={onSelectRange}
         openThreadLines={openThreadLines}
         expandedThreadLines={expandedThreadLines}
-        renderBlockFooter={renderBlockFooter}
         showCodeLineNumbers={false}
       />
+      {expandedThreads.map((thread) => (
+        <CommentThreadPanel
+          key={thread.id}
+          thread={thread}
+          anchorEl={anchorEls[thread.id] ?? threadAnchorElement(thread)}
+          align="bottom-left"
+          isRunning={isRunning}
+          activeTurnThreadIds={activeTurnThreadIds}
+          status={
+            commentThreadStatus
+              ? commentThreadStatus(thread)
+              : deriveCommentThreadStatus(thread, {
+                  isRunning,
+                  activeTurnThreadIds,
+                })
+          }
+          onResolveThread={
+            onResolveCommentThread ? handlePanelResolve : undefined
+          }
+          onAddReply={onAddCommentReply}
+          onClose={() => collapseThread(thread.id)}
+        />
+      ))}
       {renderComposer()}
-    </>
+    </div>
   );
 };
 

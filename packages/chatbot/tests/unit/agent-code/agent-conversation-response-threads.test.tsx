@@ -101,7 +101,7 @@ afterEach(() => {
 });
 
 describe("AgentConversation response comment threads", () => {
-  it("expands, scrolls to and highlights the inline thread from Show in response", async () => {
+  it("opens a floating dialog thread panel from Show in response without rendering inline in the response", async () => {
     const scrollSpy = vi.fn();
     const originalScroll = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scrollSpy;
@@ -129,12 +129,13 @@ describe("AgentConversation response comment threads", () => {
       );
 
       const inline = await waitFor(() =>
-        container.querySelector<HTMLElement>(
-          '[data-testid="inline-comment-thread"][data-inline-thread-id="t1"]',
+        document.querySelector<HTMLElement>(
+          '[data-testid="comment-thread-panel"][data-thread-id="t1"]',
         ),
       );
       expect(inline).not.toBeNull();
-      expect(responseBlock("a1").contains(inline)).toBe(true);
+      expect(responseBlock("a1").contains(inline)).toBe(false);
+      expect(inline!.getAttribute("role")).toBe("dialog");
       expect(responseBlock("a1").getAttribute("data-highlighted")).toBe(
         "true",
       );
@@ -149,7 +150,7 @@ describe("AgentConversation response comment threads", () => {
     }
   });
 
-  it("adds inline replies to PendingCommentsStore with threadId and response metadata", async () => {
+  it("adds floating panel replies to PendingCommentsStore with threadId and response metadata", async () => {
     seam.snapshot = {
       messages: [
         { id: "u1", role: "user", content: "prompt" },
@@ -163,7 +164,7 @@ describe("AgentConversation response comment threads", () => {
       running: false,
       commentThreads: [makeResponseThread()],
     };
-    const { container } = renderChat();
+    renderChat();
     await screen.findByTestId("comment-thread-cards");
 
     fireEvent.click(
@@ -172,8 +173,8 @@ describe("AgentConversation response comment threads", () => {
       }),
     );
     const inline = await waitFor(() =>
-      container.querySelector<HTMLElement>(
-        '[data-testid="inline-comment-thread"][data-thread-id="t1"]',
+      document.querySelector<HTMLElement>(
+        '[data-testid="comment-thread-panel"][data-thread-id="t1"]',
       ),
     );
     expect(inline).not.toBeNull();
@@ -218,7 +219,7 @@ describe("AgentConversation response comment threads", () => {
     expect(within(inline!).queryByText(/Send now|Resend/)).toBeNull();
   });
 
-  it("removes the mark when resolving inline and restores it when reopening from the card", async () => {
+  it("closes the panel and removes the mark when resolving, and restores the mark on card reopen", async () => {
     seam.snapshot = {
       messages: [
         { id: "u1", role: "user", content: "prompt" },
@@ -242,8 +243,8 @@ describe("AgentConversation response comment threads", () => {
       ),
     );
     const inline = await waitFor(() =>
-      container.querySelector<HTMLElement>(
-        '[data-testid="inline-comment-thread"][data-thread-id="t1"]',
+      document.querySelector<HTMLElement>(
+        '[data-testid="comment-thread-panel"][data-thread-id="t1"]',
       ),
     );
     expect(inline).not.toBeNull();
@@ -258,7 +259,7 @@ describe("AgentConversation response comment threads", () => {
 
     await waitFor(() =>
       expect(
-        container.querySelector('[data-testid="inline-comment-thread"]'),
+        document.querySelector('[data-testid="comment-thread-panel"]'),
       ).toBeNull(),
     );
     await waitFor(() => {
@@ -300,11 +301,11 @@ describe("AgentConversation response comment threads", () => {
       ).toBe("Show comment thread on block starting at line 1");
     });
     expect(
-      container.querySelector('[data-testid="inline-comment-thread"]'),
+      document.querySelector('[data-testid="comment-thread-panel"]'),
     ).toBeNull();
   });
 
-  it("shows Replying… in the inline thread and disables Resolve/Reopen while running", async () => {
+  it("shows Replying… in the floating panel and disables Resolve/Reopen while running", async () => {
     seam.snapshot = {
       messages: [
         { id: "u1", role: "user", content: "prompt" },
@@ -339,7 +340,7 @@ describe("AgentConversation response comment threads", () => {
         }),
       ],
     };
-    const { container } = renderChat();
+    renderChat();
 
     fireEvent.click(
       await waitFor(() =>
@@ -347,8 +348,8 @@ describe("AgentConversation response comment threads", () => {
       ),
     );
     const inline = await waitFor(() =>
-      container.querySelector<HTMLElement>(
-        '[data-testid="inline-comment-thread"][data-thread-id="t1"]',
+      document.querySelector<HTMLElement>(
+        '[data-testid="comment-thread-panel"][data-thread-id="t1"]',
       ),
     );
     expect(inline).not.toBeNull();
@@ -361,7 +362,7 @@ describe("AgentConversation response comment threads", () => {
     ).toBe(true);
   });
 
-  it("opens the inline thread instead of a CommentComposer when a marked response block is activated", async () => {
+  it("opens the floating panel instead of a CommentComposer when a marked response block is activated", async () => {
     seam.snapshot = {
       messages: [
         { id: "u1", role: "user", content: "prompt" },
@@ -383,7 +384,7 @@ describe("AgentConversation response comment threads", () => {
     );
     await waitFor(() =>
       expect(
-        container.querySelector('[data-testid="inline-comment-thread"]'),
+        document.querySelector('[data-testid="comment-thread-panel"]'),
       ).not.toBeNull(),
     );
     expect(screen.queryByPlaceholderText("Leave a comment…")).toBeNull();

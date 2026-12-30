@@ -169,6 +169,7 @@ describe("SubagentSessionView", () => {
     await screen.findByText("answer");
     expect(screen.queryByTestId("comment-thread-cards")).toBeNull();
     expect(screen.queryByTestId("inline-comment-thread")).toBeNull();
+    expect(screen.queryByTestId("comment-thread-panel")).toBeNull();
     expect(
       container.querySelector('[data-inline-thread-id="t-response"]'),
     ).toBeNull();

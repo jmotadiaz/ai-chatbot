@@ -183,10 +183,9 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
     (threadId: string, expanded: boolean) => {
       setExpandedResponseThreadIds((current) => {
         if (expanded) {
-          if (current.has(threadId)) return current;
-          const next = new Set(current);
-          next.add(threadId);
-          return next;
+          return current.size === 1 && current.has(threadId)
+            ? current
+            : new Set([threadId]);
         }
         if (!current.has(threadId)) return current;
         const next = new Set(current);
@@ -198,12 +197,9 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   );
   const toggleResponseThread = React.useCallback(
     (threadId: string) => {
-      setExpandedResponseThreadIds((current) => {
-        const next = new Set(current);
-        if (next.has(threadId)) next.delete(threadId);
-        else next.add(threadId);
-        return next;
-      });
+      setExpandedResponseThreadIds((current) =>
+        current.has(threadId) ? new Set() : new Set([threadId]),
+      );
     },
     [],
   );
@@ -265,20 +261,17 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   );
   React.useEffect(() => {
     if (!pendingResponseReveal) return;
-    const { anchor, threadId } = pendingResponseReveal;
-    let target: HTMLElement | null = null;
-    if (threadId && typeof document !== "undefined") {
-      target =
-        Array.from(
-          document.querySelectorAll<HTMLElement>(
-            "[data-inline-thread-id]",
-          ),
-        ).find(
-          (element) =>
-            element.getAttribute("data-inline-thread-id") === threadId,
-        ) ?? null;
-    }
-    if (!target) target = findAssistantMessageElement(anchor.messageId);
+    const { anchor } = pendingResponseReveal;
+    const messageElement = findAssistantMessageElement(anchor.messageId);
+    const blockElement =
+      messageElement?.querySelector<HTMLElement>(
+        `[data-comment-block="${anchor.startLine}"]`,
+      ) ??
+      messageElement?.querySelector<HTMLElement>(
+        `[data-line-number="${anchor.startLine}"]`,
+      ) ??
+      null;
+    const target = blockElement ?? messageElement;
     if (target) scrollToAndHighlightElement(target);
   }, [pendingResponseReveal]);
   const showLatestThreadCard = React.useCallback(

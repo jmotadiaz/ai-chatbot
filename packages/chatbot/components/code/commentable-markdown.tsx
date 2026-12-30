@@ -227,7 +227,7 @@ const CommentableListItem: React.FC<
           type="button"
           data-comment-marker={anchor.line}
           aria-expanded={markerExpanded}
-          aria-haspopup={hasOpenThread ? undefined : "dialog"}
+          aria-haspopup="dialog"
           aria-label={
             hasOpenThread
               ? `${threadExpanded ? "Collapse" : "Show"} comment thread on line ${anchor.line}`
@@ -541,7 +541,7 @@ const CommentableCodeBlock: React.FC<{ block: MarkdownBlock }> = ({
                   type="button"
                   data-line-comment-marker="true"
                   aria-expanded={hasOpenThread ? threadExpanded : isSelected}
-                  aria-haspopup={hasOpenThread ? undefined : "dialog"}
+                  aria-haspopup="dialog"
                   aria-label={
                     hasOpenThread
                       ? `${threadExpanded ? "Collapse" : "Show"} comment thread on line ${lineNumber}`
@@ -707,7 +707,7 @@ const CommentableBlock: React.FC<StreamdownBlockProps> = (props) => {
           type="button"
           data-comment-marker={block.start}
           aria-expanded={markerExpanded}
-          aria-haspopup={hasOpenThread ? undefined : "dialog"}
+          aria-haspopup="dialog"
           className={commentMarkerClass(hasComment, isSelected)}
           aria-label={
             hasOpenThread

@@ -54,7 +54,7 @@ general y un resumen breve.
 18. Como usuario, quiero navegar desde una tarjeta a su archivo (y línea) o a la respuesta de origen, para revisar el contexto completo.
 19. Como usuario, quiero ver marcadas en el File Browser las líneas con hilo abierto y abrir el hilo en un panel flotante, para que el código no salte.
 20. Como usuario en móvil, quiero que el hilo en archivos se abra como panel inferior, para leer y escribir cómodamente.
-21. Como usuario, quiero ver marcados los bloques con hilo en las respuestas del agente y desplegar el hilo en línea al pulsar la marca.
+21. Como usuario, quiero ver marcados los bloques con hilo en las respuestas del agente y abrir el hilo en un panel flotante al pulsar la marca (panel inferior en móvil), para que la respuesta no cambie de altura.
 22. Como usuario, quiero ver el contador de hilos abiertos más comentarios pendientes nuevos por archivo en las listas del File Browser, para localizar rápido dónde hay conversación.
 23. Como usuario, quiero que la respuesta general del chat no repita el contenido ya escrito en los hilos y cierre con un resumen breve.
 24. Como usuario, quiero operar los hilos con teclado y lector de pantalla, para no depender del ratón.
@@ -225,7 +225,8 @@ Función pura en el cliente (`relocateCommentAnchor(anchor, fullFileContent | nu
   - **Envío sin texto de prompt:** en lugar de omitir `UserMessage`, se renderiza una cabecera compacta (ej. `"2 comments"`) dentro de `data-role="user"`, manteniendo disponibles el botón de Message Edit y la navegación Prev/Next, seguida de las tarjetas.
   - Cada tarjeta incluye `"Open file"` o `"Show in response"` para ir al origen.
 - **Respuestas del agente (`Response Comments`):**
-  - El bloque con hilo abierto mantiene su marca; al pulsarla, el hilo se despliega en línea bajo el bloque.
+  - El bloque con hilo abierto mantiene su marca; al pulsarla (o al pulsar `"Show in response"` en una tarjeta) se abre el hilo en un **panel flotante** anclado al bloque/marca (`role="dialog"`, panel inferior en móvil `<= 820px`, `Escape` cierra y devuelve el foco al ancla), de modo que la respuesta no cambia de altura. Se abre como máximo un panel flotante de hilo a la vez.
+  - Las **tarjetas bajo el mensaje de usuario** (`D8` primera sección) sí se muestran **en línea** en el flujo del chat.
 - **File Browser (`/files`):**
   - Los hilos llegan en el render del servidor; si el Worker no responde, la página funciona sin hilos.
   - Las líneas con hilo abierto se marcan en el margen; al pulsar la línea o marca se abre un **panel flotante** anclado a la línea (en móvil `<= 820px`, panel inferior) para que el código no se desplace.
@@ -263,7 +264,7 @@ Se prueba el comportamiento visible en los puntos de entrada reales, no detalles
    - Derivación de `"Replying…"` vs `"No reply"` entre Turns consecutivos (un hilo antiguo `"No reply"` nunca pasa a `"Replying…"` durante un Turn posterior).
    - Rollback de pendientes y mensaje optimista ante rechazo previo a `RUN_STARTED` (vs conservación tras corte de red posterior a `RUN_STARTED`).
 3. **Componentes** (`agent-code-chat-*`, `code-view-frame`, `diff-code-view`, `comment-composer`):
-   - Tarjetas (abiertas en último mensaje, plegadas en anteriores, enlace `"Continues in a later message"`), cabecera compacta en envíos sin prompt con Edit operativo, panel flotante / panel inferior móvil, despliegue en línea en respuestas, barra de archivos con `"Open chat"`, `Resolve`/`Reopen` desactivados en Turn y aviso ante `409` en `/files`, Message Edit con aviso y sin tocar `PendingCommentsStore`.
+   - Tarjetas inline (abiertas en último mensaje, plegadas en anteriores, enlace `"Continues in a later message"`), cabecera compacta en envíos sin prompt con Edit operativo, panel flotante / panel inferior móvil en archivos y en respuestas del agente, barra de archivos con `"Open chat"`, `Resolve`/`Reopen` desactivados en Turn y aviso ante `409` en `/files`, Message Edit con aviso y sin tocar `PendingCommentsStore`.
 4. **Reubicación** (tabla de casos sobre función pura): posición igual, desplazado exacto, múltiple coincidencia (más cercana), línea trivial (`}`) → `"Outdated"`, cambio de indentación, `\r\n` vs `\n`, archivo borrado/binario/`>1MB`, línea fuera de hunks del diff (`Outside diff`).
 5. **Un recorrido E2E** (`file-browser-navigation`): comentar en un archivo → pulsar `"Open chat"` → enviar desde el composer → ver respuesta llegar en vivo en la tarjeta → recargar → resolver y reabrir el hilo.
 
@@ -285,4 +286,4 @@ Se prueba el comportamiento visible en los puntos de entrada reales, no detalles
 ## Further Notes
 
 - Tool Pruning, si se activa, conserva las herramientas no listadas en su política, por lo que los resultados de `reply_to_comment` no se pierden del contexto.
-- Orden sugerido de implementación: (1) protocolo, validación, herramienta `reply_to_comment` y proyección en Worker; (2) evento `CUSTOM` de inicio de Turn en `message_end`, proyección cliente en vivo desde eventos de tool y tarjetas + cabecera sin prompt; (3) `setCommentThreadResolved` (Worker + Bridge + UI); (4) File Browser (panel flotante, reubicación, `DiffCodeView`, barra `"Open chat"`); (5) despliegue en línea en respuestas y Message Edit; (6) E2E.
+- Orden sugerido de implementación: (1) protocolo, validación, herramienta `reply_to_comment` y proyección en Worker; (2) evento `CUSTOM` de inicio de Turn en `message_end`, proyección cliente en vivo desde eventos de tool y tarjetas + cabecera sin prompt; (3) `setCommentThreadResolved` (Worker + Bridge + UI); (4) File Browser (panel flotante, reubicación, `DiffCodeView`, barra `"Open chat"`); (5) panel flotante en respuestas y Message Edit; (6) E2E.

@@ -472,8 +472,8 @@ describe("AgentResponse response comments", () => {
   });
 });
 
-describe("AgentResponse inline response threads", () => {
-  it("keeps the block marked for an open thread and toggles the inline history", async () => {
+describe("AgentResponse floating response threads", () => {
+  it("keeps the block marked for an open thread and toggles a floating panel outside the response", async () => {
     const thread = responseThread({
       messages: [
         {
@@ -519,30 +519,34 @@ describe("AgentResponse inline response threads", () => {
 
     fireEvent.click(marker);
 
-    const inline = await waitFor(() =>
-      view.getByTestId("inline-comment-thread"),
+    const panel = await waitFor(() =>
+      view.getByTestId("comment-thread-panel"),
     );
-    expect(inline.getAttribute("data-thread-id")).toBe("t-1");
-    expect(inline.getAttribute("data-inline-thread-id")).toBe("t-1");
-    expect(within(inline).getByText("why?")).toBeDefined();
+    expect(panel.getAttribute("data-thread-id")).toBe("t-1");
+    expect(panel.getAttribute("role")).toBe("dialog");
+    expect(panel.getAttribute("data-comment-panel")).toBe("true");
+    expect(panel.getAttribute("data-layout")).toBe("popover");
+    expect(panel.closest("[data-comment-block]")).toBeNull();
+    expect(view.container.contains(panel)).toBe(false);
+    expect(within(panel).getByText("why?")).toBeDefined();
     await waitFor(() => {
       expect(
-        inline.querySelector('[data-streamdown="strong"]')?.textContent,
+        panel.querySelector('[data-streamdown="strong"]')?.textContent,
       ).toBe("Bold");
       expect(
-        inline.querySelector('[data-streamdown="code-block"]'),
+        panel.querySelector('[data-streamdown="code-block"]'),
       ).not.toBeNull();
     });
-    expect(within(inline).queryByText(/Send now|Resend/)).toBeNull();
+    expect(within(panel).queryByText(/Send now|Resend/)).toBeNull();
 
-    // The marker now reflects the expanded state and collapses on click.
+    // The marker now reflects the expanded state and closes the panel on click.
     const expandedMarker = view.getByRole("button", {
       name: "Collapse comment thread on block starting at line 1",
     });
     expect(expandedMarker.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(expandedMarker);
     await waitFor(() =>
-      expect(view.queryByTestId("inline-comment-thread")).toBeNull(),
+      expect(view.queryByTestId("comment-thread-panel")).toBeNull(),
     );
     expect(
       view.container
@@ -550,15 +554,53 @@ describe("AgentResponse inline response threads", () => {
         ?.getAttribute("data-commented"),
     ).toBe("true");
 
-    // Keyboard activation on the block opens the thread too.
+    // Keyboard activation on the block opens the floating thread panel too.
     const reopenedBlock = view.container.querySelector<HTMLElement>(
       '[data-comment-block="1"]',
     )!;
     fireEvent.keyDown(reopenedBlock, { key: "Enter" });
     await waitFor(() =>
-      expect(view.getByTestId("inline-comment-thread")).toBeDefined(),
+      expect(view.getByTestId("comment-thread-panel")).toBeDefined(),
     );
     expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
+  });
+
+  it("uses a bottom sheet at <= 820px and Escape closes it returning focus to the anchor", async () => {
+    const originalWidth = window.innerWidth;
+    window.innerWidth = 800;
+    try {
+      const view = render(
+        wrap(
+          <AgentResponse
+            messageId="a-1"
+            turnNumber={2}
+            responseThreads={[responseThread()]}
+          >
+            {"First line\nsecond line"}
+          </AgentResponse>,
+        ),
+      );
+      const marker = await waitFor(() =>
+        view.getByRole("button", {
+          name: "Show comment thread on block starting at line 1",
+        }),
+      );
+      expect(marker.getAttribute("aria-haspopup")).toBe("dialog");
+      fireEvent.click(marker);
+
+      const panel = await waitFor(() =>
+        view.getByTestId("comment-thread-panel"),
+      );
+      expect(panel.getAttribute("data-layout")).toBe("sheet");
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() =>
+        expect(view.queryByTestId("comment-thread-panel")).toBeNull(),
+      );
+      expect(document.activeElement).toBe(marker);
+    } finally {
+      window.innerWidth = originalWidth;
+    }
   });
 
   it("shows Replying… with role=status, No reply, and disables Resolve during a Turn", async () => {
@@ -586,7 +628,7 @@ describe("AgentResponse inline response threads", () => {
       ),
     );
     const inline = await waitFor(() =>
-      view.getByTestId("inline-comment-thread"),
+      view.getByTestId("comment-thread-panel"),
     );
     const badge = within(inline).getByRole("status");
     expect(badge.textContent).toBe("Replying…");
@@ -611,7 +653,7 @@ describe("AgentResponse inline response threads", () => {
       ),
     );
 
-    const updated = view.getByTestId("inline-comment-thread");
+    const updated = view.getByTestId("comment-thread-panel");
     expect(within(updated).getByText("No reply")).toBeDefined();
     expect(
       within(updated)
@@ -632,7 +674,7 @@ describe("AgentResponse inline response threads", () => {
       ),
     );
     const inline = await waitFor(() =>
-      view.getByTestId("inline-comment-thread"),
+      view.getByTestId("comment-thread-panel"),
     );
     const replyBox = within(inline).getByPlaceholderText("Reply…");
     const addButton = within(inline).getByRole("button", {
@@ -680,7 +722,7 @@ describe("AgentResponse inline response threads", () => {
     expect((replyBox as HTMLTextAreaElement).value).toBe("");
   });
 
-  it("opens the inline thread instead of the composer on marked blocks and code lines", async () => {
+  it("opens the floating thread panel instead of the composer on marked blocks and code lines", async () => {
     const view = render(
       wrap(
         <AgentResponse
@@ -700,7 +742,7 @@ describe("AgentResponse inline response threads", () => {
     );
     fireEvent.click(block!);
     await waitFor(() =>
-      expect(view.getByTestId("inline-comment-thread")).toBeDefined(),
+      expect(view.getByTestId("comment-thread-panel")).toBeDefined(),
     );
     expect(view.queryByPlaceholderText("Leave a comment…")).toBeNull();
     cleanup();
@@ -734,12 +776,12 @@ describe("AgentResponse inline response threads", () => {
     );
     fireEvent.click(codeLine);
     await waitFor(() =>
-      expect(codeView.getByTestId("inline-comment-thread")).toBeDefined(),
+      expect(codeView.getByTestId("comment-thread-panel")).toBeDefined(),
     );
     expect(codeView.queryByPlaceholderText("Leave a comment…")).toBeNull();
   });
 
-  it("invokes onResolveCommentThread and collapses the inline thread on success", async () => {
+  it("invokes onResolveCommentThread and closes the floating panel on success", async () => {
     const onResolve = vi.fn().mockResolvedValue(true);
     const view = renderThreadResponse({
       onResolveCommentThread: onResolve,
@@ -752,13 +794,13 @@ describe("AgentResponse inline response threads", () => {
         }),
       ),
     );
-    const inline = await waitFor(() =>
-      view.getByTestId("inline-comment-thread"),
+    const panel = await waitFor(() =>
+      view.getByTestId("comment-thread-panel"),
     );
-    fireEvent.click(within(inline).getByRole("button", { name: "Resolve" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Resolve" }));
     expect(onResolve).toHaveBeenCalledWith("t-1", true);
     await waitFor(() =>
-      expect(view.queryByTestId("inline-comment-thread")).toBeNull(),
+      expect(view.queryByTestId("comment-thread-panel")).toBeNull(),
     );
   });
 });
