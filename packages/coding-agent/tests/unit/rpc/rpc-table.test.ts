@@ -56,6 +56,12 @@ const PARAMS_FIXTURES: Record<RpcMethod, unknown> = {
   getSessionSkills: { sessionId: "s1" },
   getSessionPrompts: { sessionId: "s1" },
   resolvePrompt: { sessionId: "s1", promptName: "n", values: { a: "b" } },
+  setCommentThreadResolved: {
+    sessionId: "s1",
+    project: "p",
+    threadId: "t1",
+    resolved: true,
+  },
 };
 
 describe("RPC_METHODS", () => {
@@ -124,6 +130,27 @@ describe("client trace projection", () => {
       hasTraceRunId: false,
     });
     expect(JSON.stringify(summary)).not.toContain("secret");
+  });
+
+  it("summarizes setCommentThreadResolved params and result without dumping payloads", () => {
+    expect(
+      summarizeWorkerRpcParams(
+        "setCommentThreadResolved",
+        PARAMS_FIXTURES.setCommentThreadResolved,
+      ),
+    ).toEqual({
+      sessionId: "s1",
+      project: "p",
+      threadId: "t1",
+      resolved: true,
+      hasTraceRunId: false,
+    });
+    expect(
+      summarizeRpcResult("setCommentThreadResolved", {
+        threadId: "t1",
+        resolved: false,
+      }),
+    ).toEqual({ threadId: "t1", resolved: false });
   });
 
   it("keeps the generic projection for a method the seam does not know", () => {

@@ -167,6 +167,8 @@ describe("WORKER_SCENARIOS", () => {
 
   it("covers the framing failures of ADR 0016", () => {
     expect(Object.keys(WORKER_SCENARIOS).sort()).toEqual([
+      "comment-thread-resolve-conflict",
+      "comment-thread-resolved",
       "epoch-mismatch",
       "happy-run-with-tools",
       "message-edit-rejected",

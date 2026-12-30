@@ -326,6 +326,19 @@ export const RPC_TRACE: Record<RpcMethod, RpcTraceSpec> = {
     // into the template): only its size belongs in the trace.
     summarizeResult: resultOf((r) => ({ textLength: textLengthOf(r.text) })),
   },
+  setCommentThreadResolved: {
+    summarizeParams: paramsOf((p, sessionId, hasTraceRunId) => ({
+      sessionId,
+      project: stringOf(p.project),
+      threadId: stringOf(p.threadId),
+      resolved: typeof p.resolved === "boolean" ? p.resolved : undefined,
+      hasTraceRunId,
+    })),
+    summarizeResult: resultOf((r) => ({
+      threadId: stringOf(r.threadId),
+      resolved: r.resolved === true,
+    })),
+  },
 };
 
 /** Params of a method the seam does not know (`-32601` path, client fallback). */

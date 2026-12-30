@@ -17,8 +17,14 @@
  * Neither layer knows about a transport, a test runner or a listening socket.
  */
 
-import { RpcErrorCode, emptyPendingQueues, type TurnChangedFile } from "../protocol";
+import {
+  RpcErrorCode,
+  emptyPendingQueues,
+  type CommentThread,
+  type TurnChangedFile,
+} from "../protocol";
 import { QUEUE_OCCUPIED_MESSAGE } from "../session/pending-queues";
+import { COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE } from "../session/comment-threads";
 import {
   RPC_PATH,
   happyRunWithToolsFrames,
@@ -58,6 +64,8 @@ export const DEFAULT_SNAPSHOT = {
   running: false,
   pending: emptyPendingQueues(),
   turnFiles: {} as Record<string, TurnChangedFile[]>,
+  commentThreads: [] as CommentThread[],
+  activeTurnThreadIds: [] as string[],
 };
 
 export const DEFAULT_MODEL = { providerId: "model-gateway", modelId: "basicChat" };
@@ -96,6 +104,16 @@ export function defaultWorkerResponders(): Record<string, WorkerScenarioResponde
     getSessionPrompts: () => ({ kind: "result", result: { prompts: DEFAULT_PROMPTS } }),
     resolvePrompt: () => ({ kind: "result", result: { text: "" } }),
     getSessionStatus: () => ({ kind: "result", result: { running: false } }),
+    setCommentThreadResolved: (params) => {
+      const p = (params ?? {}) as { threadId?: unknown; resolved?: unknown };
+      return {
+        kind: "result",
+        result: {
+          threadId: typeof p.threadId === "string" ? p.threadId : "",
+          resolved: typeof p.resolved === "boolean" ? p.resolved : false,
+        },
+      };
+    },
     getSubagentSession: () => ({ kind: "result", result: { subSessionId: "fixture-sub-session" } }),
     disposeSession: () => ({ kind: "result", result: null }),
     sendPrompt: () => ({
@@ -280,7 +298,9 @@ export type WorkerScenarioName =
   | "queue-conflict"
   | "epoch-mismatch"
   | "session-not-found"
-  | "message-edit-rejected";
+  | "message-edit-rejected"
+  | "comment-thread-resolved"
+  | "comment-thread-resolve-conflict";
 
 export interface WorkerScenarioFixture {
   readonly name: WorkerScenarioName;
@@ -377,6 +397,43 @@ const FIXTURES: Record<WorkerScenarioName, WorkerScenarioFixture> = {
       kind: "error",
       code: RpcErrorCode.QUEUE_CONFLICT,
       message: "Cannot edit a message while the agent is running",
+    },
+  },
+  "comment-thread-resolved": {
+    name: "comment-thread-resolved",
+    description:
+      "Resolving a comment thread persists the resolution and answers the same { threadId, resolved } over JSON, without opening a Turn.",
+    request: {
+      method: "setCommentThreadResolved",
+      params: {
+        sessionId: "comment-thread-session",
+        project: "p",
+        threadId: "t_comment_1",
+        resolved: true,
+      },
+    },
+    answer: {
+      kind: "result",
+      result: { threadId: "t_comment_1", resolved: true },
+    },
+  },
+  "comment-thread-resolve-conflict": {
+    name: "comment-thread-resolve-conflict",
+    description:
+      "Resolving or reopening a comment thread while a Turn is running is a pre-stream 409 with the worker's own code and message.",
+    request: {
+      method: "setCommentThreadResolved",
+      params: {
+        sessionId: "comment-thread-running-session",
+        project: "p",
+        threadId: "t_comment_1",
+        resolved: true,
+      },
+    },
+    answer: {
+      kind: "error",
+      code: RpcErrorCode.QUEUE_CONFLICT,
+      message: COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE,
     },
   },
 };

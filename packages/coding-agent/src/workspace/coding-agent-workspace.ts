@@ -262,6 +262,20 @@ export class CodingAgentWorkspace {
     return this.turnRunner.steer(sessionId, text);
   }
 
+  async setCommentThreadResolved(
+    sessionId: string,
+    threadId: string,
+    resolved: boolean,
+    project?: string,
+  ): Promise<{ threadId: string; resolved: boolean }> {
+    return this.queries.setCommentThreadResolved(
+      sessionId,
+      threadId,
+      resolved,
+      project,
+    );
+  }
+
   async getSubagentSessionForToolCall(
     parentSessionId: string,
     toolCallId: string,

@@ -3,6 +3,7 @@ import { getTraceLogger as getWorkerLogger } from "tracing";
 import { ensureEventLog } from "./session-entry";
 import type { Cursor } from "../agui/event-log";
 import {
+  COMMENT_THREAD_RESOLVED_CUSTOM_TYPE,
   findSubagentSessionIdInBranch,
   projectBranchTranscript,
 } from "../agui/branch-transcript-projector";
@@ -10,7 +11,8 @@ import { getProjectPrompts, resolveProjectPrompt, type PromptSummary } from "../
 import { resolveProjectsRoot } from "../runtime/paths";
 import { sessionCwd } from "./session-entry";
 import type { SessionRegistry } from "./session-registry";
-import { SessionNotFoundError } from "../protocol";
+import { ConflictError, SessionNotFoundError } from "../protocol";
+import { COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE } from "./comment-threads";
 
 export interface CodingAgentSkill {
   name: string;
@@ -69,7 +71,7 @@ export class SessionQueries {
     return cwd;
   }
 
-  private async resolveSessionEntry(
+  async resolveSessionEntry(
     sessionId: string,
     project?: string,
     parentSessionId?: string,
@@ -230,6 +232,38 @@ export class SessionQueries {
         ? Array.from(activeComments.pendingByThreadId)
         : [],
     };
+  }
+
+  async setCommentThreadResolved(
+    sessionId: string,
+    threadId: string,
+    resolved: boolean,
+    project?: string,
+  ): Promise<{ threadId: string; resolved: boolean }> {
+    const log = getWorkerLogger("worker");
+    const entry = await this.resolveSessionEntry(sessionId, project);
+    if (!entry) {
+      log.info("session.comment_thread_resolved_not_found", { sessionId, threadId });
+      throw new SessionNotFoundError();
+    }
+    const session = entry.runtime.session;
+    if (session.isStreaming || entry.activeRun) {
+      log.warn("session.comment_thread_resolved_busy", { sessionId, threadId });
+      throw new ConflictError(COMMENT_THREAD_RESOLVE_CONFLICT_MESSAGE);
+    }
+    const { commentThreads } = projectBranchTranscript(session);
+    if (!commentThreads.some((thread) => thread.id === threadId)) {
+      log.info("session.comment_thread_not_found", { sessionId, threadId });
+      throw new SessionNotFoundError(
+        `Comment thread "${threadId}" not found in the active session branch`,
+      );
+    }
+    session.sessionManager.appendCustomEntry(
+      COMMENT_THREAD_RESOLVED_CUSTOM_TYPE,
+      { threadId, resolved },
+    );
+    log.info("session.comment_thread_resolved", { sessionId, threadId, resolved });
+    return { threadId, resolved };
   }
 
   async getSubagentSessionForToolCall(

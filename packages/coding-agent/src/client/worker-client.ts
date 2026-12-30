@@ -41,6 +41,8 @@ export type {
   RpcRequest,
   RpcResponse,
   SendPromptParams,
+  SetCommentThreadResolvedParams,
+  SetCommentThreadResolvedResult,
   TurnChangedFile,
   TurnFileStatus,
 } from "../protocol";
@@ -415,6 +417,19 @@ export class WorkerClient {
 
   async getSessionStatus(params: { sessionId: string }): Promise<{ running: boolean }> {
     return this.call<{ running: boolean }>("getSessionStatus", params);
+  }
+
+  async setCommentThreadResolved(params: {
+    sessionId: string;
+    project?: string;
+    threadId: string;
+    resolved: boolean;
+    _traceRunId?: string;
+  }): Promise<{ threadId: string; resolved: boolean }> {
+    return this.call<{ threadId: string; resolved: boolean }>(
+      "setCommentThreadResolved",
+      params,
+    );
   }
 
   async getSessionModel(params: {

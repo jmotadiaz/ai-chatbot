@@ -19,6 +19,7 @@ import {
 } from "@/lib/features/code/agui-stream-relay";
 import { touchSession, updateSessionLabel } from "@/lib/features/code/session-store";
 import { workerErrorResponse } from "@/lib/features/code/worker-error-response";
+import { parseOutgoingComments } from "@/lib/features/code/outgoing-comments";
 import {
   promptTextFromContent,
   stripNonTailAttachmentData,
@@ -32,18 +33,23 @@ export const POST = withAuth(async (user, req) => {
   const threadId = body.threadId as string;
   const context =
     (body.context as Array<{ description: string; value: string }>) ?? [];
-  const forwardedProps = (body.forwardedProps as Record<string, string>) ?? {};
+  const forwardedProps =
+    body.forwardedProps && typeof body.forwardedProps === "object"
+      ? (body.forwardedProps as Record<string, unknown>)
+      : {};
+  const forwardedString = (value: unknown): string | undefined =>
+    typeof value === "string" ? value : undefined;
 
   const project =
     context.find((c) => c.description === "project")?.value ??
-    forwardedProps.project;
+    forwardedString(forwardedProps.project);
   const sessionId =
     context.find((c) => c.description === "sessionId")?.value ??
-    forwardedProps.sessionId ??
+    forwardedString(forwardedProps.sessionId) ??
     threadId;
   const modelId =
     context.find((c) => c.description === "modelId")?.value ??
-    forwardedProps.modelId;
+    forwardedString(forwardedProps.modelId);
 
   if (!modelId) {
     return new Response(
@@ -59,7 +65,7 @@ export const POST = withAuth(async (user, req) => {
   // in `actions.ts`.
   const requestedThinkingLevel =
     context.find((c) => c.description === "thinkingLevel")?.value ??
-    forwardedProps.thinkingLevel;
+    forwardedString(forwardedProps.thinkingLevel);
   const { piModelId, thinkingLevel } = await resolveRunRequest({
     modelId,
     requestedThinkingLevel,
@@ -92,6 +98,19 @@ export const POST = withAuth(async (user, req) => {
       { status: 400, headers: { "Content-Type": "application/json" } },
     );
   }
+
+  // Structured comments travel alongside the prompt (spec D2). Validate their
+  // shape and limits before any session mutation or worker call; the Worker
+  // re-validates branch-dependent rules (unknown threadId, duplicates,
+  // overlapping open anchors, missing response message).
+  const parsedComments = parseOutgoingComments(forwardedProps.comments);
+  if (!parsedComments.ok) {
+    return new Response(
+      JSON.stringify({ error: parsedComments.error }),
+      { status: 400, headers: { "Content-Type": "application/json" } },
+    );
+  }
+  const comments = parsedComments.comments;
 
   const runId = (body.runId as string | undefined) ?? crypto.randomUUID();
   const sink = isTracingEnabled() ? new FileTraceSink({ runId }) : null;
@@ -155,6 +174,7 @@ export const POST = withAuth(async (user, req) => {
           modelId: piModelId,
           thinkingLevel,
           branchFromMessageId,
+          comments,
           _traceRunId: runId,
         });
         sendStop();
@@ -175,7 +195,9 @@ export const POST = withAuth(async (user, req) => {
       if (!access.session.label) {
         const firstUserMsg = messages.find((m) => m.role === "user");
         const finalLabel = labelFromFirstPrompt(
-          promptTextFromContent(firstUserMsg?.content),
+          promptTextFromContent(firstUserMsg?.content) ||
+            comments?.[0]?.text ||
+            "",
         );
         if (finalLabel) {
           await updateSessionLabel({

@@ -32,6 +32,7 @@ import {
   type RpcError,
   type RpcMethod,
   type SendPromptParams,
+  type SetCommentThreadResolvedParams,
 } from "../protocol";
 export type { SendPromptParams };
 import { RPC_TRACE, type RpcTraceSpec } from "../rpc-trace";
@@ -378,6 +379,46 @@ export function createRpcMethods(
         const { sessionId, promptName, values } =
           asParams<ResolvePromptParams>(params);
         return { result: workspace.resolvePrompt(sessionId, promptName, values) };
+      },
+    },
+    setCommentThreadResolved: {
+      ...RPC_TRACE.setCommentThreadResolved,
+      validate: (params) => {
+        const { sessionId, project, threadId, resolved } =
+          asParams<SetCommentThreadResolvedParams>(params);
+        if (typeof sessionId !== "string" || sessionId.length === 0) {
+          return new InvalidParamsError(
+            "setCommentThreadResolved sessionId must be a non-empty string",
+          );
+        }
+        if (typeof threadId !== "string" || threadId.length === 0) {
+          return new InvalidParamsError(
+            "setCommentThreadResolved threadId must be a non-empty string",
+          );
+        }
+        if (typeof resolved !== "boolean") {
+          return new InvalidParamsError(
+            "setCommentThreadResolved resolved must be a boolean",
+          );
+        }
+        if (project !== undefined && typeof project !== "string") {
+          return new InvalidParamsError(
+            "setCommentThreadResolved project must be a string",
+          );
+        }
+        return null;
+      },
+      handle: async (params) => {
+        const { sessionId, project, threadId, resolved } =
+          asParams<SetCommentThreadResolvedParams>(params);
+        return {
+          result: await workspace.setCommentThreadResolved(
+            sessionId,
+            threadId,
+            resolved,
+            project,
+          ),
+        };
       },
     },
   };
