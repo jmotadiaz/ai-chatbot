@@ -168,9 +168,13 @@ test.describe("Coding Agent — Comment Threads journey", () => {
     const cards = page.getByTestId("comment-thread-cards");
     await expect(cards).toBeVisible({ timeout: 15000 });
     const card = cards.getByTestId("comment-thread-card");
+    const cardToggle = card.locator("button[aria-expanded]");
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText(COMMENT_TEXT);
+    // Cards are collapsed by default and expose status badges in summary.
+    await expect(cardToggle).toHaveAttribute("aria-expanded", "false");
     await expect(card.getByTestId("thread-status")).toHaveText("Replying…");
+    await cardToggle.click();
+    await expect(card).toContainText(COMMENT_TEXT);
     await expect(card.getByTestId("comment-thread-reply")).toContainText(
       REPLY_TEXT,
       { timeout: 15000 },
@@ -183,20 +187,25 @@ test.describe("Coding Agent — Comment Threads journey", () => {
     });
     await expect(card.getByTestId("thread-status")).toHaveCount(0);
 
-    // 6. A real reload hydrates the thread and its reply from SessionSnapshot.
+    // 6. A real reload hydrates the thread and its reply from SessionSnapshot;
+    // cards are still collapsed by default until clicked.
     await page.reload();
     await expect(page.getByTestId("chat-container")).toBeVisible();
     const reloadedCards = page.getByTestId("comment-thread-cards");
     await expect(reloadedCards).toBeVisible({ timeout: 15000 });
     const reloadedCard = reloadedCards.getByTestId("comment-thread-card");
+    const reloadedToggle = reloadedCard.locator("button[aria-expanded]");
     await expect(reloadedCard).toHaveCount(1);
+    await expect(reloadedToggle).toHaveAttribute("aria-expanded", "false");
+    await reloadedToggle.click();
     await expect(reloadedCard).toContainText(COMMENT_TEXT);
     await expect(
       reloadedCard.getByTestId("comment-thread-reply"),
     ).toContainText(REPLY_TEXT);
     await expect(page.getByText(COMMENT_SUMMARY_TEXT)).toBeVisible();
 
-    // 7. Resolve persists across a reload; Reopen reopens the thread.
+    // 7. Resolve persists across a reload (badge visible collapsed); Reopen
+    // reopens the thread once expanded.
     await reloadedCard.getByRole("button", { name: "Resolve" }).click();
     await expect(reloadedCard.getByTestId("thread-status")).toHaveText(
       "Resolved",
@@ -211,9 +220,13 @@ test.describe("Coding Agent — Comment Threads journey", () => {
     await expect(persistedCards).toBeVisible({ timeout: 15000 });
     const persistedCard = persistedCards.getByTestId("comment-thread-card");
     await expect(persistedCard).toHaveCount(1);
+    await expect(
+      persistedCard.locator("button[aria-expanded]"),
+    ).toHaveAttribute("aria-expanded", "false");
     await expect(persistedCard.getByTestId("thread-status")).toHaveText(
       "Resolved",
     );
+    await persistedCard.locator("button[aria-expanded]").click();
     await expect(
       persistedCard.getByRole("button", { name: "Reopen" }),
     ).toBeVisible();

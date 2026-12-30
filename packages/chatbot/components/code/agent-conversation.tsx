@@ -123,9 +123,9 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   onShowInResponse,
 }) => {
   const blocks = projection.blocks;
-  const [commentCardOpenOverrides, setCommentCardOpenOverrides] = React.useState<
-    Record<string, boolean>
-  >({});
+  const [openCommentCardKeys, setOpenCommentCardKeys] = React.useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [expandedResponseThreadIds, setExpandedResponseThreadIds] =
     React.useState<ReadonlySet<string>>(() => new Set());
   const [pendingResponseReveal, setPendingResponseReveal] = React.useState<{
@@ -136,16 +136,6 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
   const revealNonceRef = React.useRef(0);
   const commentCardsByUserMessageId =
     projection.commentCardsByUserMessageId;
-  const lastCommentMessageId = React.useMemo(() => {
-    if (!enableCommentThreads) return undefined;
-    for (let index = blocks.length - 1; index >= 0; index -= 1) {
-      const block = blocks[index];
-      if (block?.kind !== "user") continue;
-      const cards = commentCardsByUserMessageId.get(block.message.id);
-      if (cards && cards.length > 0) return block.message.id;
-    }
-    return undefined;
-  }, [blocks, commentCardsByUserMessageId, enableCommentThreads]);
   const latestCardUserMessageIdByThreadId = React.useMemo(() => {
     const latest = new Map<string, string>();
     if (!enableCommentThreads) return latest;
@@ -159,15 +149,14 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
     }
     return latest;
   }, [blocks, commentCardsByUserMessageId, enableCommentThreads]);
-  const toggleCommentCard = React.useCallback(
-    (cardKey: string, open: boolean) => {
-      setCommentCardOpenOverrides((current) => ({
-        ...current,
-        [cardKey]: open,
-      }));
-    },
-    [],
-  );
+  const toggleCommentCard = React.useCallback((cardKey: string) => {
+    setOpenCommentCardKeys((current) => {
+      const next = new Set(current);
+      if (next.has(cardKey)) next.delete(cardKey);
+      else next.add(cardKey);
+      return next;
+    });
+  }, []);
   const responseThreadsByMessageId = React.useMemo(() => {
     const map = new Map<string, CommentThread[]>();
     if (!enableCommentThreads) return map;
@@ -280,10 +269,12 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
         latestCardUserMessageIdByThreadId.get(threadId);
       if (!latestUserMessageId) return;
       const cardKey = `${latestUserMessageId}:${threadId}`;
-      setCommentCardOpenOverrides((current) => ({
-        ...current,
-        [cardKey]: true,
-      }));
+      setOpenCommentCardKeys((current) => {
+        if (current.has(cardKey)) return current;
+        const next = new Set(current);
+        next.add(cardKey);
+        return next;
+      });
       const target = Array.from(
         document.querySelectorAll<HTMLElement>("[data-card-key]"),
       ).find((element) => element.dataset.cardKey === cardKey);
@@ -419,8 +410,7 @@ export const AgentConversation: React.FC<AgentConversationProps> = ({
                       cards={
                         commentCardsByUserMessageId.get(block.message.id) ?? []
                       }
-                      defaultOpen={block.message.id === lastCommentMessageId}
-                      openOverrides={commentCardOpenOverrides}
+                      openCardKeys={openCommentCardKeys}
                       onToggleCard={toggleCommentCard}
                       isCardLatestForThread={(threadId) =>
                         latestCardUserMessageIdByThreadId.get(threadId) ===

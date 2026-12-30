@@ -52,10 +52,9 @@ function latestSummaryText(card: CommentThreadCard): string {
 export interface CommentThreadCardsProps {
   userMessageId: string;
   cards: readonly CommentThreadCard[];
-  /** The last user message with comments opens its cards by default. */
-  defaultOpen: boolean;
-  openOverrides: Readonly<Record<string, boolean>>;
-  onToggleCard: (cardKey: string, open: boolean) => void;
+  /** Keys of cards explicitly opened by the user; cards start collapsed. */
+  openCardKeys: ReadonlySet<string>;
+  onToggleCard: (cardKey: string) => void;
   isCardLatestForThread: (threadId: string) => boolean;
   onShowLatestThreadCard: (threadId: string) => void;
   threadStatusOf: (thread: CommentThread) => CommentThreadStatus;
@@ -209,7 +208,7 @@ const CommentThreadCardView: React.FC<{
             ))}
           </div>
 
-          {isLatestForThread ? (
+          {isLatestForThread && (
             <div className="mt-3 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-muted-foreground">
@@ -267,30 +266,14 @@ const CommentThreadCardView: React.FC<{
                 </div>
               </div>
             </div>
-          ) : (
-            <div
-              data-testid="comment-thread-continues"
-              className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"
-            >
-              <span>Continues in a later message</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onShowLatestThreadCard}
-                className="h-7 px-2 text-xs"
-              >
-                Show
-              </Button>
-            </div>
           )}
         </div>
       )}
 
-      {!open && !isLatestForThread && (
+      {!isLatestForThread && (
         <div
-          data-testid="comment-thread-continues-collapsed"
-          className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"
+          data-testid="comment-thread-continues"
+          className="flex items-center gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground"
         >
           <span>Continues in a later message</span>
           <Button
@@ -311,8 +294,7 @@ const CommentThreadCardView: React.FC<{
 export const CommentThreadCards: React.FC<CommentThreadCardsProps> = ({
   userMessageId,
   cards,
-  defaultOpen,
-  openOverrides,
+  openCardKeys,
   onToggleCard,
   isCardLatestForThread,
   onShowLatestThreadCard,
@@ -340,14 +322,14 @@ export const CommentThreadCards: React.FC<CommentThreadCardsProps> = ({
       <div className="flex flex-col gap-1.5">
         {cards.map((card) => {
           const cardKey = `${card.userMessageId}:${card.thread.id}`;
-          const open = openOverrides[cardKey] ?? defaultOpen;
+          const open = openCardKeys.has(cardKey);
           return (
             <CommentThreadCardView
               key={cardKey}
               card={card}
               cardKey={cardKey}
               open={open}
-              onToggle={() => onToggleCard(cardKey, !open)}
+              onToggle={() => onToggleCard(cardKey)}
               isLatestForThread={isCardLatestForThread(card.thread.id)}
               status={threadStatusOf(card.thread)}
               isRunning={isRunning}

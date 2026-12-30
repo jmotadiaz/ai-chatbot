@@ -49,7 +49,7 @@ general y un resumen breve.
 13. Como usuario, quiero que las respuestas admitan Markdown y bloques de código, para que sean legibles y útiles.
 14. Como usuario, quiero replicar en un hilo existente, para continuar la discusión conservando su contexto.
 15. Como usuario, quiero ver bajo mi mensaje una tarjeta por comentario con el intercambio de ese Turn, para leerlo todo sin abrir archivos.
-16. Como usuario, quiero las tarjetas del último mensaje con comentarios abiertas y las anteriores plegadas con resumen, para no saturar el chat.
+16. Como usuario, quiero las tarjetas de comentarios plegadas por defecto con resumen de una línea y badge de estado (expandibles al pulsar), para no saturar el chat.
 17. Como usuario, quiero que un mensaje enviado solo con comentarios muestre una cabecera compacta (sin burbuja de texto vacía) desde la que pueda editar o navegar el mensaje.
 18. Como usuario, quiero navegar desde una tarjeta a su archivo (y línea) o a la respuesta de origen, para revisar el contexto completo.
 19. Como usuario, quiero ver marcadas en el File Browser las líneas con hilo abierto y abrir el hilo en un panel flotante, para que el código no salte.
@@ -220,8 +220,8 @@ Función pura en el cliente (`relocateCommentAnchor(anchor, fullFileContent | nu
 
 - **Chat (tarjetas bajo el mensaje):**
   - Bajo cada mensaje enviado con comentarios se muestra un panel con una tarjeta por comentario y el intercambio de ese Turn.
-  - Las tarjetas del último mensaje con comentarios se muestran abiertas; las de mensajes anteriores, plegadas con resumen de una línea y badge de estado (`Replying…`, `No reply`, `Resolved`).
-  - Solo la última tarjeta de cada hilo permite escribir una réplica (`"Reply…"` → `"Add to message"`) y pulsar `"Resolve"` / `"Reopen"`. Las tarjetas anteriores de ese mismo hilo indican `"Continues in a later message"` con botón `"Show"` para saltar a la última.
+  - **Todas las tarjetas se muestran plegadas por defecto** (incluidas las del último mensaje con comentarios y tras recargar), con resumen de una línea y badge de estado (`Replying…`, `No reply`, `Resolved`), y se expanden al pulsarlas. No hay estado especial de "mensaje en curso abierto". Las tarjetas abiertas por el usuario se pliegan de nuevo al pulsar su cabecera.
+  - Solo la última tarjeta de cada hilo permite escribir una réplica (`"Reply…"` → `"Add to message"`) y pulsar `"Resolve"` / `"Reopen"` (visible al expandirla). Las tarjetas anteriores de ese mismo hilo indican `"Continues in a later message"` con botón `"Show"` para abrir y saltar a la última.
   - **Envío sin texto de prompt:** en lugar de omitir `UserMessage`, se renderiza una cabecera compacta (ej. `"2 comments"`) dentro de `data-role="user"`, manteniendo disponibles el botón de Message Edit y la navegación Prev/Next, seguida de las tarjetas.
   - Cada tarjeta incluye `"Open file"` o `"Show in response"` para ir al origen.
 - **Respuestas del agente (`Response Comments`):**
@@ -264,7 +264,7 @@ Se prueba el comportamiento visible en los puntos de entrada reales, no detalles
    - Derivación de `"Replying…"` vs `"No reply"` entre Turns consecutivos (un hilo antiguo `"No reply"` nunca pasa a `"Replying…"` durante un Turn posterior).
    - Rollback de pendientes y mensaje optimista ante rechazo previo a `RUN_STARTED` (vs conservación tras corte de red posterior a `RUN_STARTED`).
 3. **Componentes** (`agent-code-chat-*`, `code-view-frame`, `diff-code-view`, `comment-composer`):
-   - Tarjetas inline (abiertas en último mensaje, plegadas en anteriores, enlace `"Continues in a later message"`), cabecera compacta en envíos sin prompt con Edit operativo, panel flotante / panel inferior móvil en archivos y en respuestas del agente, barra de archivos con `"Open chat"`, `Resolve`/`Reopen` desactivados en Turn y aviso ante `409` en `/files`, Message Edit con aviso y sin tocar `PendingCommentsStore`.
+   - Tarjetas inline **plegadas por defecto** (resumen + badge visible cerradas, expansión al pulsar, enlace `"Continues in a later message"`), cabecera compacta en envíos sin prompt con Edit operativo, panel flotante / panel inferior móvil en archivos y en respuestas del agente, barra de archivos con `"Open chat"`, `Resolve`/`Reopen` desactivados en Turn y aviso ante `409` en `/files`, Message Edit con aviso y sin tocar `PendingCommentsStore`.
 4. **Reubicación** (tabla de casos sobre función pura): posición igual, desplazado exacto, múltiple coincidencia (más cercana), línea trivial (`}`) → `"Outdated"`, cambio de indentación, `\r\n` vs `\n`, archivo borrado/binario/`>1MB`, línea fuera de hunks del diff (`Outside diff`).
 5. **Un recorrido E2E** (`file-browser-navigation`): comentar en un archivo → pulsar `"Open chat"` → enviar desde el composer → ver respuesta llegar en vivo en la tarjeta → recargar → resolver y reabrir el hilo.
 

@@ -84,6 +84,13 @@ const renderChat = () =>
 const cardFor = (threadId: string) =>
   document.querySelector<HTMLElement>(`[data-thread-id="${threadId}"]`)!;
 
+const openCard = (card: HTMLElement) => {
+  const toggle = card.querySelector("button[aria-expanded]");
+  if (toggle?.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(toggle);
+  }
+};
+
 beforeEach(() => {
   seam.reset();
   window.localStorage.clear();
@@ -94,7 +101,7 @@ afterEach(() => {
 });
 
 describe("Comment Thread cards under user messages", () => {
-  it("opens cards of the last comment message and collapses older ones with summary and Continues link", async () => {
+  it("collapses all cards by default with summary and opens them on click or Show", async () => {
     seam.snapshot = {
       messages: [
         { id: "u1", role: "user", content: "first" },
@@ -171,7 +178,7 @@ describe("Comment Thread cards under user messages", () => {
     expect(u1Panel.getAttribute("data-user-message-id")).toBe("u1");
     expect(u2Panel.getAttribute("data-user-message-id")).toBe("u2");
 
-    // Cards under the last message with comments open by default.
+    // All cards — including those of the latest comment message — start closed.
     const olderCard = within(u1Panel).getByTestId("comment-thread-card");
     const olderToggle = olderCard.querySelector("button[aria-expanded]")!;
     expect(olderToggle.getAttribute("aria-expanded")).toBe("false");
@@ -187,19 +194,36 @@ describe("Comment Thread cards under user messages", () => {
       latestT1.querySelector("button[aria-expanded]")?.getAttribute(
         "aria-expanded",
       ),
-    ).toBe("true");
+    ).toBe("false");
     const t2Card = u2Cards.find(
       (card) => card.getAttribute("data-thread-id") === "t2",
     )!;
+    expect(
+      t2Card.querySelector("button[aria-expanded]")?.getAttribute(
+        "aria-expanded",
+      ),
+    ).toBe("false");
 
-    // Only the latest card for each thread has the reply box.
-    expect(within(latestT1).getByPlaceholderText("Reply…")).toBeDefined();
-    expect(within(t2Card).queryByPlaceholderText("Reply…")).toBeDefined();
+    // Closed cards render summary and status badge, not reply boxes.
+    expect(within(latestT1).queryByPlaceholderText("Reply…")).toBeNull();
+    expect(within(t2Card).queryByPlaceholderText("Reply…")).toBeNull();
     expect(within(olderCard).queryByPlaceholderText("Reply…")).toBeNull();
-    expect(within(u1Panel).queryByPlaceholderText("Reply…")).toBeNull();
 
-    // Older cards render Markdown replies and no direct-send actions.
-    fireEvent.click(olderToggle);
+    // Opening the latest card reveals its reply box; opening t2 reveals its Markdown.
+    openCard(latestT1);
+    expect(within(latestT1).getByPlaceholderText("Reply…")).toBeDefined();
+    expect(within(olderCard).queryByPlaceholderText("Reply…")).toBeNull();
+
+    openCard(t2Card);
+    await waitFor(() => {
+      expect(
+        t2Card.querySelector('[data-streamdown="code-block"]'),
+      ).not.toBeNull();
+    });
+
+    // Older cards open on click with Markdown and no direct-send actions, and
+    // only the latest card for a thread offers the reply box.
+    openCard(olderCard);
     expect(olderToggle.getAttribute("aria-expanded")).toBe("true");
     await waitFor(() => {
       const strong = olderCard.querySelector('[data-streamdown="strong"]');
@@ -209,16 +233,20 @@ describe("Comment Thread cards under user messages", () => {
       );
       expect(inlineCode?.textContent).toBe("inline");
     });
-    await waitFor(() => {
-      expect(
-        t2Card.querySelector('[data-streamdown="code-block"]'),
-      ).not.toBeNull();
-    });
+    expect(within(olderCard).queryByPlaceholderText("Reply…")).toBeNull();
     expect(within(olderCard).queryByText(/Send now|Resend/)).toBeNull();
 
+    // Clicking toggle closes it again.
+    fireEvent.click(olderToggle);
+    expect(olderToggle.getAttribute("aria-expanded")).toBe("false");
+
+    // Show from an older card expands and targets the latest card.
     fireEvent.click(within(u1Panel).getByRole("button", { name: "Show" }));
-    const latestToggle = latestT1.querySelector("button[aria-expanded]")!;
-    expect(latestToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      latestT1.querySelector("button[aria-expanded]")?.getAttribute(
+        "aria-expanded",
+      ),
+    ).toBe("true");
   });
 
   it("shows Replying… with role=status, No reply and Resolved badges, and disables Resolve/Reopen while running", async () => {
@@ -282,12 +310,14 @@ describe("Comment Thread cards under user messages", () => {
     renderChat();
     await screen.findByTestId("comment-thread-cards");
 
+    // Status badges are visible without expanding cards.
     const replying = screen.getByText("Replying…");
     expect(replying.getAttribute("role")).toBe("status");
     expect(screen.getByText("No reply")).toBeDefined();
     expect(screen.getByText("Resolved")).toBeDefined();
 
     const resolvedCard = cardFor("t-resolved");
+    openCard(resolvedCard);
     expect(
       within(resolvedCard).getByRole("button", { name: "Reopen" }).hasAttribute(
         "disabled",
@@ -296,6 +326,7 @@ describe("Comment Thread cards under user messages", () => {
     expect(within(resolvedCard).getByPlaceholderText("Reply to reopen…")).toBeDefined();
 
     const noReplyCard = cardFor("t-noreply");
+    openCard(noReplyCard);
     expect(
       within(noReplyCard).getByRole("button", { name: "Resolve" }).hasAttribute(
         "disabled",
@@ -317,6 +348,7 @@ describe("Comment Thread cards under user messages", () => {
     await screen.findByTestId("comment-thread-cards");
 
     const card = cardFor("t1");
+    openCard(card);
     fireEvent.click(within(card).getByRole("button", { name: "Resolve" }));
     await waitFor(() => expect(seam.requests.resolveThread).toHaveLength(1));
     expect(seam.requests.resolveThread[0]).toEqual({

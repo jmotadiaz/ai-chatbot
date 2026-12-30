@@ -277,6 +277,9 @@ describe("AgentConversation response comment threads", () => {
 
     const card = cardFor("t1");
     fireEvent.click(
+      within(card).getByRole("button", { name: /Toggle comment/ }),
+    );
+    fireEvent.click(
       await waitFor(() =>
         within(card).getByRole("button", { name: "Reopen" }),
       ),

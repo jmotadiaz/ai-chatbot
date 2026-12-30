@@ -31,3 +31,7 @@
 **Blocked by:** 03
 
 **Status:** resolved
+
+## Comments
+
+- **2026-12-30 — Corrección de diseño del operador:** todas las tarjetas de comentarios bajo el mensaje de usuario se muestran **plegadas por defecto** (también las del último mensaje con comentarios y tras recargar), con resumen de una línea + badge de estado, y solo se abren al pulsar su cabecera (o con `"Show"` desde una tarjeta anterior del mismo hilo). Se elimina la lógica de apertura automática del último mensaje; el estado se reduce a un único `Set` de `cardKey` abiertas manualmente. Los ADR 0021/0022 no especifican apertura de tarjetas (sin cambios); `spec.md` (US 16, D8, Testing Decisions) actualizada.
