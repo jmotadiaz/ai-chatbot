@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils/helpers";
 
 export type CommentPopupAlign = "bottom-left" | "bottom-right";
 
-const DESKTOP_BREAKPOINT = 1024;
+const DESKTOP_BREAKPOINT = 820;
 const POPUP_WIDTH = 360;
 const POPUP_GAP = 8;
 const VIEWPORT_PADDING = 8;
@@ -86,7 +86,9 @@ export interface CommentComposerProps {
 }
 
 function readIsDesktop(): boolean {
-  return typeof window !== "undefined" ? window.innerWidth >= DESKTOP_BREAKPOINT : true;
+  return typeof window !== "undefined"
+    ? window.innerWidth > DESKTOP_BREAKPOINT
+    : true;
 }
 
 export const CommentComposer: React.FC<CommentComposerProps> = ({
@@ -211,7 +213,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
     >
       <motion.div
         data-testid="backdrop"
-        className="fixed inset-0 z-40 bg-black/30 lg:bg-transparent"
+        className="fixed inset-0 z-40 bg-black/30 min-[821px]:bg-transparent"
         onClick={(event) => {
           event.stopPropagation();
           onCancel();
@@ -229,14 +231,15 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
         data-comment-composer="true"
         data-comment-anchor="true"
         data-comment-align={align}
+        data-layout={isDesktop ? "popover" : "sheet"}
         style={inlineStyle}
         initial={{ opacity: 0, y: isDesktop ? -6 : 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18, ease: "easeOut" }}
         className={cn(
-          "fixed z-50 overflow-hidden border border-border bg-popover text-popover-foreground shadow-xl lg:shadow-lg",
-          "inset-x-0 bottom-0 w-full rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]",
-          "lg:inset-x-auto lg:bottom-auto lg:rounded-2xl lg:pb-0",
+          "fixed z-50 overflow-hidden border border-border bg-popover text-popover-foreground shadow-xl",
+          "max-[820px]:inset-x-0 max-[820px]:bottom-0 max-[820px]:w-full max-[820px]:rounded-t-2xl max-[820px]:pb-[max(1rem,env(safe-area-inset-bottom))]",
+          "min-[821px]:rounded-2xl min-[821px]:shadow-lg",
         )}
         onClick={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
@@ -311,7 +314,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
                     <Trash2 size={15} aria-hidden="true" />
                   </Button>
                 ) : (
-                  <span className="hidden pl-1.5 text-[11px] text-muted-foreground lg:inline">
+                  <span className="hidden pl-1.5 text-[11px] text-muted-foreground min-[821px]:inline">
                     ⌘↵ / Ctrl+↵
                   </span>
                 )}
@@ -334,7 +337,7 @@ export const CommentComposer: React.FC<CommentComposerProps> = ({
                   onClick={() => onSave(trimmed)}
                   className="h-8 rounded-lg bg-foreground px-3.5 text-[13px] font-medium text-background shadow-none hover:bg-foreground/90 disabled:bg-secondary-accent disabled:text-muted-foreground disabled:opacity-100"
                 >
-                  {existing ? "Update" : "Comment"}
+                  {existing ? "Update" : "Add to message"}
                 </Button>
               </div>
             </div>
