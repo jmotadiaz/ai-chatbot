@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
+import type { CommentThread } from "coding-agent/protocol";
 import { CodeViewFrame, type LoadState } from "./code-view-frame";
 import type { LineRange } from "@/lib/features/code/pending-comments/types";
 import { fetchFile } from "@/lib/features/code/file-browser/file-browser-fetchers";
@@ -12,6 +13,12 @@ export interface FileCodeViewProps {
   changedRanges: LineRange[];
   project: string;
   sessionId: string;
+  commentThreads?: readonly CommentThread[];
+  isRunning?: boolean;
+  activeTurnThreadIds?: readonly string[];
+  onResolveThread?: (threadId: string, resolved: boolean) => void;
+  resolveError?: string | null;
+  onDismissResolveError?: () => void;
 }
 
 export const FileCodeView: React.FC<FileCodeViewProps> = ({
@@ -19,6 +26,12 @@ export const FileCodeView: React.FC<FileCodeViewProps> = ({
   changedRanges,
   project,
   sessionId,
+  commentThreads,
+  isRunning,
+  activeTurnThreadIds,
+  onResolveThread,
+  resolveError,
+  onDismissResolveError,
 }) => {
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? DARK_THEME : LIGHT_THEME;
@@ -82,6 +95,12 @@ export const FileCodeView: React.FC<FileCodeViewProps> = ({
       selectorForIndex={selectorForIndex}
       project={project}
       sessionId={sessionId}
+      commentThreads={commentThreads}
+      isRunning={isRunning}
+      activeTurnThreadIds={activeTurnThreadIds}
+      onResolveThread={onResolveThread}
+      resolveError={resolveError}
+      onDismissResolveError={onDismissResolveError}
     />
   );
 };

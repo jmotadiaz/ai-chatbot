@@ -5,7 +5,10 @@ import {
   withAuth,
   type Authenticated,
 } from "@/lib/features/auth/with-auth/hoc";
-import { loadCodingAgentSessionCapabilities } from "@/lib/features/code/bridge";
+import {
+  loadCodingAgentSessionCapabilities,
+  loadCodingAgentSnapshot,
+} from "@/lib/features/code/bridge";
 import { Sidebar } from "@/components/layout/sidebar/sidebar";
 import { ClientErrorWrapper } from "@/components/code/client-error-wrapper";
 import { parseFileBrowserLocation } from "@/lib/features/code/file-browser/file-links";
@@ -30,10 +33,17 @@ async function CodingAgentFilesPage({
   // re-asks for skills or prompts. A worker that is down degrades to nulls —
   // the modal then surfaces the same "could not be loaded" errors the old
   // per-datum hooks did — and the page itself never fails for it.
-  const capabilitiesProfile = await loadCodingAgentSessionCapabilities({
-    userId: user.id!,
-    sessionId,
-  });
+  const [capabilitiesProfile, snapshotResult] = await Promise.all([
+    loadCodingAgentSessionCapabilities({ userId: user.id!, sessionId }),
+    // Comment Threads come from the same Worker snapshot as the chat render.
+    // A Worker that is down degrades cleanly to no threads: the page keeps
+    // working exactly as before.
+    loadCodingAgentSnapshot({ userId: user.id!, sessionId }).catch(() => null),
+  ]);
+  const snapshot = snapshotResult?.ok ? snapshotResult.snapshot : null;
+  const initialCommentThreads = snapshot?.commentThreads ?? [];
+  const initialRunning = snapshot?.running ?? false;
+  const initialActiveTurnThreadIds = snapshot?.activeTurnThreadIds ?? [];
   return (
     <>
       <Sidebar user={user} />
@@ -43,6 +53,9 @@ async function CodingAgentFilesPage({
           sessionId={sessionId}
           initialLocation={initialLocation}
           capabilitiesProfile={capabilitiesProfile}
+          initialCommentThreads={initialCommentThreads}
+          initialRunning={initialRunning}
+          initialActiveTurnThreadIds={initialActiveTurnThreadIds}
         />
       </ClientErrorWrapper>
     </>

@@ -266,7 +266,7 @@ export const FileListItem: React.FC<FileListItemProps> = ({
       </span>
       {commentCount > 0 && (
         <span
-          aria-label={`${commentCount} pending ${commentCount === 1 ? "comment" : "comments"}`}
+          aria-label={`${commentCount} ${commentCount === 1 ? "comment thread or pending comment" : "comment threads or pending comments"}`}
           className="flex shrink-0 items-center gap-1 text-[13px] text-blue-700 dark:text-blue-300"
         >
           <MessageSquare size={14} aria-hidden="true" />

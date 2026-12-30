@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import type { CommentThread } from "coding-agent/protocol";
 import { FileBrowserHeader } from "./file-browser/file-browser-header";
 import { FileBrowserView } from "./file-browser/file-browser-view";
 import { CodingAgentSessionIdsProvider } from "./session-ids-context";
@@ -28,6 +29,12 @@ export interface FileBrowserPageProps {
    * Markdown-to-session modal so opening it never re-asks the server.
    */
   capabilitiesProfile?: CodingAgentCapabilities | null;
+  /** Comment Threads projected from the Worker snapshot during SSR. */
+  initialCommentThreads?: readonly CommentThread[];
+  /** Whether the session has a Turn running right now (snapshot.running). */
+  initialRunning?: boolean;
+  /** Thread ids included in that running Turn. */
+  initialActiveTurnThreadIds?: readonly string[];
 }
 
 export const FileBrowserPage: React.FC<FileBrowserPageProps> = ({
@@ -35,6 +42,9 @@ export const FileBrowserPage: React.FC<FileBrowserPageProps> = ({
   sessionId,
   initialLocation,
   capabilitiesProfile,
+  initialCommentThreads,
+  initialRunning,
+  initialActiveTurnThreadIds,
 }) => (
   <SessionCapabilitiesProvider
     value={
@@ -61,7 +71,12 @@ export const FileBrowserPage: React.FC<FileBrowserPageProps> = ({
         <Main>
           <div className="h-full pt-14">
             <Suspense fallback={null}>
-              <FileBrowserView initialLocation={initialLocation} />
+              <FileBrowserView
+                initialLocation={initialLocation}
+                initialCommentThreads={initialCommentThreads}
+                initialRunning={initialRunning}
+                initialActiveTurnThreadIds={initialActiveTurnThreadIds}
+              />
             </Suspense>
           </div>
         </Main>

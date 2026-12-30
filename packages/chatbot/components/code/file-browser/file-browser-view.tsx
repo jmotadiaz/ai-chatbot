@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, FolderOpen, GitBranch, ListX } from "lucide-react";
+import type { CommentThread } from "coding-agent/protocol";
 import { Breadcrumbs } from "./breadcrumbs";
 import { DiffCodeView } from "./diff-code-view";
 import { FileBrowserEmptyState } from "./empty-states";
@@ -33,6 +35,10 @@ import {
 import { useFileBrowserLocation } from "@/lib/features/code/hooks/use-file-browser-location";
 import { useCodingAgentSessionIds } from "@/components/code/session-ids-context";
 import { usePendingComments } from "@/components/code/comments/pending-comments-provider";
+import { buttonVariants } from "@/components/ui/button";
+
+const NO_THREADS: readonly CommentThread[] = [];
+const NO_TURN_THREAD_IDS: readonly string[] = [];
 
 function basename(path: string): string {
   return path.split("/").pop() ?? path;
@@ -69,17 +75,91 @@ const ChangedFileList: React.FC<ChangedFileListProps> = ({
 export interface FileBrowserViewProps {
   /** Normalized location the server render derived from `searchParams`. */
   initialLocation?: FileBrowserLocation;
+  /** Comment Threads hydrated by the server render (empty when unavailable). */
+  initialCommentThreads?: readonly CommentThread[];
+  /** Whether the session has a Turn running right now (snapshot.running). */
+  initialRunning?: boolean;
+  /** Thread ids included in that running Turn. */
+  initialActiveTurnThreadIds?: readonly string[];
 }
 
 export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
   initialLocation,
+  initialCommentThreads = NO_THREADS,
+  initialRunning = false,
+  initialActiveTurnThreadIds = NO_TURN_THREAD_IDS,
 }) => {
   const sessionIds = useCodingAgentSessionIds();
   const project = sessionIds?.project ?? null;
   const sessionId = sessionIds?.sessionId ?? null;
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { countByFile } = usePendingComments();
+  const { comments: pendingComments, countByFile } = usePendingComments();
+
+  const [commentThreads, setCommentThreads] =
+    useState<readonly CommentThread[]>(initialCommentThreads);
+  const [resolveError, setResolveError] = useState<string | null>(null);
+
+  // Server refreshes (router.refresh) deliver a new snapshot array; propagate
+  // it so resolved/reopened threads stay in sync without remounting the view.
+  useEffect(() => {
+    setCommentThreads(initialCommentThreads);
+  }, [initialCommentThreads]);
+
+  const handleResolveThread = useCallback(
+    async (threadId: string, resolved: boolean) => {
+      if (!sessionId) return;
+      try {
+        const response = await fetch(
+          `/api/agent/code/sessions/${encodeURIComponent(sessionId)}/comment-threads/${encodeURIComponent(threadId)}/resolve`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ resolved }),
+          },
+        );
+        if (!response.ok) {
+          setResolveError(
+            response.status === 409
+              ? "Cannot resolve thread while the agent is running a turn. Try again after the turn finishes."
+              : "Could not update the comment thread. Try again.",
+          );
+          return;
+        }
+        setResolveError(null);
+        setCommentThreads((current) =>
+          current.map((thread) =>
+            thread.id === threadId ? { ...thread, resolved } : thread,
+          ),
+        );
+        // Bust the App Router cache so navigating back to chat mounts the
+        // store with the fresh snapshot instead of a stale server payload.
+        router.refresh();
+      } catch {
+        setResolveError("Could not update the comment thread. Try again.");
+      }
+    },
+    [router, sessionId],
+  );
+
+  const dismissResolveError = useCallback(() => setResolveError(null), []);
+
+  // Open Threads per file plus new pending drafts (`countByFile` already
+  // excludes reply drafts to open threads, so nothing is double-counted).
+  const commentCountByFile = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const thread of commentThreads) {
+      if (thread.resolved || thread.anchor.kind !== "file") continue;
+      counts.set(
+        thread.anchor.path,
+        (counts.get(thread.anchor.path) ?? 0) + 1,
+      );
+    }
+    for (const [file, count] of countByFile) {
+      counts.set(file, (counts.get(file) ?? 0) + count);
+    }
+    return counts;
+  }, [commentThreads, countByFile]);
 
   const location = useFileBrowserLocation(initialLocation);
   const scope = location.scope;
@@ -152,6 +232,34 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
 
   if (!project || !sessionId) return null;
 
+  const threadViewProps = {
+    commentThreads,
+    isRunning: initialRunning,
+    activeTurnThreadIds: initialActiveTurnThreadIds,
+    onResolveThread: handleResolveThread,
+    resolveError,
+    onDismissResolveError: dismissResolveError,
+  };
+
+  const pendingBar =
+    pendingComments.length > 0 ? (
+      <div
+        data-testid="files-pending-bar"
+        className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6"
+      >
+        <span className="text-sm text-muted-foreground">
+          {pendingComments.length} pending{" "}
+          {pendingComments.length === 1 ? "comment" : "comments"}
+        </span>
+        <Link
+          href={`/agent/code/${encodeURIComponent(project)}/${encodeURIComponent(sessionId)}`}
+          className={buttonVariants({ size: "sm" })}
+        >
+          Open chat
+        </Link>
+      </div>
+    ) : null;
+
   const isGitRepo = changes?.isGitRepo ?? true;
   const activeRanges = activeFile
     ? (changesByPath.get(activeFile)?.changedRanges ?? [])
@@ -194,7 +302,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
                   ? "untracked"
                   : undefined)
               }
-              commentCount={countByFile.get(entry.path) ?? 0}
+              commentCount={commentCountByFile.get(entry.path) ?? 0}
               href={
                 entry.kind === "dir"
                   ? dirViewHref(project, sessionId, entry.path)
@@ -233,7 +341,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
     return (
       <ChangedFileList
         files={changes.files}
-        commentCounts={countByFile}
+        commentCounts={commentCountByFile}
         project={project}
         sessionId={sessionId}
       />
@@ -242,25 +350,30 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
 
   if (activeFile) {
     return (
-      <div data-testid="file-browser-view" className="h-full">
-        {scope === "uncommitted" && activeDiff ? (
-          <DiffCodeView
-            key={activeFile}
-            path={activeFile}
-            diff={activeDiff}
-            project={project}
-            sessionId={sessionId}
-          />
-        ) : (
-          <FileCodeView
-            key={activeFile}
-            path={activeFile}
-            changedRanges={activeRanges}
-            project={project}
-            sessionId={sessionId}
-          />
-        )}
-      </div>
+      <>
+        <div data-testid="file-browser-view" className="h-full">
+          {scope === "uncommitted" && activeDiff ? (
+            <DiffCodeView
+              key={activeFile}
+              path={activeFile}
+              diff={activeDiff}
+              project={project}
+              sessionId={sessionId}
+              {...threadViewProps}
+            />
+          ) : (
+            <FileCodeView
+              key={activeFile}
+              path={activeFile}
+              changedRanges={activeRanges}
+              project={project}
+              sessionId={sessionId}
+              {...threadViewProps}
+            />
+          )}
+        </div>
+        {pendingBar}
+      </>
     );
   }
 
@@ -269,7 +382,13 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
       data-testid="file-browser-view"
       className="h-full overflow-y-auto scrollbar-custom"
     >
-      <div className="mx-auto w-full max-w-212 px-4 pt-2 pb-10 sm:px-6">
+      <div
+        className={
+          pendingComments.length > 0
+            ? "mx-auto w-full max-w-212 px-4 pt-2 pb-24 sm:px-6"
+            : "mx-auto w-full max-w-212 px-4 pt-2 pb-10 sm:px-6"
+        }
+      >
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
           <ScopeTabs
             scope={scope}
@@ -291,6 +410,7 @@ export const FileBrowserView: React.FC<FileBrowserViewProps> = ({
         </div>
         {renderList()}
       </div>
+      {pendingBar}
     </div>
   );
 };

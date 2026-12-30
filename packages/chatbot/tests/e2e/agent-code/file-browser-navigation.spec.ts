@@ -49,7 +49,9 @@ function listLink(page: Page, name: string) {
 }
 
 function pendingCommentCount(page: Page, name: string) {
-  return listLink(page, name).getByLabel("1 pending comment");
+  return listLink(page, name).getByLabel(
+    "1 comment thread or pending comment",
+  );
 }
 
 function breadcrumbs(page: Page) {
@@ -283,7 +285,7 @@ test.describe("Coding Agent — File Browser native navigation", () => {
     const dialog = page.getByRole("dialog", { name: "New comment" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Comment text").fill(COMMENT_TEXT);
-    await dialog.getByRole("button", { name: "Comment", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add to message", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(headingBlock).toHaveAttribute("data-commented", "true");
     await expect(savedBlockMarker(page)).toBeVisible();

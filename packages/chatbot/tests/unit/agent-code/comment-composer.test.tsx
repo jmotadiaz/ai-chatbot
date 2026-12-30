@@ -99,7 +99,7 @@ describe("CommentComposer", () => {
     expect(dialog.parentElement?.parentElement).toBe(document.body);
     expect(view.getByTestId("host").contains(dialog)).toBe(false);
 
-    const submit = view.getByRole("button", { name: "Comment" });
+    const submit = view.getByRole("button", { name: "Add to message" });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
 
     const textarea = view.getByPlaceholderText("Leave a comment…");
@@ -158,6 +158,47 @@ describe("CommentComposer", () => {
 
     fireEvent.click(view.getByTestId("backdrop"));
     expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders as a bottom sheet at 820px and a popover above 820px", () => {
+    const setWidth = (width: number) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+    };
+
+    try {
+      setWidth(820);
+      const mobile = render(
+        <CommentComposer
+          lineNumber={1}
+          onSave={vi.fn()}
+          onRemove={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+      const mobileDialog = mobile.getByRole("dialog", { name: "New comment" });
+      expect(mobileDialog.getAttribute("data-layout")).toBe("sheet");
+      expect(mobileDialog.className).toContain("max-[820px]:inset-x-0");
+      expect(mobileDialog.className).toContain("max-[820px]:bottom-0");
+      cleanup();
+
+      setWidth(821);
+      const desktop = render(
+        <CommentComposer
+          lineNumber={1}
+          onSave={vi.fn()}
+          onRemove={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+      const desktopDialog = desktop.getByRole("dialog", { name: "New comment" });
+      expect(desktopDialog.getAttribute("data-layout")).toBe("popover");
+    } finally {
+      setWidth(1024);
+    }
   });
 
   it("does not leak portal events into parent React handlers", () => {

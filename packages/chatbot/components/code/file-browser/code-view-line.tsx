@@ -16,6 +16,8 @@ export interface CodeViewLineProps {
   tokens: ThemedToken[];
   changeKind: DiffLineKind | "unchanged";
   hasComment: boolean;
+  /** True when an open Comment Thread covers this line (spec D8). */
+  hasThread?: boolean;
   isSelected: boolean;
   onSelect: (lineNumber: number, anchorEl?: HTMLElement | null) => void;
 }
@@ -27,6 +29,7 @@ export const CodeViewLine = memo<CodeViewLineProps>(
     tokens,
     changeKind,
     hasComment,
+    hasThread = false,
     isSelected,
     onSelect,
   }) => {
@@ -45,6 +48,16 @@ export const CodeViewLine = memo<CodeViewLineProps>(
     const markerFor = (container: HTMLElement): HTMLElement =>
       container.querySelector<HTMLElement>("[data-line-comment-marker]") ??
       container;
+    const markerLabel = hasThread
+      ? `Open comment thread on line ${lineNumber}`
+      : hasComment
+        ? `Edit comment on line ${lineNumber}`
+        : `Add comment on line ${lineNumber}`;
+    const markerTitle = hasThread
+      ? "Open thread"
+      : hasComment
+        ? "Edit comment"
+        : "Add comment";
 
     return (
       <div
@@ -53,7 +66,12 @@ export const CodeViewLine = memo<CodeViewLineProps>(
         aria-label={`Line ${lineNumber}`}
         aria-disabled={!isCommentable}
         data-commented={hasComment ? "true" : undefined}
+        data-has-thread={hasThread ? "true" : undefined}
         data-selected={isSelected ? "true" : undefined}
+        onClick={(event) => {
+          if (!isCommentable || !hasThread) return;
+          selectLine(markerFor(event.currentTarget));
+        }}
         onDoubleClick={(event) => {
           if (!isCommentable) return;
           window.getSelection()?.removeAllRanges();
@@ -88,12 +106,8 @@ export const CodeViewLine = memo<CodeViewLineProps>(
                 data-line-comment-marker="true"
                 aria-expanded={isSelected}
                 aria-haspopup="dialog"
-                aria-label={
-                  hasComment
-                    ? `Edit comment on line ${lineNumber}`
-                    : `Add comment on line ${lineNumber}`
-                }
-                title={hasComment ? "Edit comment" : "Add comment"}
+                aria-label={markerLabel}
+                title={markerTitle}
                 onClick={(event) => {
                   event.stopPropagation();
                   selectLine(event.currentTarget);
@@ -138,12 +152,8 @@ export const CodeViewLine = memo<CodeViewLineProps>(
             data-line-comment-marker="true"
             aria-expanded={isSelected}
             aria-haspopup="dialog"
-            aria-label={
-              hasComment
-                ? `Edit comment on line ${lineNumber}`
-                : `Add comment on line ${lineNumber}`
-            }
-            title={hasComment ? "Edit comment" : "Add comment"}
+            aria-label={markerLabel}
+            title={markerTitle}
             onClick={(event) => {
               event.stopPropagation();
               selectLine(event.currentTarget);

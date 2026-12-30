@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTheme } from "next-themes";
+import type { CommentThread } from "coding-agent/protocol";
 import { CodeViewFrame, type LoadState } from "./code-view-frame";
 import type {
   DiffLineKind,
@@ -20,6 +21,12 @@ export interface DiffCodeViewProps {
   diff: FileDiff;
   project: string;
   sessionId: string;
+  commentThreads?: readonly CommentThread[];
+  isRunning?: boolean;
+  activeTurnThreadIds?: readonly string[];
+  onResolveThread?: (threadId: string, resolved: boolean) => void;
+  resolveError?: string | null;
+  onDismissResolveError?: () => void;
 }
 
 interface SourceLine {
@@ -35,11 +42,20 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
   diff,
   project,
   sessionId,
+  commentThreads,
+  isRunning,
+  activeTurnThreadIds,
+  onResolveThread,
+  resolveError,
+  onDismissResolveError,
 }) => {
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? DARK_THEME : LIGHT_THEME;
 
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
+  const hasFileThreads = (commentThreads ?? []).some(
+    (thread) => thread.anchor.kind === "file" && thread.anchor.path === path,
+  );
 
   const { sourceLines, navigationCount } = useMemo(() => {
     const lines: SourceLine[] = [];
@@ -65,12 +81,18 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
     let cancelled = false;
     setLoad({ status: "loading" });
 
-    if (sourceLines.length === 0) {
+    // Markdown still needs the full source for Preview; any other file with
+    // Threads needs it for anchor relocation (spec D7). Deleted, binary,
+    // tooLarge or unreadable files resolve to `undefined`, which the frame
+    // treats as `null` so open Threads surface as "Outdated".
+    const needsFullSource = /\.(?:md|markdown)$/i.test(path) || hasFileThreads;
+
+    if (sourceLines.length === 0 && !needsFullSource) {
       setLoad({ status: "ready", lines: [] });
       return;
     }
 
-    const sourceContentPromise = /\.(?:md|markdown)$/i.test(path)
+    const sourceContentPromise: Promise<string | undefined> = needsFullSource
       ? fetchFile(project, path)
           .then((result) =>
             result.kind === "file" ? result.content : undefined,
@@ -108,7 +130,7 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [sourceLines, path, project, theme]);
+  }, [sourceLines, path, project, theme, hasFileThreads]);
 
   const selectorForIndex = useCallback(
     (i: number) => `[data-change-index="${i}"]`,
@@ -123,6 +145,12 @@ export const DiffCodeView: React.FC<DiffCodeViewProps> = ({
       selectorForIndex={selectorForIndex}
       project={project}
       sessionId={sessionId}
+      commentThreads={commentThreads}
+      isRunning={isRunning}
+      activeTurnThreadIds={activeTurnThreadIds}
+      onResolveThread={onResolveThread}
+      resolveError={resolveError}
+      onDismissResolveError={onDismissResolveError}
     />
   );
 };

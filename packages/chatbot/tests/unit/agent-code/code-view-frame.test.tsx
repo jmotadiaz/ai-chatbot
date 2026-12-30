@@ -108,7 +108,7 @@ async function writeComment(
     view.getByPlaceholderText("Leave a comment…"),
   );
   fireEvent.change(textarea, { target: { value: text } });
-  fireEvent.click(view.getByRole("button", { name: "Comment" }));
+  fireEvent.click(view.getByRole("button", { name: "Add to message" }));
 }
 
 function storedComments(view: ReturnType<typeof renderFrame>) {
