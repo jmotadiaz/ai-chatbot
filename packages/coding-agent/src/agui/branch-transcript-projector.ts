@@ -5,9 +5,20 @@ import {
   type PersistedMessageEntryLike,
 } from "../session/message-identity";
 import type { TurnChangedFile, TurnFileStatus } from "../session/turn-git-state";
+import type { CommentThread } from "../protocol";
+import {
+  applyAgentCommentReply,
+  applyCommentInputs,
+  applyCommentResolution,
+  parseCommentInputs,
+  stripAppendedCommentBlocks,
+} from "../session/comment-threads";
 
 /** Pi `CustomEntry.customType` used to persist per-turn changed files on the active branch. */
 export const TURN_FILES_CUSTOM_TYPE = "turn_files" as const;
+
+/** Pi `CustomEntry.customType` used to persist thread resolutions on the active branch. */
+export const COMMENT_THREAD_RESOLVED_CUSTOM_TYPE = "comment_thread_resolved" as const;
 
 /** Persisted payload stored in a `custom("turn_files")` Pi session entry. */
 export interface TurnFilesCustomEntryData {
@@ -56,6 +67,17 @@ export interface BranchTranscriptProjection {
   userEntriesById: Map<string, UserMessageEntry>;
   /** Changed files keyed by the anchored `assistantMessageId` on the active branch. */
   turnFiles: Record<string, TurnChangedFile[]>;
+  /** Comment threads projected from the active branch in chronological order. */
+  commentThreads: CommentThread[];
+}
+
+export interface ProjectBranchTranscriptOptions {
+  /**
+   * Stop strictly before this Pi entry id (root -> leaf order). Used to
+   * validate a Message Edit against the surviving branch prefix before
+   * `navigateTree` rewinds the session.
+   */
+  beforeEntryId?: string;
 }
 
 const VALID_TURN_FILE_STATUSES = new Set<TurnFileStatus>([
@@ -121,12 +143,18 @@ function parseTurnFilesEntry(
 function projectMessageInto(
   entry: PersistedMessageEntryLike,
   outMessages: Array<any>,
+  commentThreads: CommentThread[],
 ): void {
   const msg = entry.message as Record<string, any> | undefined;
   if (!msg || typeof msg !== "object") return;
 
   if (msg.role === "user") {
     const id = readPersistedMessageId(entry);
+    const hasCommentInputs =
+      Array.isArray(msg.commentInputs) && msg.commentInputs.length > 0;
+    if (hasCommentInputs) {
+      applyCommentInputs(commentThreads, parseCommentInputs(msg.commentInputs), id);
+    }
     const rawText =
       typeof msg.content === "string"
         ? msg.content
@@ -134,7 +162,12 @@ function projectMessageInto(
     const piImages = Array.isArray(msg.content)
       ? msg.content.filter((c: any) => c && c.type === "image")
       : [];
-    const { text, docs } = splitAttachedFiles(rawText);
+    // Comment XML is appended after the expanded/attachment-inlined prompt;
+    // never scan its content for attached-file fences.
+    const rawForAttached = hasCommentInputs
+      ? stripAppendedCommentBlocks(rawText)
+      : rawText;
+    const { text, docs } = splitAttachedFiles(rawForAttached);
     const displayText =
       typeof msg.clientPromptText === "string" ? msg.clientPromptText : text;
 
@@ -220,6 +253,9 @@ function projectMessageInto(
 
   if (msg.role === "toolResult") {
     const id = readPersistedMessageId(entry);
+    if (msg.toolName === "reply_to_comment" && msg.isError !== true) {
+      applyAgentCommentReply(commentThreads, msg.details);
+    }
     outMessages.push({
       id,
       role: "tool",
@@ -256,20 +292,29 @@ function projectMessageInto(
  */
 export function projectBranchTranscript(
   session: BranchTranscriptSession,
+  options: ProjectBranchTranscriptOptions = {},
 ): BranchTranscriptProjection {
   const messages: Array<any> = [];
   const userEntriesById = new Map<string, UserMessageEntry>();
   const turnFiles: Record<string, TurnChangedFile[]> = {};
+  const commentThreads: CommentThread[] = [];
 
   const branch = session.sessionManager?.getBranch?.();
   if (!branch) {
     session.messages.forEach((message, index) => {
-      projectMessageInto({ id: `message-${index}`, message }, messages);
+      projectMessageInto(
+        { id: `message-${index}`, message },
+        messages,
+        commentThreads,
+      );
     });
-    return { messages, userEntriesById, turnFiles };
+    return { messages, userEntriesById, turnFiles, commentThreads };
   }
 
   for (const entry of branch) {
+    if (options.beforeEntryId !== undefined && entry.id === options.beforeEntryId) {
+      break;
+    }
     if (entry.type === "message" && entry.message && typeof entry.message === "object") {
       const role = (entry.message as { role?: unknown }).role;
       if (role === "user") {
@@ -281,7 +326,7 @@ export function projectBranchTranscript(
           });
         }
       }
-      projectMessageInto(entry, messages);
+      projectMessageInto(entry, messages, commentThreads);
       continue;
     }
 
@@ -290,10 +335,18 @@ export function projectBranchTranscript(
       if (parsed) {
         turnFiles[parsed.assistantMessageId] = parsed.files;
       }
+      continue;
+    }
+
+    if (
+      entry.type === "custom" &&
+      entry.customType === COMMENT_THREAD_RESOLVED_CUSTOM_TYPE
+    ) {
+      applyCommentResolution(commentThreads, entry.data);
     }
   }
 
-  return { messages, userEntriesById, turnFiles };
+  return { messages, userEntriesById, turnFiles, commentThreads };
 }
 
 /**

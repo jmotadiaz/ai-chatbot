@@ -88,13 +88,14 @@ describe("per-session extension factory assembly", () => {
     return captured.servicesOptions[0]!.resourceLoaderOptions;
   }
 
-  it("hands parent sessions message-identity plus all five workspace factories", async () => {
+  it("hands parent sessions message-identity plus all workspace factories", async () => {
     const options = await loaderOptions();
     expect(names(options.extensionFactories)).toEqual([
       "message-identity",
       "artifacts",
       "codegraph",
       "commit-attribution",
+      "comment-threads",
       "rtk",
       "subagent",
     ]);
@@ -106,7 +107,7 @@ describe("per-session extension factory assembly", () => {
     expect(options.additionalExtensionPaths).toEqual([]);
   });
 
-  it("keeps message-identity and excludes the subagent factory from a Subagent session", async () => {
+  it("keeps message-identity and excludes subagent and comment-threads from a Subagent session", async () => {
     const options = await loaderOptions(false);
     expect(names(options.extensionFactories)).toEqual([
       "message-identity",
@@ -116,6 +117,7 @@ describe("per-session extension factory assembly", () => {
       "rtk",
     ]);
     expect(names(options.extensionFactories)).not.toContain("subagent");
+    expect(names(options.extensionFactories)).not.toContain("comment-threads");
   });
 
   it("registers message-identity unconditionally even when no workspace factories are supplied", async () => {

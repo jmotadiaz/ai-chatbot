@@ -29,7 +29,8 @@ export interface SessionStatus {
 export type SessionCursor = Cursor;
 
 import { readPendingQueues, type PendingQueues } from "./pending-queues";
-import type { TurnChangedFile } from "../protocol";
+import type { CommentThread, TurnChangedFile } from "../protocol";
+import { getActiveTurnComments } from "../extensions/comment-threads/index";
 export type { PendingQueues };
 
 export interface SessionSnapshot {
@@ -50,6 +51,10 @@ export interface SessionSnapshot {
    * compatibility with older workers.
    */
   turnFiles?: Record<string, TurnChangedFile[]>;
+  /** Comment threads projected from the active branch (optional for old workers). */
+  commentThreads?: CommentThread[];
+  /** Thread ids included in the currently running Turn (empty when idle). */
+  activeTurnThreadIds?: string[];
 }
 
 
@@ -201,18 +206,29 @@ export class SessionQueries {
         running: false,
         pending: { steering: [], followUp: [] },
         turnFiles: {},
+        commentThreads: [],
+        activeTurnThreadIds: [],
       };
     }
 
-    const { messages, turnFiles } = projectBranchTranscript(entry.runtime.session);
+    const { messages, turnFiles, commentThreads } = projectBranchTranscript(
+      entry.runtime.session,
+    );
     const eventLog = ensureEventLog(entry);
     const seq = entry.snapshotCursorSeq ?? eventLog.lastSeq;
+    const activeComments = getActiveTurnComments(
+      entry.runtime.session.sessionManager,
+    );
     return {
       messages,
       cursor: { epoch: eventLog.epoch, seq },
       running: entry.runtime.session.isStreaming || !!entry.activeRun,
       pending: readPendingQueues(entry.runtime.session),
       turnFiles,
+      commentThreads,
+      activeTurnThreadIds: activeComments
+        ? Array.from(activeComments.pendingByThreadId)
+        : [],
     };
   }
 

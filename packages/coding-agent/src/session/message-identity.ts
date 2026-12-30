@@ -4,6 +4,7 @@ import {
   type NewSessionOptions,
 } from "@earendil-works/pi-coding-agent";
 import { getTraceLogger } from "tracing";
+import type { CommentInput } from "../protocol";
 
 /** Roles that must carry a worker-minted `messageId` before reaching persistence. */
 const CORE_MESSAGE_ROLES = new Set(["user", "assistant", "toolResult"]);
@@ -18,6 +19,7 @@ export interface PersistedMessageEntryLike {
 export interface PendingPromptUser {
   readonly id: string;
   readonly clientPromptText?: string;
+  readonly commentInputs?: readonly CommentInput[];
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -89,6 +91,25 @@ export function stampClientPromptText<T extends object>(
 }
 
 /**
+ * Stamp normalized `commentInputs` on a Pi user message object. Mutates in
+ * place when extensible, or returns a shallow copy if frozen/sealed.
+ */
+export function stampCommentInputs<T extends object>(
+  message: T,
+  commentInputs: readonly CommentInput[],
+): T & { commentInputs: CommentInput[] } {
+  const copy = commentInputs.map((input) => ({
+    ...input,
+    anchor: { ...input.anchor },
+  }));
+  if (canAssignProperty(message, "commentInputs")) {
+    (message as T & { commentInputs: CommentInput[] }).commentInputs = copy;
+    return message as T & { commentInputs: CommentInput[] };
+  }
+  return { ...message, commentInputs: copy };
+}
+
+/**
  * Per-session in-flight message identity coordinator.
  *
  * One instance lives 1:1 with each gated `SessionManager` (bound via a private
@@ -101,8 +122,16 @@ export class SessionMessageIdentity {
   private activeAssistantId: string | null = null;
   private readonly toolResultIds = new Map<string, string>();
 
-  setPendingPromptUser(id: string, clientPromptText?: string): void {
-    this.pendingPromptUser = { id, clientPromptText };
+  setPendingPromptUser(
+    id: string,
+    clientPromptText?: string,
+    commentInputs?: readonly CommentInput[],
+  ): void {
+    this.pendingPromptUser = {
+      id,
+      clientPromptText,
+      ...(commentInputs && commentInputs.length > 0 ? { commentInputs } : {}),
+    };
   }
 
   consumePendingPromptUser(): PendingPromptUser | null {

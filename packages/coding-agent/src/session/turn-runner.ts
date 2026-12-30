@@ -8,6 +8,7 @@ import {
   ConflictError,
   InvalidParamsError,
   SessionNotFoundError,
+  type OutgoingComment,
 } from "../protocol";
 import {
   isQueueOccupied,
@@ -29,7 +30,13 @@ import { resolveProjectsRoot } from "../runtime/paths";
 import {
   countBranchMessages,
   findUserEntryById,
+  projectBranchTranscript,
 } from "../agui/branch-transcript-projector";
+import {
+  assertOutgoingComments,
+  planComments,
+  type PlannedComment,
+} from "./comment-threads";
 import { splitModelReference, unknownModelMessage } from "../runtime/runtime-factory";
 import type { SessionRegistry } from "./session-registry";
 import { type SnapshotMessage, startTurnCollector } from "./turn-collector";
@@ -292,6 +299,7 @@ export class TurnRunner {
       modelId?: string;
       thinkingLevel?: ThinkingLevel;
       branchFromMessageId?: string;
+      comments?: OutgoingComment[];
     },
   ): Promise<ReadableStream<Uint8Array>> {
     const log = getTraceLogger("worker");
@@ -299,6 +307,65 @@ export class TurnRunner {
     if (!entry) {
       log.error("session.not_found", { sessionId });
       throw new SessionNotFoundError();
+    }
+
+    // Fail-fast comment validation runs before any model/thinking mutation,
+    // before the Message Edit rewind and before the Turn collector opens:
+    // a rejected request leaves the session and JSONL untouched.
+    const outgoingComments = assertOutgoingComments(options?.comments);
+    if (typeof prompt !== "string") {
+      throw new InvalidParamsError("sendPrompt prompt must be a string");
+    }
+    if (prompt.length === 0 && outgoingComments.length === 0) {
+      throw new InvalidParamsError(
+        "sendPrompt prompt must not be empty when no comments are provided",
+      );
+    }
+    let plannedComments: PlannedComment[] = [];
+    if (outgoingComments.length > 0) {
+      const sessionManager = entry.runtime.session.sessionManager;
+      let projection;
+      if (options?.branchFromMessageId) {
+        if (entry.runtime.session.isStreaming || entry.activeRun) {
+          log.warn("session.message_edit_blocked_streaming", { sessionId });
+          throw new ConflictError(
+            "Cannot edit a message while the agent is running",
+          );
+        }
+        const target = findUserEntryById(
+          sessionManager,
+          options.branchFromMessageId,
+        );
+        if (!target) {
+          log.warn("session.message_edit_target_not_found", { sessionId });
+          throw new SessionNotFoundError(
+            "Message not found in the active session history",
+          );
+        }
+        // Validate against the branch that will survive the rewind (entries
+        // strictly before the edited user message).
+        projection = projectBranchTranscript(entry.runtime.session, {
+          beforeEntryId: target.entryId,
+        });
+      } else {
+        projection = projectBranchTranscript(entry.runtime.session);
+      }
+      const assistantOrdinalByMessageId = new Map<string, number>();
+      let assistantOrdinal = 0;
+      for (const message of projection.messages) {
+        if (message?.role !== "assistant" || typeof message.id !== "string") {
+          continue;
+        }
+        assistantOrdinal += 1;
+        if (!assistantOrdinalByMessageId.has(message.id)) {
+          assistantOrdinalByMessageId.set(message.id, assistantOrdinal);
+        }
+      }
+      plannedComments = planComments(outgoingComments, {
+        existingThreads: projection.commentThreads,
+        assistantMessageIds: new Set(assistantOrdinalByMessageId.keys()),
+        assistantOrdinalByMessageId,
+      });
     }
 
     // b1: model + thinkingLevel are turn config — apply here, not in getOrCreateSession.
@@ -417,6 +484,7 @@ export class TurnRunner {
       expandPrompt: true,
       turnBaseline,
       projectsRoot,
+      comments: plannedComments,
     });
     return this.createEventStream(
       "session.prompt_stream",

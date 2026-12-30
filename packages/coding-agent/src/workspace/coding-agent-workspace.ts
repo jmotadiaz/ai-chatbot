@@ -12,7 +12,7 @@ import {
 } from "../runtime/gateway-catalog";
 import { SessionEventLog, type Cursor } from "../agui/event-log";
 import type { PendingQueues } from "../session/pending-queues";
-import type { TurnChangedFile } from "../protocol";
+import type { CommentThread, OutgoingComment, TurnChangedFile } from "../protocol";
 import { WorkerModelRuntime } from "../runtime/model-runtime";
 import {
   resolveCodingAgentDir,
@@ -452,6 +452,7 @@ export interface SendPromptOptions {
   modelId?: string;
   thinkingLevel?: ThinkingLevel;
   branchFromMessageId?: string;
+  comments?: OutgoingComment[];
 }
 
 export interface SessionStatus {
@@ -465,6 +466,8 @@ export interface SessionSnapshot {
   running: boolean;
   pending: PendingQueues;
   turnFiles?: Record<string, TurnChangedFile[]>;
+  commentThreads?: CommentThread[];
+  activeTurnThreadIds?: string[];
 }
 
 /** Fallback for a model the synced Gateway catalog does not describe (should not happen: the models.json is built from that same catalog). */

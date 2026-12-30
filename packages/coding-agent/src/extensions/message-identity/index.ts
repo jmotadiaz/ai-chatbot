@@ -3,6 +3,7 @@ import {
   getSessionMessageIdentity,
   readMessageId,
   stampClientPromptText,
+  stampCommentInputs,
   stampMessageId,
   type SessionMessageIdentity,
 } from "../../session/message-identity";
@@ -19,6 +20,9 @@ function stampPendingUser<T extends object>(
   const stamped = stampMessageId(target, id);
   if (pending?.clientPromptText !== undefined) {
     stampClientPromptText(stamped, pending.clientPromptText);
+  }
+  if (pending?.commentInputs !== undefined) {
+    stampCommentInputs(stamped, pending.commentInputs);
   }
   return stamped;
 }

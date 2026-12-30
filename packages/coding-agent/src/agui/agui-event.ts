@@ -32,10 +32,14 @@ export const AguiEventType = {
 
 export type AguiEventTypeValue = typeof AguiEventType[keyof typeof AguiEventType];
 
+import type { CommentThread } from "../protocol";
+
 export const FILES_CHANGED_EVENT = "coding_agent_files_changed" as const;
 export const CODING_AGENT_CURSOR_EVENT = "coding_agent_cursor" as const;
 export const AUTO_RETRY_EVENT = "coding_agent_auto_retry" as const;
 export const QUEUE_UPDATE_EVENT = "coding_agent_queue_update" as const;
+export const CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT =
+  "coding_agent_comment_threads_turn_started" as const;
 
 export interface AguiEventBase {
   timestamp: number;
@@ -162,6 +166,16 @@ export interface QueueUpdateCustomEvent extends AguiEventBase {
   value: { steering: string[]; followUp: string[] };
 }
 
+export interface CommentThreadsTurnStartedCustomEvent extends AguiEventBase {
+  type: typeof AguiEventType.CUSTOM;
+  name: typeof CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT;
+  value: {
+    userMessageId: string;
+    threads: CommentThread[];
+    activeTurnThreadIds: string[];
+  };
+}
+
 export type KnownAguiEvent =
   | RunStartedEvent
   | RunFinishedEvent
@@ -181,13 +195,14 @@ export type KnownAguiEvent =
   | FilesChangedCustomEvent
   | CursorCustomEvent
   | AutoRetryCustomEvent
-  | QueueUpdateCustomEvent;
+  | QueueUpdateCustomEvent
+  | CommentThreadsTurnStartedCustomEvent;
 
 export type AguiEvent = KnownAguiEvent;
 
 // ---------------------------------------------------------------------------
 // Type-level check that AguiEventType keys coincide with the union's `type`.
-// For CUSTOM, the union has four variants sharing the same discriminant value,
+// For CUSTOM, the union has five variants sharing the same discriminant value,
 // so we check set inclusion rather than one-to-one.
 // ---------------------------------------------------------------------------
 type _AguiEventTypeCheck = AguiEventTypeValue extends KnownAguiEvent["type"]
@@ -215,6 +230,15 @@ export function isAutoRetryCustom(event: AguiEvent): event is AutoRetryCustomEve
 
 export function isQueueUpdateCustom(event: AguiEvent): event is QueueUpdateCustomEvent {
   return event.type === AguiEventType.CUSTOM && event.name === QUEUE_UPDATE_EVENT;
+}
+
+export function isCommentThreadsTurnStartedCustom(
+  event: AguiEvent,
+): event is CommentThreadsTurnStartedCustomEvent {
+  return (
+    event.type === AguiEventType.CUSTOM &&
+    event.name === CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT
+  );
 }
 
 // ---------------------------------------------------------------------------

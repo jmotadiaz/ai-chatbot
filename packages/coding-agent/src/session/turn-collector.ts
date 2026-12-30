@@ -2,6 +2,7 @@ import { getTraceLogger, retainTraceSink } from "tracing";
 import { PiToAguiTranslator } from "../agui/pi-to-agui-translator";
 import {
   AguiEventType as EventType,
+  CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT,
   FILES_CHANGED_EVENT,
   isSyncPoint,
   isTerminal,
@@ -19,6 +20,18 @@ import {
   getSessionMessageIdentity,
   readMessageId,
 } from "./message-identity";
+import {
+  appendCommentBlocks,
+  applyCommentInputs,
+  commentInputsFromPlan,
+  composeCommentBlock,
+  type PlannedComment,
+} from "./comment-threads";
+import {
+  clearActiveTurnComments,
+  createActiveTurnComments,
+  setActiveTurnComments,
+} from "../extensions/comment-threads/index";
 import { PromptAssembler, type PreparedPrompt } from "./prompt-assembler";
 import type { CodingAgentEvent } from "../index";
 import {
@@ -269,6 +282,8 @@ export interface TurnCollectorOptions {
   turnBaseline: GitFileState | null;
   /** Root used to resolve the diff's cwd; only needed with a baseline. */
   projectsRoot?: string;
+  /** Validated/normalized comments for this Turn (empty when none). */
+  comments?: readonly PlannedComment[];
 }
 
 export type TurnOutcome =
@@ -306,6 +321,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     expandPrompt,
     turnBaseline,
     projectsRoot,
+    comments = [],
   } = options;
   const log = getTraceLogger("worker");
   const { sessionId, runtime } = entry;
@@ -327,18 +343,44 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     ? [...projectBranchTranscript(runtime.session).messages, ...userTail]
     : [];
 
-  const prepared: PreparedPrompt = expandPrompt
+  const plannedComments = comments;
+  const commentInputs = commentInputsFromPlan(plannedComments);
+  const commentBlocks = plannedComments.map(composeCommentBlock);
+  const basePrepared: PreparedPrompt = expandPrompt
     ? new PromptAssembler({
         skills: runtime.session.resourceLoader?.getSkills().skills ?? [],
       }).prepareClientPrompt(prompt, userTail[0]?.content)
     : { text: prompt, images: [], docCount: 0, clientPromptText: prompt };
+  // Comments are composed after `/skill:` expansion and attachment inlining,
+  // keeping `clientPromptText` as the raw user prompt.
+  const prepared: PreparedPrompt =
+    commentBlocks.length > 0
+      ? { ...basePrepared, text: appendCommentBlocks(basePrepared.text, commentBlocks) }
+      : basePrepared;
 
   const sessionManager = runtime.session.sessionManager;
   const identity = getSessionMessageIdentity(sessionManager);
   // Register unconditionally for both parent sessions and Subagents so the
-  // message-identity extension stamps `promptUserId` and `clientPromptText` on
-  // the turn's initial user message before persistence.
-  identity?.setPendingPromptUser(promptUserId, prepared.clientPromptText);
+  // message-identity extension stamps `promptUserId`, `clientPromptText` and
+  // normalized `commentInputs` on the turn's initial user message before
+  // persistence.
+  identity?.setPendingPromptUser(
+    promptUserId,
+    prepared.clientPromptText,
+    commentInputs.length > 0 ? commentInputs : undefined,
+  );
+  if (plannedComments.length > 0) {
+    setActiveTurnComments(
+      sessionManager,
+      createActiveTurnComments(
+        promptUserId,
+        plannedComments.map((comment) => ({
+          threadId: comment.threadId,
+          anchorLabel: comment.anchorLabel,
+        })),
+      ),
+    );
+  }
 
   log.info("session.prompt", {
     sessionId,
@@ -347,6 +389,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     imageCount: prepared.images.length,
     docCount: prepared.docCount,
     historyMessageCount: messages?.length ?? 0,
+    commentCount: plannedComments.length,
   });
   const startSeq = ensureEventLog(entry).lastSeq + 1;
   const translator = new PiToAguiTranslator({ threadId: sessionId, runId, identity });
@@ -366,6 +409,28 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
   let currentStreamedAssistantId: string | undefined;
   let currentStreamedHasRenderableContent = false;
   let collectorClosed = false;
+
+  const emitCommentThreadsTurnStarted = (userMessageId: string) => {
+    if (plannedComments.length === 0) return;
+    // The user message may already be in the branch (in-memory test doubles)
+    // or not yet persisted (Pi appends after `session.subscribe`); applying the
+    // known normalized inputs is idempotent and yields the full current list.
+    const threads = projectBranchTranscript(runtime.session).commentThreads;
+    if (commentInputs.length > 0) {
+      applyCommentInputs(threads, commentInputs, promptUserId);
+    }
+    const activeTurnThreadIds = Array.from(
+      new Set(plannedComments.map((comment) => comment.threadId)),
+    );
+    const customEvent: AguiEvent = {
+      type: EventType.CUSTOM,
+      name: CODING_AGENT_COMMENT_THREADS_TURN_STARTED_EVENT,
+      value: { userMessageId, threads, activeTurnThreadIds },
+      timestamp: Date.now(),
+    };
+    appendAguiEvent(entry, customEvent, aguiEventCounts);
+    appendedAguiEventCount += 1;
+  };
 
   const verifyTurnMessageIdentityPostcondition = (terminalEvent: AguiEvent) => {
     if (emittedMessageIds.size === 0) return;
@@ -492,6 +557,9 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
           }
         }
       }
+      if (event.message?.role === "user" && endedId && endedId === promptUserId) {
+        emitCommentThreadsTurnStarted(endedId);
+      }
     }
 
     const aguiEvents = translator.translate(event);
@@ -581,6 +649,7 @@ export function startTurnCollector(options: TurnCollectorOptions): TurnCollector
     stopped = true;
     unsubscribe();
     identity?.resetTurn();
+    clearActiveTurnComments(sessionManager);
   };
 
   let resolveFinished!: (outcome: TurnOutcome) => void;

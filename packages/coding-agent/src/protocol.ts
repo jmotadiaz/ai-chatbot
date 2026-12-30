@@ -162,6 +162,107 @@ export interface TurnChangedFile {
   status: TurnFileStatus;
 }
 
+/**
+ * Where a Comment Thread is anchored. The anchor is immutable for the life of
+ * the thread: relocation in the File Browser is computed when the file is read,
+ * never written back here.
+ */
+export type CommentAnchor =
+  | {
+      kind: "file";
+      /** POSIX path relative to the project root. */
+      path: string;
+      startLine: number;
+      endLine: number;
+      excerpt: string;
+    }
+  | {
+      kind: "response";
+      /** Persisted `messageId` of the assistant message being commented on. */
+      messageId: string;
+      startLine: number;
+      endLine: number;
+      excerpt: string;
+    };
+
+/** One message inside a Comment Thread, authored by the user or the agent. */
+export interface CommentThreadMessage {
+  /** Stable, unique id (React key and idempotent replay key). */
+  id: string;
+  author: "user" | "agent";
+  text: string;
+  /** PK of the initial user message of the Turn that produced this exchange. */
+  userMessageId: string;
+  timestamp: number;
+}
+
+/** A projected Comment Thread (never stored as a mutable entity). */
+export interface CommentThread {
+  /** Generated exclusively by the Coding Agent Worker. */
+  id: string;
+  anchor: CommentAnchor;
+  resolved: boolean;
+  messages: CommentThreadMessage[];
+}
+
+/** A comment submitted from the composer, alongside the prompt. */
+export type OutgoingComment =
+  | { threadId: string; text: string }
+  | { anchor: CommentAnchor; text: string };
+
+/**
+ * One normalized comment input persisted on the initial `user` message of a
+ * Turn (`message.commentInputs`). Every new thread and every message id is
+ * minted by the Worker before persistence (ADR 0019).
+ */
+export interface CommentInput {
+  /** Target thread id (newly minted for a new thread, existing for a reply). */
+  threadId: string;
+  /** Worker-minted id of the persisted `CommentThreadMessage`. */
+  messageId: string;
+  /** Immutable anchor of the thread (copied for replies). */
+  anchor: CommentAnchor;
+  text: string;
+  timestamp: number;
+}
+
+/**
+ * Whether `path` is a safe project-relative POSIX path: non-empty, not
+ * absolute, no backslash or NUL, and no `.`/`..`/empty segments. Mirrors the
+ * Chatbot's File Browser helper so both sides of the seam agree.
+ */
+export function isSafeRelativePath(path: string): boolean {
+  if (typeof path !== "string") return false;
+  if (!path || path.startsWith("/") || path.endsWith("/")) return false;
+  if (path.includes("\\") || path.includes("\0")) return false;
+  const segments = path.split("/");
+  return segments.every(
+    (segment) => segment.length > 0 && segment !== "." && segment !== "..",
+  );
+}
+
+/**
+ * Parameters of `sendPrompt`. Declared here so consumers import the wire shape
+ * through `coding-agent/protocol`; the generic message/thinking-level slots let
+ * the worker narrow them to its own concrete types without importing the
+ * worker's dependency graph into the isomorphic protocol module.
+ */
+export interface SendPromptParams<
+  TMessage = unknown,
+  TThinkingLevel = string,
+> {
+  sessionId: string;
+  prompt: string;
+  messages?: TMessage[];
+  modelId?: string;
+  thinkingLevel?: TThinkingLevel;
+  /** Set by a Message Edit: the Worker rewinds to that user message first. */
+  branchFromMessageId?: string;
+  _traceRunId?: string;
+  /** Structured comments submitted with this prompt. */
+  comments?: OutgoingComment[];
+}
+
 /* ------------------------------------------------------------------------- *
  * Error codes
  * ------------------------------------------------------------------------- */
