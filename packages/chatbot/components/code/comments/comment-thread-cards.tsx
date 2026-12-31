@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, ChevronRight, MessageSquare, RotateCcw } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  ExternalLink,
+  MessageSquare,
+  RotateCcw,
+} from "lucide-react";
 import type { CommentAnchor, CommentThread } from "coding-agent/protocol";
 import { ThreadStatusBadge } from "./thread-status-badge";
 import type {
@@ -30,12 +36,11 @@ function anchorLocation(anchor: CommentAnchor): string {
   return `Response ${lines}`;
 }
 
-function anchorRowLabel(anchor: CommentAnchor): string {
+function anchorTitle(anchor: CommentAnchor): string {
   if (anchor.kind === "file") {
-    const base = anchor.path.split("/").pop() || anchor.path;
-    return `${base}:${anchorLines(anchor)}`;
+    return anchor.path.split("/").pop() || anchor.path;
   }
-  return `Response ${anchorLines(anchor)}`;
+  return "Response";
 }
 
 function latestSummaryText(card: CommentThreadCard): string {
@@ -115,66 +120,74 @@ const CommentThreadCardView: React.FC<{
       data-user-message-id={card.userMessageId}
       className="rounded-lg border border-border bg-background"
     >
-      <div className="flex items-center gap-2 px-3 py-2">
+      <div>
         <button
           type="button"
           aria-expanded={open}
           aria-label={`Toggle comment on ${anchorLocation(anchor)}`}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          className="flex min-h-11 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left"
         >
           <MessageSquare
             size={14}
             aria-hidden="true"
             className="shrink-0 text-blue-700 dark:text-blue-300"
           />
-          <span className="shrink-0 font-mono text-xs text-muted-foreground">
-            {anchorRowLabel(anchor)}
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+            {anchorTitle(anchor)}
           </span>
-          {!open && summary && (
-            <span className="min-w-0 truncate text-sm text-muted-foreground">
-              {summary}
-            </span>
-          )}
-          <ThreadStatusBadge status={status} testId="thread-status" />
+          <span className="shrink-0 font-mono text-xs text-muted-foreground">
+            {anchorLines(anchor)}
+          </span>
           <ChevronRight
             size={14}
             aria-hidden="true"
             className={cn(
-              "ml-auto shrink-0 transition-transform",
+              "shrink-0 transition-transform",
               open && "rotate-90",
             )}
           />
         </button>
-        {anchor.kind === "file" ? (
-          <Link
-            href={
-              sessionIds
-                ? fileViewHref(
-                    sessionIds.project,
-                    sessionIds.sessionId,
-                    anchor.path,
-                    anchor.startLine,
-                  )
-                : "#"
-            }
-            className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            Open file
-          </Link>
-        ) : (
-          <button
-            type="button"
-            onClick={() =>
-              onShowInResponse
-                ? onShowInResponse(anchor, thread.id)
-                : scrollToAssistantMessage(anchor.messageId)
-            }
-            className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            Show in response
-          </button>
-        )}
+        <div className="flex min-w-0 items-center gap-2 px-3">
+          <ThreadStatusBadge status={status} testId="thread-status" />
+          {!open && summary ? (
+            <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+              {summary}
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1" aria-hidden="true" />
+          )}
+          {anchor.kind === "file" ? (
+            <Link
+              href={
+                sessionIds
+                  ? fileViewHref(
+                      sessionIds.project,
+                      sessionIds.sessionId,
+                      anchor.path,
+                      anchor.startLine,
+                    )
+                  : "#"
+              }
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Open file
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                onShowInResponse
+                  ? onShowInResponse(anchor, thread.id)
+                  : scrollToAssistantMessage(anchor.messageId)
+              }
+              className="inline-flex min-h-11 shrink-0 items-center text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Show in response
+            </button>
+          )}
+        </div>
       </div>
 
       {open && (

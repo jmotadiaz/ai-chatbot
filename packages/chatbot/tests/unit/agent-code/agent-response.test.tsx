@@ -204,6 +204,165 @@ describe("AgentResponse file references", () => {
     });
   });
 
+  it("renders file references as a split chip: basename link plus a collapsed full path", async () => {
+    const { container } = render(
+      wrap(
+        <AgentResponse>
+          {
+            "See [`packages/coding-agent/src/session/session-file-lookup.ts`](file:packages/coding-agent/src/session/session-file-lookup.ts) for details."
+          }
+        </AgentResponse>,
+      ),
+    );
+
+    await waitFor(() => {
+      const link = container.querySelector('[data-testid="agent-file-link"]');
+      expect(link).not.toBeNull();
+      expect(link!.getAttribute("href")).toBe(
+        "/agent/code/proj/s1/files?scope=tree&file=packages%2Fcoding-agent%2Fsrc%2Fsession%2Fsession-file-lookup.ts",
+      );
+      expect(link!.textContent).toContain("session-file-lookup.ts");
+      expect(link!.textContent).not.toContain("packages/coding-agent");
+      const toggle = container.querySelector(
+        '[data-testid="agent-file-link-expand"]',
+      );
+      expect(toggle).not.toBeNull();
+      expect(toggle!.getAttribute("aria-expanded")).toBe("false");
+      expect(
+        container.querySelector('[data-testid="agent-file-link-detail"]'),
+      ).toBeNull();
+    });
+  });
+
+  it("expands a file reference chip to the full path and collapses it again", async () => {
+    const { container } = render(
+      wrap(
+        <AgentResponse>
+          {
+            "See [`packages/coding-agent/src/session/session-file-lookup.ts`](file:packages/coding-agent/src/session/session-file-lookup.ts) for details."
+          }
+        </AgentResponse>,
+      ),
+    );
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-testid="agent-file-link-expand"]'),
+      ).not.toBeNull();
+    });
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-file-link-expand"]',
+    )!;
+
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(
+        container.querySelector('[data-testid="agent-file-link-detail"]')
+          ?.textContent,
+      ).toContain(
+        "packages/coding-agent/src/session/session-file-lookup.ts",
+      );
+    });
+
+    fireEvent.click(toggle);
+    expect(
+      container.querySelector('[data-testid="agent-file-link-detail"]'),
+    ).toBeNull();
+  });
+
+  it("copies the full path from the expanded file reference detail", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    try {
+      const { container } = render(
+        wrap(
+          <AgentResponse>
+            {
+              "See [`packages/coding-agent/src/session/session-file-lookup.ts`](file:packages/coding-agent/src/session/session-file-lookup.ts) for details."
+            }
+          </AgentResponse>,
+        ),
+      );
+
+      await waitFor(() => {
+        expect(
+          container.querySelector('[data-testid="agent-file-link-expand"]'),
+        ).not.toBeNull();
+      });
+      fireEvent.click(
+        container.querySelector<HTMLButtonElement>(
+          '[data-testid="agent-file-link-expand"]',
+        )!,
+      );
+      await waitFor(() => {
+        expect(
+          container.querySelector('[data-testid="agent-file-link-copy"]'),
+        ).not.toBeNull();
+      });
+      fireEvent.click(
+        container.querySelector<HTMLButtonElement>(
+          '[data-testid="agent-file-link-copy"]',
+        )!,
+      );
+
+      await waitFor(() => {
+        expect(
+          container.querySelector('[data-testid="agent-file-link-copy"]')
+            ?.textContent,
+        ).toContain("Copiado");
+      });
+      expect(writeText).toHaveBeenCalledWith(
+        "packages/coding-agent/src/session/session-file-lookup.ts",
+      );
+    } finally {
+      delete (window.navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  it("shows the label line suffix on the chip and deep-links to that line", async () => {
+    const { container } = render(
+      wrap(<AgentResponse>{"See [`src/a.ts:42`](file:src/a.ts) for details."}</AgentResponse>),
+    );
+
+    await waitFor(() => {
+      const link = container.querySelector('[data-testid="agent-file-link"]');
+      expect(link).not.toBeNull();
+      expect(link!.getAttribute("href")).toBe(
+        "/agent/code/proj/s1/files?scope=tree&file=src%2Fa.ts&line=42",
+      );
+      expect(link!.textContent).toContain("a.ts:42");
+    });
+  });
+
+  it("preserves custom link text on the chip while the detail shows the path", async () => {
+    const { container } = render(
+      wrap(
+        <AgentResponse>
+          {"See [the session manager](file:src/session-manager.ts) for details."}
+        </AgentResponse>,
+      ),
+    );
+
+    await waitFor(() => {
+      const link = container.querySelector('[data-testid="agent-file-link"]');
+      expect(link).not.toBeNull();
+      expect(link!.textContent).toContain("the session manager");
+    });
+    fireEvent.click(
+      container.querySelector<HTMLButtonElement>(
+        '[data-testid="agent-file-link-expand"]',
+      )!,
+    );
+    expect(
+      container.querySelector('[data-testid="agent-file-link-detail"]')
+        ?.textContent,
+    ).toContain("src/session-manager.ts");
+  });
+
   it("renders unsafe file references as plain text", async () => {
     const { container } = render(
       wrap(<AgentResponse>{"Bad [link](file:../outside.ts)."}</AgentResponse>),
