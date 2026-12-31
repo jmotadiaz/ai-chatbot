@@ -247,4 +247,8 @@ patches minimal and recorded here:
   `handoff-<topic>-<date>.md` name.
 - `grilling` (`SKILL.md`): caps each round at 3 questions.
 - `ask-matt` (`SKILL.md`): omits the `/to-questionnaire` entry because that skill is not
-  vendored here.
+  vendored here, and the removed `grill-me`, `teach`, `wait-what` and
+  `setup-matt-pocock-skills` entries.
+- `to-spec`, `to-tickets`, `code-review`, `triage`, `wayfinder` (`SKILL.md`): point at
+  `docs/agents/issue-tracker.md` and `docs/agents/triage-labels.md` instead of the removed
+  `/setup-matt-pocock-skills` command.
